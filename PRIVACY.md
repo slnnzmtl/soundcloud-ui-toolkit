@@ -32,7 +32,7 @@ when to show an optional Chrome Web Store review dialog in the toolbar popup,
 and the last version whose What’s new dialog was handled (`scxWhatsNewSeen`).
 These values do not sync and are not personal data.
 
-Fullscreen player: its on/off switch and visual choices (background, motion,
+Standalone player: its on/off switch and visual choices (background, motion,
 speed, intensity and dimming) are stored with the other preferences in
 `chrome.storage.sync`. If you choose your own background image in the popup,
 the extension stores a resized JPEG copy (`scxPlayerImage`: image data,
@@ -71,7 +71,7 @@ player closed, the sound is not read.
 | `scripting`                | Inject layout and theme styles into SoundCloud’s same-origin player iframe |
 | `webNavigation`            | Detect when that iframe is created or navigated |
 | `https://soundcloud.com/*` | Apply CSS only on SoundCloud |
-| `https://*.sndcdn.com/*` (optional) | Only if granted for Cover matching: read artwork colours for the hero and the fullscreen player |
+| `https://*.sndcdn.com/*` (optional) | Only if granted for Cover matching: read artwork colours for the hero and the standalone player |
 
 ## Sharing and sale of data
 

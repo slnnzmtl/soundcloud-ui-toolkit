@@ -68,10 +68,10 @@ Features
 • Appearance presets — Classic, Accent, Style, and Homage color groups (Default keeps native SoundCloud colors); save custom presets
 • Font — categorized Google Font picker applied on SoundCloud and in the popup preview
 • Rounding scale — adjust corner radius for artwork, buttons, and the play control
-• Fullscreen player — open the playing track full-tab from the bottom bar, with cover-tinted or blurred-artwork backgrounds, gentle motion and your own image; SoundCloud keeps playing the audio
+• Standalone player — open the playing track full-tab from the bottom bar, with cover-tinted or blurred-artwork backgrounds, gentle motion and your own image; SoundCloud keeps playing the audio
 • Toolbar control center — turn each feature on or off; preferences sync via Chrome sync
 
-Layout and appearance toggles default on after install (Hide artist tools defaults off). The extension only runs on https://soundcloud.com/. It is not affiliated with SoundCloud. It does not play, stream or modify audio itself (the fullscreen player only presses SoundCloud's own controls), does not inject ads, and does not collect personal data.
+Layout and appearance toggles default on after install (Hide artist tools defaults off). The extension only runs on https://soundcloud.com/. It is not affiliated with SoundCloud. It does not play, stream or modify audio itself (the standalone player only presses SoundCloud's own controls), does not inject ads, and does not collect personal data.
 
 Open the extension icon while on SoundCloud to adjust settings.
 ```
@@ -133,8 +133,8 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Default appearance leaves native colors
 - [ ] At least one Classic, Accent (including Blood), and Homage preset apply
 - [ ] Player iframe (`/n/*`) still gets wide layout / theme after in-app navigation
-- [ ] Fullscreen player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; real fullscreen enter/exit; no permission prompt on open or track change
-- [ ] Fullscreen player with a logged-in account: like state and toggle (use a test account)
+- [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; real fullscreen enter/exit; no permission prompt on open or track change
+- [ ] Standalone player with a logged-in account: like state and toggle (use a test account)
 - [ ] Popup background image: choose, replace, remove; file picker on macOS (popup may close — use “Choose in a tab”)
 
 ## Pre-submit checklist

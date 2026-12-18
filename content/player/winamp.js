@@ -1,5 +1,5 @@
 /**
- * Fullscreen player — Winamp-style visuals.
+ * Standalone player — Winamp-style visuals.
  *
  * Three painters behind one small interface (canvas, resize, recolor, draw,
  * dispose): Spectrum (segmented analyser with falling peaks), Scope

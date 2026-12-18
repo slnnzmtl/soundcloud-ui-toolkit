@@ -1067,7 +1067,7 @@
   renderFontSelect();
   renderThemeList([]);
   renderCustomFields();
-  // --- Fullscreen player: local background image -------------------------------
+  // --- Standalone player: local background image -------------------------------
 
   function bindPlayerImage() {
     const Img = globalThis.ScxPlayerImage;

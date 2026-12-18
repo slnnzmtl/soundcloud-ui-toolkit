@@ -385,7 +385,7 @@ html.scx-enabled.scx-hide-artist-tools .header__forArtistsButton {
   display: none !important;
 }
 
-/* Fullscreen player launcher (the player itself lives in a shadow root). */
+/* Standalone player launcher (the player itself lives in a shadow root). */
 html:not(.scx-enabled) .scx-player-launcher,
 html:not(.scx-player) .scx-player-launcher {
   display: none !important;
@@ -398,18 +398,18 @@ html.scx-enabled.scx-player .scx-player-launcher {
   align-self: center !important;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  margin: 0 0 0 8px !important;
+  /* Native icons sit 48px apart; the queue icon overflows its box by 8px. */
+  width: 40px;
+  height: 28px;
+  min-width: 40px;
+  margin: 0 0 0 24px !important;
   padding: 0 !important;
-  color: inherit;
   background-color: transparent !important;
 }
 
 html.scx-enabled.scx-player .scx-player-launcher svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   pointer-events: none;
 }
 

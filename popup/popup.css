@@ -569,7 +569,7 @@ a:focus-visible {
   cursor: not-allowed;
 }
 
-/* Fullscreen player image */
+/* Standalone player image */
 .player-image {
   display: flex;
   align-items: center;

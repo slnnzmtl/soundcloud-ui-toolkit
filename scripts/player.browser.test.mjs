@@ -1,4 +1,4 @@
-// Fullscreen player browser tests (Playwright, fixture only — no live site,
+// Standalone player browser tests (Playwright, fixture only — no live site,
 // no account). Run with: npm run test:browser
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -69,7 +69,7 @@ test("launcher sits in the bar, is disabled without a track and opens the playin
   const launcher = page.locator("[data-scx-player-launcher]");
   assert.equal(await launcher.count(), 1);
   assert.equal(await launcher.isDisabled(), true);
-  assert.equal(await launcher.getAttribute("aria-label"), "Open fullscreen player");
+  assert.equal(await launcher.getAttribute("aria-label"), "Open standalone player");
   const inBar = await page.evaluate(() =>
     document.querySelector(".playControls__elements").contains(document.querySelector("[data-scx-player-launcher]"))
   );
@@ -183,6 +183,79 @@ test("clicking the rail seeks once, also while paused", async (t) => {
   assert.ok(Math.abs(s.elapsed - 67) <= 2, `elapsed ${s.elapsed}`);
   assert.equal(s.playing, false);
   assert.equal(await text(page, ".elapsed"), "1:07");
+  noErrors(errors);
+});
+
+test("controls show over the artwork on hover and on keyboard focus only", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const opacity = () => inPlayer(page, (root) => Number(getComputedStyle(root.querySelector(".cover")).opacity));
+  const box = await inPlayer(page, (root) => {
+    const art = root.querySelector(".art-wrap").getBoundingClientRect();
+    const meta = root.querySelector(".meta").getBoundingClientRect();
+    return { x: art.left + art.width / 2, y: art.top + 20, right: art.right, metaLeft: meta.left };
+  });
+  assert.ok(box.metaLeft > box.right, "details sit right of the artwork");
+  await page.mouse.move(5, 400);
+  await page.waitForTimeout(600);
+  assert.equal(await opacity(), 0);
+  await page.mouse.move(box.x, box.y);
+  await page.waitForTimeout(600);
+  assert.equal(await opacity(), 1);
+  await page.mouse.move(5, 400);
+  await page.waitForTimeout(600);
+  assert.equal(await opacity(), 0);
+  await page.keyboard.press("Tab");
+  await inPlayer(page, (root) => root.querySelector('[aria-label="Next track"]').focus());
+  await page.waitForTimeout(600);
+  assert.equal(await opacity(), 1);
+  const centre = await inPlayer(page, (root) => {
+    const of = (node) => {
+      const r = node.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+    return {
+      art: of(root.querySelector(".art-wrap")),
+      top: [...root.querySelectorAll(".transport .btn")].map(of),
+      bottom: [...root.querySelectorAll(".modes .btn")].map(of),
+    };
+  });
+  assert.ok(Math.abs(centre.top[1].x - centre.art.x) < 0.5 && Math.abs(centre.top[1].y - centre.art.y) < 0.5, "play is centred");
+  centre.top.forEach((c, i) => assert.ok(Math.abs(c.x - centre.bottom[i].x) < 0.5, `column ${i} lines up`));
+  noErrors(errors);
+});
+
+test("the cursor hides when the mouse rests, also over controls and while paused", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  const cursor = () => inPlayer(page, (root) => getComputedStyle(root.querySelector(".btn.play")).cursor);
+  const at = await inPlayer(page, (root) => {
+    const r = root.querySelector(".btn.play").getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await page.mouse.move(at.x, at.y);
+  assert.equal(await cursor(), "pointer");
+  await page.waitForTimeout(3400);
+  assert.equal(await cursor(), "none");
+  await page.mouse.move(at.x + 5, at.y);
+  assert.equal(await cursor(), "pointer");
+  noErrors(errors);
+});
+
+test("the seek waveform is stable per track and differs between tracks", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const wave = () => inPlayer(page, (root) => root.querySelector("#scx-wave path").getAttribute("d"));
+  const first = await wave();
+  assert.equal(first.match(/M/g).length, 88);
+  await load(page, 1);
+  await page.waitForTimeout(150);
+  const second = await wave();
+  assert.notEqual(second, first);
+  await load(page, 0);
+  await page.waitForTimeout(150);
+  assert.equal(await wave(), first);
   noErrors(errors);
 });
 
@@ -428,7 +501,7 @@ test("fullscreen denial is reported and close works during fullscreen", async (t
   await inPlayer(page, (root) => root.querySelector('[aria-label="Enter fullscreen"]').click());
   await page.waitForTimeout(300);
   const fs = await page.evaluate(() => document.fullscreenElement?.id || null);
-  await inPlayer(page, (root) => root.querySelector('[aria-label="Close fullscreen player"]').click());
+  await inPlayer(page, (root) => root.querySelector('[aria-label="Close standalone player"]').click());
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => document.fullscreenElement), null);
@@ -858,7 +931,7 @@ test("popup What's new and permission dialogs still open over the new section", 
   const { page, errors } = await popup(t, { seen: "1.5.3", init: "S.version = '1.6.0';" });
   await page.waitForFunction(() => !document.getElementById("whats-new-prompt").hidden);
   const items = await page.$$eval("#whats-new-list li", (li) => li.map((n) => n.textContent));
-  assert.ok(items.some((s) => /fullscreen player/i.test(s)));
+  assert.ok(items.some((s) => /standalone player/i.test(s)));
   await page.keyboard.press("Escape");
   assert.equal(await page.isHidden("#whats-new-prompt"), true);
   await page.click("#hero-background-style label:has(input[value=cover])");

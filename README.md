@@ -6,9 +6,9 @@ toolbar popup control center; every feature defaults on after install. Supported
 browsers: Chrome, Edge, Opera, and Brave (Chrome 121+ or equivalent). Firefox
 and Safari are not supported.
 
-### Unreleased — Fullscreen player
+### Unreleased — Standalone player
 
-- **Fullscreen player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
+- **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
 - **Visuals** — Cover glow, Blurred artwork, Toolkit theme or your own image, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
 - **Your own image** — chosen in the popup, stored on this device only
 
@@ -84,13 +84,18 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Font                 | Default | Optional Google Font override for SoundCloud; the font menu shows the chosen font |
 | Rounding             | Medium  | Corner radius for artwork, buttons, and play (`default` = native; `none` / `small` / `medium` / `large` / `xlarge`; play is circular at `xlarge`) |
 | Appearance           | Default | Classic, Accent, Style, and Homage catalog themes as a swatch grid, followed by saved custom presets and Custom (pencil), which starts from the current colors |
-| Fullscreen player    | On      | Adds the fullscreen player button to the bottom bar (off removes it and closes an open player) |
+| Standalone player    | On      | Adds the standalone player button to the bottom bar (off removes it and closes an open player) |
 | Background image     | None    | Optional still image for the player’s “My image” background; JPEG/PNG/WebP up to 10 MB, resized to 2048 px and kept in local storage on this device only |
 
-### Fullscreen player
+### Standalone player
 
 Open it from the button at the right of SoundCloud’s bottom bar. It shows the
 track that is **playing**, not the page you are on, and follows track changes.
+
+The artwork sits left, the title, seek waveform and volume right. Play,
+previous/next, like, shuffle and repeat appear over the artwork on hover or
+keyboard focus (always on touch screens). SoundCloud's bar exposes no waveform
+data, so the bars are a decorative pattern, stable per track, not the audio.
 
 | Key | In the player |
 | --- | ------------- |
@@ -141,7 +146,7 @@ queue, hero and player-button settings, and outlines the part a change affects.
 - Uses semantic class names where possible to reduce breakage when SoundCloud
   deploys new asset hashes.
 
-Fullscreen player code lives in `content/player/`: `adapter.js` (the only
+Standalone player code lives in `content/player/`: `adapter.js` (the only
 module with SoundCloud selectors), `view.js` + `styles.js` (closed shadow root),
 `visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
 world and hangs a silent analyser off SoundCloud's own Web Audio source while a

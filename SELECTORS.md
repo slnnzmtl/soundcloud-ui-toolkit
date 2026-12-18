@@ -47,7 +47,7 @@ redeclaring every component rule.
 | Artwork      | `.sc-artwork`, `.sc-artwork-*`                                                                                 |
 | Text helpers | `.sc-text-primary`, `.sc-text-secondary`, `.sc-text-special`, `.sc-text-link`                                  |
 
-## Bottom player bar (fullscreen player adapter)
+## Bottom player bar (standalone player adapter)
 
 Inspected live on 2026-12-18 in a clean, logged-out Chromium session on a
 public track page, and mirrored by `scripts/fixtures/player-sim.js`. All of
