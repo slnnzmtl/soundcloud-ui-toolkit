@@ -97,6 +97,15 @@
     radial-gradient(54vmax 44vmax at 76% 84%, rgb(var(--c2) / 70%), rgb(var(--c2) / 18%) 55%, transparent 78%);
 }
 .motion-layer { opacity: var(--intensity, .35); }
+.contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Quieter behind the title and controls so they stay readable. */
+.winamp {
+  -webkit-mask-image: linear-gradient(90deg, #000 18%, rgb(0 0 0 / 32%) 34%, rgb(0 0 0 / 32%) 66%, #000 82%);
+  mask-image: linear-gradient(90deg, #000 18%, rgb(0 0 0 / 32%) 34%, rgb(0 0 0 / 32%) 66%, #000 82%);
+}
+@media (max-width: 720px), (max-height: 640px) {
+  .winamp { -webkit-mask-image: none; mask-image: none; opacity: .4; }
+}
 .pool {
   position: absolute;
   width: 78vmax;

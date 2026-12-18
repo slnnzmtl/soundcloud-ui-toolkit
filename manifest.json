@@ -50,6 +50,7 @@
         "content/player/adapter.js",
         "content/player/styles.js",
         "content/player/view.js",
+        "content/player/winamp.js",
         "content/player/visuals.js",
         "content/player/controller.js",
         "content.js"
@@ -57,6 +58,16 @@
       "all_frames": true,
       "match_about_blank": true,
       "match_origin_as_fallback": true,
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://soundcloud.com/*"
+      ],
+      "js": [
+        "content/player/audio-tap.js"
+      ],
+      "world": "MAIN",
       "run_at": "document_start"
     }
   ],

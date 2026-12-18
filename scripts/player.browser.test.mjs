@@ -85,6 +85,18 @@ test("launcher sits in the bar, is disabled without a track and opens the playin
   noErrors(errors);
 });
 
+test("launcher icon is vertically centred in the bar", async (t) => {
+  const { page, errors } = await setup(t);
+  const [bar, icon] = await page.evaluate(() =>
+    [".playControls__elements", "[data-scx-player-launcher] svg"].map((selector) => {
+      const rect = document.querySelector(selector).getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    })
+  );
+  assert.ok(Math.abs(bar - icon) < 0.5, `bar centre ${bar}, icon centre ${icon}`);
+  noErrors(errors);
+});
+
 test("play/pause dispatches exactly one native toggle", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
@@ -143,11 +155,14 @@ test("tracks that share artwork do not refetch it", async (t) => {
   const { page, errors, artHits } = await setup(t);
   await openPlayer(page, 0);
   await page.waitForTimeout(500);
-  const hits = artHits.length;
+  // The native bar may reload its own t50x50 thumbnail when it re-renders.
+  const playerHits = () => artHits.filter((url) => !url.includes("-t50x50.")).length;
+  const hits = playerHits();
+  assert.ok(hits > 0);
   await page.evaluate(() => window.sim.skip(1));
   await page.waitForTimeout(500);
   assert.equal(await text(page, ".title"), "Short Track");
-  assert.equal(artHits.length, hits);
+  assert.equal(playerHits(), hits);
   assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".art-img").length), 1);
   noErrors(errors);
 });
@@ -429,6 +444,7 @@ test("double injection leaves one launcher and one working player", async (t) =>
       "content/player/adapter.js",
       "content/player/styles.js",
       "content/player/view.js",
+      "content/player/winamp.js",
       "content/player/visuals.js",
       "content/player/controller.js",
     ];
@@ -440,7 +456,7 @@ test("double injection leaves one launcher and one working player", async (t) =>
     window.__scxPlayer.sync(window.ScxSettings.mergeWithDefaults(window.__stub.stores.sync.scxSettings));
     return list.length;
   });
-  assert.equal(files, 5);
+  assert.equal(files, 6);
   await page.waitForTimeout(300);
   assert.equal(await page.locator("[data-scx-player-launcher]").count(), 1);
   await page.click("[data-scx-player-launcher]");
@@ -485,11 +501,11 @@ test("unknown duration, long duration and a disabled next button are shown hones
   noErrors(errors);
 });
 
-test("all 12 background × motion combinations render without errors", async (t) => {
+test("all background × motion combinations render without errors", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
   for (const bg of ["glow", "blur", "theme", "image"]) {
-    for (const motion of ["still", "drift", "contours"]) {
+    for (const motion of ["still", "drift", "contours", "spectrum", "scope", "warp"]) {
       await page.evaluate(
         ([b, m]) => {
           const current = window.__stub.stores.sync.scxSettings || {};
@@ -501,12 +517,166 @@ test("all 12 background × motion combinations render without errors", async (t)
       const d = (await debug(page)).session.visuals;
       // No local image is stored: "image" falls back to glow visually.
       assert.equal(d.background, bg === "image" ? "glow" : bg, `${bg}/${motion}`);
-      assert.equal(d.contourRaf, motion === "contours", `${bg}/${motion} raf`);
+      const winamp = ["spectrum", "scope", "warp"].includes(motion);
+      assert.equal(d.frameLoop, winamp || motion === "contours", `${bg}/${motion} raf`);
+      assert.equal(Boolean(d.winamp), winamp, `${bg}/${motion} winamp`);
       assert.equal(d.driftRunning > 0, motion === "drift", `${bg}/${motion} drift`);
     }
   }
   const stored = await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerBackground);
   assert.equal(stored, "image", "fallback never rewrites the preference");
+  noErrors(errors);
+});
+
+test("contours are closed vector paths drawn at the full viewport size", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.evaluate(() => {
+    const current = window.__stub.stores.sync.scxSettings || {};
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: "contours" } });
+  });
+  await page.waitForTimeout(200);
+  const { lines, box } = await inPlayer(page, (root) => {
+    const svg = root.querySelector(".motion-layer svg.contours");
+    const rect = svg.getBoundingClientRect();
+    return {
+      lines: [...svg.querySelectorAll("path")].map((p) => [p.getAttribute("d"), p.getAttribute("stroke")]),
+      box: [rect.width, rect.height],
+    };
+  });
+  assert.equal(lines.length, 8);
+  for (const [d, stroke] of lines) {
+    assert.match(d, /^M[\d.-]+ [\d.-]+(Q[\d. -]+)+Z$/);
+    assert.match(stroke, /^rgba\(/);
+  }
+  const viewport = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+  assert.deepEqual(box, viewport);
+  assert.deepEqual((await debug(page)).session.visuals.contourSize, viewport);
+  noErrors(errors);
+});
+
+test("Winamp-style visuals paint, freeze on pause and release their canvas", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const setMotion = (motion) =>
+    page.evaluate((m) => {
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: m } });
+    }, motion);
+  for (const motion of ["spectrum", "scope", "warp"]) {
+    await setMotion(motion);
+    await page.waitForTimeout(300);
+    assert.equal((await debug(page)).session.visuals.frameLoop, true, `${motion} runs`);
+    await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+    await page.waitForTimeout(200);
+    const visuals = (await debug(page)).session.visuals;
+    assert.equal(visuals.frameLoop, false, `${motion} paused`);
+    assert.ok(visuals.winamp[0] >= (await page.evaluate(() => window.innerWidth)), `${motion} is full resolution`);
+    // Copy inside a frame, where a WebGL canvas is still readable after a resize redraw.
+    await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+    const lit = await inPlayer(page, async (root) => {
+      const canvas = root.querySelector(".motion-layer canvas.winamp");
+      const copy = document.createElement("canvas");
+      copy.width = 160;
+      copy.height = 100;
+      const ctx = copy.getContext("2d", { willReadFrequently: true });
+      for (let i = 0; i < 60; i += 1) {
+        await new Promise(requestAnimationFrame);
+        ctx.drawImage(canvas, 0, 0, 160, 100);
+        const { data } = ctx.getImageData(0, 0, 160, 100);
+        const count = data.filter((v, k) => k % 4 === 3 && v > 20).length;
+        if (count > 100) {
+          return count;
+        }
+      }
+      return 0;
+    });
+    assert.ok(lit > 100, `${motion} painted ${lit} pixels`);
+    await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+    await page.waitForTimeout(100);
+  }
+  await setMotion("still");
+  await page.waitForTimeout(200);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll("canvas.winamp").length), 0);
+  assert.equal((await debug(page)).session.visuals.winamp, null);
+  noErrors(errors);
+});
+
+test("Spectrum follows the playing audio through a silent side branch", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const setMotion = (motion) =>
+    page.evaluate((m) => {
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: m } });
+    }, motion);
+  const visuals = async () => (await debug(page)).session.visuals;
+  await setMotion("spectrum");
+  await page.waitForTimeout(200);
+  assert.equal((await visuals()).winampLive, false, "synthetic beat while nothing is readable");
+
+  // Like SoundCloud: a detached <audio> routed through the page's own graph.
+  await page.evaluate(async () => {
+    const spy = (window.__taps = { open: 0, fromAnalyser: 0 });
+    const { connect, disconnect } = AudioNode.prototype;
+    const analysers = new Set();
+    AudioNode.prototype.connect = function (target, ...rest) {
+      if (target instanceof AnalyserNode) analysers.add(target);
+      if (this instanceof AnalyserNode) spy.fromAnalyser += 1;
+      spy.open = analysers.size;
+      return connect.call(this, target, ...rest);
+    };
+    AudioNode.prototype.disconnect = function (...args) {
+      analysers.delete(args[0]);
+      spy.open = analysers.size;
+      return disconnect.apply(this, args);
+    };
+    const rate = 44100;
+    const view = new DataView(new ArrayBuffer(44 + rate * 2));
+    const ascii = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    ascii(0, "RIFF"); view.setUint32(4, 36 + rate * 2, true); ascii(8, "WAVEfmt ");
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    ascii(36, "data"); view.setUint32(40, rate * 2, true);
+    for (let i = 0; i < rate; i += 1) {
+      view.setInt16(44 + i * 2, 16000 * Math.sin((2 * Math.PI * 1000 * i) / rate), true);
+    }
+    const audio = (window.__audio = new Audio(URL.createObjectURL(new Blob([view], { type: "audio/wav" }))));
+    audio.loop = true;
+    const ctx = new AudioContext();
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    ctx.createMediaElementSource(audio).connect(mute).connect(ctx.destination);
+    await audio.play();
+  });
+  await page.waitForFunction(() => window.__taps.open === 1);
+  await page.waitForTimeout(1500);
+  assert.equal((await visuals()).winampLive, true);
+
+  // The tallest bar sits at 1 kHz on the 40 Hz – 16 kHz log axis (about 54%).
+  const tallest = await inPlayer(page, async (root) => {
+    const canvas = root.querySelector("canvas.winamp");
+    await new Promise(requestAnimationFrame);
+    const { width, height } = canvas;
+    const { data } = canvas.getContext("2d").getImageData(0, 0, width, height);
+    const filled = new Array(width).fill(0);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (data[(y * width + x) * 4 + 3] > 0) filled[x] += 1;
+      }
+    }
+    return filled.indexOf(Math.max(...filled)) / width;
+  });
+  assert.ok(Math.abs(tallest - Math.log(25) / Math.log(400)) < 0.04, `tallest bar at ${tallest}`);
+
+  // Leaving the Winamp visuals removes the analyser and never touches playback.
+  await setMotion("drift");
+  await page.waitForFunction(() => window.__taps.open === 0, null, { timeout: 5000 });
+  const after = await page.evaluate(() => ({ paused: window.__audio.paused, volume: window.__audio.volume, spy: window.__taps }));
+  assert.equal(after.paused, false);
+  assert.equal(after.volume, 1);
+  assert.equal(after.spy.fromAnalyser, 0, "the analyser feeds nothing");
   noErrors(errors);
 });
 
@@ -518,16 +688,16 @@ test("pause, hidden tab and reduced motion stop animation work", async (t) => {
     window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: "contours" } });
   });
   await page.waitForTimeout(200);
-  assert.equal((await debug(page)).session.visuals.contourRaf, true);
+  assert.equal((await debug(page)).session.visuals.frameLoop, true);
   await inPlayer(page, (root) => root.querySelector(".btn.play").click());
   await page.waitForTimeout(200);
-  assert.equal((await debug(page)).session.visuals.contourRaf, false, "paused");
+  assert.equal((await debug(page)).session.visuals.frameLoop, false, "paused");
   await inPlayer(page, (root) => root.querySelector(".btn.play").click());
   await page.waitForTimeout(200);
-  assert.equal((await debug(page)).session.visuals.contourRaf, true, "resumed");
+  assert.equal((await debug(page)).session.visuals.frameLoop, true, "resumed");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.waitForTimeout(200);
-  assert.equal((await debug(page)).session.visuals.contourRaf, false, "reduced");
+  assert.equal((await debug(page)).session.visuals.frameLoop, false, "reduced");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.evaluate(() => {
     const current = window.__stub.stores.sync.scxSettings || {};

@@ -94,6 +94,7 @@ Use these answers in the dashboard Privacy tab.
 ### Remote code / user data
 
 - **Does this extension collect user data?** No personal data. Only local/sync preferences (booleans + appearance preset id).
+- **Does it read audio?** Only while a Spectrum, Scope or Warp visual is running: momentary levels of the track playing in that tab are analysed on the device to draw it. Nothing is recorded, stored, changed or sent.
 - **Does this extension sell user data?** No.
 - **Does this extension use remote code?** No. All scripts ship inside the extension package.
 - **Privacy policy URL** (after `PRIVACY.md` is on the default branch):  

@@ -1132,7 +1132,13 @@ test("content scripts inject JS only; CSS loads once via content.js", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8")
   );
-  assert.equal(manifest.content_scripts.length, 1);
+  assert.equal(manifest.content_scripts.length, 2);
+  assert.deepEqual(manifest.content_scripts[1], {
+    matches: ["https://soundcloud.com/*"],
+    js: ["content/player/audio-tap.js"],
+    world: "MAIN",
+    run_at: "document_start",
+  });
   const script = manifest.content_scripts[0];
   assert.deepEqual(script.matches, ["https://soundcloud.com/*"]);
   assert.equal(script.all_frames, true);

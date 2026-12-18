@@ -9,7 +9,7 @@ customizes SoundCloud’s layout, queue, appearance, and rounding on
 ## Data we collect
 
 The extension does **not** collect personal information, browsing history,
-audio content, account credentials, or analytics.
+audio recordings, account credentials, or analytics.
 
 The only data stored are preferences chosen in the toolbar popup:
 
@@ -49,6 +49,12 @@ the cover image from SoundCloud’s image CDN (`i1.sndcdn.com`) in the page; the
 optional `https://*.sndcdn.com/*` permission, if you granted it for Cover
 matching, may also be used for this in the background worker. The player never
 requests that permission itself.
+
+While one of the Spectrum, Scope or Warp visuals is running, the extension
+reads the momentary sound levels and waveform of the track playing in that tab
+to draw it. This happens on your device, frame by frame: the audio is not
+recorded, stored, changed or transmitted. With any other motion, or with the
+player closed, the sound is not read.
 
 ## Data we do not collect
 
