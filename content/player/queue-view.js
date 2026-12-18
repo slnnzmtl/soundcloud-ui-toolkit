@@ -60,6 +60,8 @@
     let open = false;
     let menuRow = null;
     let menuOpener = null;
+    /** List offset when the menu opened: scroll events arrive a frame late. */
+    let menuTop = 0;
     let focusIndex = 0;
     let pendingFocus = null;
     let activeKey = null;
@@ -523,7 +525,9 @@
     list.addEventListener(
       "scroll",
       () => {
-        closeMenu(true);
+        if (Math.abs(list.scrollTop - menuTop) >= 1) {
+          closeMenu(true);
+        }
         options.onScroll(list.scrollTop);
       },
       { passive: true }
@@ -568,6 +572,7 @@
       closeMenu(false);
       menuRow = item.id;
       menuOpener = item.more;
+      menuTop = list.scrollTop;
       focusIndex = item.row.index;
       syncTabStops();
       item.li.classList.add("menu-open");
