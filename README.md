@@ -6,7 +6,7 @@ toolbar popup control center; every feature defaults on after install. Supported
 browsers: Chrome, Edge, Opera, and Brave (Chrome 121+ or equivalent). Firefox
 and Safari are not supported.
 
-### Unreleased — Standalone player
+### What’s new in 1.6.0
 
 - **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
 - **Visuals** — Cover glow, Blurred artwork, Toolkit theme or your own image, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings

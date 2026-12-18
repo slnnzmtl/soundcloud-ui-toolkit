@@ -13,9 +13,15 @@ here remains Chrome Web Store only.
 ./scripts/pack.sh
 ```
 
-Upload: `dist/soundcloud-ui-toolkit-1.5.0.zip` (or the zip name printed by `pack.sh`)
+Upload: `dist/soundcloud-ui-toolkit-1.6.0.zip` (or the zip name printed by `pack.sh`)
 
 Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
+
+## What’s new in 1.6.0
+
+- Standalone player — open the playing track full-tab from the bottom bar; controls appear over the cover on hover
+- Visuals — cover glow, blurred artwork, theme or your own image, with Still, Drift, Contours, Spectrum, Scope or Warp motion
+- Redesigned control panel with a live preview
 
 ## What’s new in 1.5.0
 
@@ -118,9 +124,12 @@ Sources: `store/promo-small.svg`, `store/promo-marquee.svg` (regenerate PNGs wit
 | 1 | [`store/screenshots/01-before.png`](screenshots/01-before.png) | **Before** — default SoundCloud width (comparison) |
 | 2 | [`store/screenshots/02-enlarged.png`](screenshots/02-enlarged.png) | **After** — enlarged layout + queue |
 | 3 | [`store/screenshots/03-purple.png`](screenshots/03-purple.png) | Appearance preset (Accent / Purple) |
-| 4 | [`store/screenshots/04-control-panel.png`](screenshots/04-control-panel.png) | Toolbar popup + Cyberpunk theme |
+| 4 | [`store/screenshots/04-control-panel.png`](screenshots/04-control-panel.png) | Control panel with live preview (Purple theme) |
+| 5 | [`store/screenshots/07-player.png`](screenshots/07-player.png) | Standalone player — Matrix theme, Scope visual |
+| 6 | [`store/screenshots/08-player-controls.png`](screenshots/08-player-controls.png) | Standalone player — controls over the cover, Cover glow |
 
 These are full-bleed 1280×800 PNGs ready for the dashboard. They are **not** included in the store zip (upload separately).
+The player and control panel shots use invented tracks and generated artwork.
 
 Screenshots may show enlarged layout/queue; optional color presets are controlled from the popup and default to native SoundCloud colors.
 
