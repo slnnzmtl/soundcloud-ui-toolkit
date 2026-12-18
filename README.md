@@ -6,6 +6,12 @@ toolbar popup control center; every feature defaults on after install. Supported
 browsers: Chrome, Edge, Opera, and Brave (Chrome 121+ or equivalent). Firefox
 and Safari are not supported.
 
+### Unreleased — Fullscreen player
+
+- **Fullscreen player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
+- **Visuals** — Cover glow, Blurred artwork, Toolkit theme or your own image, with Still, Drift or Contours motion, speed, intensity and dimming; edits apply live and sync like other settings
+- **Your own image** — chosen in the popup, stored on this device only
+
 ### What’s new in 1.5.4
 
 - **Cover matching** — new Hero background style that tints the hero from the current track
@@ -78,6 +84,31 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Font                 | Default | Optional Google Font override for SoundCloud and popup preview |
 | Rounding             | Medium  | Corner radius for artwork, buttons, and play (`default` = native; `none` / `small` / `medium` / `large` / `xlarge`; play is circular at `xlarge`) |
 | Appearance           | Default | Classic, Accent, Style, and Homage catalog themes via swatch select; saved custom presets supported |
+| Fullscreen player    | On      | Adds the fullscreen player button to the bottom bar (off removes it and closes an open player) |
+| Background image     | None    | Optional still image for the player’s “My image” background; JPEG/PNG/WebP up to 10 MB, resized to 2048 px and kept in local storage on this device only |
+
+### Fullscreen player
+
+Open it from the button at the right of SoundCloud’s bottom bar. It shows the
+track that is **playing**, not the page you are on, and follows track changes.
+
+| Key | In the player |
+| --- | ------------- |
+| Space | Play / pause (on a focused button, activates that button) |
+| ← / → on the seek bar | Seek 5 s (PageUp / PageDown: 30 s; Home / End) — committed on key release |
+| Escape | Close the Visuals panel, then the player (in true fullscreen, the browser exits fullscreen first) |
+| Tab | Moves between player controls only |
+
+**Visuals** (sliders icon): background (Cover glow, Blurred artwork, Toolkit
+theme, My image), motion (Still, Drift, Contours), speed, intensity and
+background dimming. Motion pauses while playback is paused, while the tab is
+hidden and when the system asks for reduced motion. Cover glow colours are
+sampled from artwork on `i1.sndcdn.com`, which allows cross-origin reads, so
+no extra permission is requested; if a cover cannot be read the player falls
+back to a neutral glow. The player never shows a permission prompt.
+
+The player closes by itself when SoundCloud shows its own dialog (for example
+sign-in), when the bottom bar disappears, or when the toolkit is switched off.
 
 Preferences sync via `chrome.storage.sync` and apply immediately on open
 SoundCloud tabs. The control-center chrome follows the selected appearance
@@ -105,6 +136,15 @@ preset and rounding scale so you can preview them in the popup.
   `background.js` when frames appear after the parent page has loaded).
 - Uses semantic class names where possible to reduce breakage when SoundCloud
   deploys new asset hashes.
+
+Fullscreen player code lives in `content/player/`: `adapter.js` (the only
+module with SoundCloud selectors), `view.js` + `styles.js` (closed shadow root),
+`visuals.js` and `controller.js`. The popup’s image pipeline is
+`popup/player-image.js`. Tests: `npm test` (Node unit tests) and
+`npm run test:browser` (Playwright against the bottom-bar fixture in
+`scripts/fixtures/`; uses the preinstalled Playwright, no account, no live
+site). `npm run screens:player` writes review screenshots with synthetic
+artwork to `dist/player-screens/`.
 
 Developer notes: `SELECTORS.md` (selector map) and `snapshots/` (normalized
 browser-rendered DOM trees) are for maintenance only and are excluded from the

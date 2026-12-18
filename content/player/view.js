@@ -1,0 +1,1091 @@
+/**
+ * Fullscreen player — view.
+ *
+ * Owns the host element, its closed shadow root, every player node, focus
+ * containment, the idle fade, the seek/volume sliders and the Visuals panel.
+ * It only receives plain snapshots and settings; it never touches SoundCloud
+ * nodes. Page text is only ever written with textContent / attributes.
+ */
+(function (global) {
+  if (global.window && global.window !== global.window.top) {
+    return;
+  }
+  const NS = (global.__scxPlayer = global.__scxPlayer || {});
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const HOST_ID = "scx-player-host";
+  const IDLE_MS = 3000;
+  const SEEK_STEP_SEC = 5;
+  const SEEK_PAGE_SEC = 30;
+
+  /** Original line icons (24×24). Each entry: [d, fill?] */
+  const ICONS = Object.freeze({
+    collapse: [["M6 9.5l6 6 6-6"]],
+    visuals: [["M4 7h9M17 7h3M4 17h3M11 17h9"], ["M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z"]],
+    enterFs: [["M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"]],
+    exitFs: [["M9 4v4a1 1 0 0 1-1 1H4M15 4v4a1 1 0 0 0 1 1h4M9 20v-4a1 1 0 0 0-1-1H4M15 20v-4a1 1 0 0 1 1-1h4"]],
+    play: [["M8.5 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L10.02 4.75A1 1 0 0 0 8.5 5.6z", true]],
+    pause: [["M7 5.5A1.5 1.5 0 0 1 8.5 4h1A1.5 1.5 0 0 1 11 5.5v13A1.5 1.5 0 0 1 9.5 20h-1A1.5 1.5 0 0 1 7 18.5zM13 5.5A1.5 1.5 0 0 1 14.5 4h1A1.5 1.5 0 0 1 17 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-1a1.5 1.5 0 0 1-1.5-1.5z", true]],
+    prev: [["M18.5 6.4v11.2a.9.9 0 0 1-1.4.74L9.4 12.74a.9.9 0 0 1 0-1.48l7.7-5.6a.9.9 0 0 1 1.4.74z", true], ["M6 5.5v13"]],
+    next: [["M5.5 6.4v11.2a.9.9 0 0 0 1.4.74l7.7-5.6a.9.9 0 0 0 0-1.48l-7.7-5.6a.9.9 0 0 0-1.4.74z", true], ["M18 5.5v13"]],
+    shuffle: [["M3.5 17h2.7c1.3 0 2.5-.6 3.3-1.7l5-6.6c.8-1.1 2-1.7 3.3-1.7h2.7M17.5 4.5l3 2.5-3 2.5M3.5 7h2.7c1.3 0 2.5.6 3.3 1.7l.9 1.2M13.6 14.1l.9 1.2c.8 1.1 2 1.7 3.3 1.7h2.7M17.5 14.5l3 2.5-3 2.5"]],
+    repeat: [["M17 3.5l3 3-3 3M4 12v-1.5a4 4 0 0 1 4-4h12M7 20.5l-3-3 3-3M20 12v1.5a4 4 0 0 1-4 4H4"]],
+    heart: [["M12 19.5s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.5 2.5c0 5.6-7.5 10-7.5 10z"]],
+    heartFilled: [["M12 19.5s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.5 2.5c0 5.6-7.5 10-7.5 10z", true]],
+    volume: [["M4 9.5h3.2L12 5.8v12.4l-4.8-3.7H4z", true], ["M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"]],
+    muted: [["M4 9.5h3.2L12 5.8v12.4l-4.8-3.7H4z", true], ["M16 9.5l5 5M21 9.5l-5 5"]],
+    note: [["M9 18.5V6.2l10-2.2v12.3"], ["M6.6 21a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8zM16.6 18.8a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8z"]],
+    check: [["M5 12.5l4.2 4.2L19 7"]],
+    close: [["M6 6l12 12M18 6L6 18"]],
+    more: [["M6 12h.01M12 12h.01M18 12h.01"]],
+    still: [["M4 12h16"]],
+    drift: [["M3.5 13c2.5-3 5-3 8.5 0s6 3 8.5 0"], ["M3.5 8.5c2.5-2 5-2 8.5 0s6 2 8.5 0"]],
+    contours: [["M12 4c4.4 0 8 3.6 8 8s-3.6 8-8 8-8-3.6-8-8"], ["M12 8c2.2 0 4 1.8 4 4s-1.8 4-4 4"]],
+    launcher: [["M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5"]],
+  });
+
+  function icon(doc, name) {
+    const svg = doc.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    for (const [d, filled] of ICONS[name] || []) {
+      const path = doc.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      if (filled) {
+        path.setAttribute("fill", "currentColor");
+      } else {
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", "currentColor");
+        path.setAttribute("stroke-width", "1.8");
+        path.setAttribute("stroke-linecap", "round");
+        path.setAttribute("stroke-linejoin", "round");
+      }
+      svg.appendChild(path);
+    }
+    return svg;
+  }
+
+  function el(doc, tag, attrs, children) {
+    const node = doc.createElement(tag);
+    if (attrs) {
+      for (const [key, value] of Object.entries(attrs)) {
+        if (value == null || value === false) {
+          continue;
+        }
+        if (key === "className") {
+          node.className = value;
+        } else if (key === "text") {
+          node.textContent = value;
+        } else {
+          node.setAttribute(key, value === true ? "" : String(value));
+        }
+      }
+    }
+    for (const child of children || []) {
+      if (child) {
+        node.appendChild(child);
+      }
+    }
+    return node;
+  }
+
+  function iconButton(doc, name, label, className, extraAttrs) {
+    const button = el(doc, "button", {
+      type: "button",
+      className: `btn ${className || ""}`.trim(),
+      "aria-label": label,
+      title: label,
+      ...extraAttrs,
+    });
+    button.appendChild(icon(doc, name));
+    return button;
+  }
+
+  function setIcon(button, name) {
+    const doc = button.ownerDocument;
+    const old = button.querySelector("svg");
+    const next = icon(doc, name);
+    if (old) {
+      old.replaceWith(next);
+    } else {
+      button.prepend(next);
+    }
+  }
+
+  const INTERACTIVE_SELECTOR =
+    'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"], [role="slider"]';
+
+  function isInteractive(node) {
+    return Boolean(
+      node &&
+        node.nodeType === 1 &&
+        (node.matches(INTERACTIVE_SELECTOR) || node.isContentEditable) &&
+        !node.classList.contains("player")
+    );
+  }
+
+  /**
+   * @param {{
+   *   document?: Document,
+   *   labels: { backgrounds: Record<string,string>, motions: Record<string,string> },
+   *   onIntent: (action: string, value?: number) => void,
+   *   onVisualChange: (partial: object, commit: boolean) => void,
+   *   onResetVisuals: () => void,
+   *   onClose: () => void,
+   *   onToggleFullscreen: () => void,
+   *   onNavigate: (target: "track" | "artist") => void,
+   * }} options
+   */
+  function createView(options) {
+    const doc = options.document || global.document;
+    const view = doc.defaultView;
+    const util = NS.util;
+    const timers = new Set();
+    let destroyed = false;
+    let snapshot = null;
+    let visual = null;
+    let idleTimer = null;
+    let lastActivity = 0;
+    let keyboardMode = false;
+    let pointerOverChrome = false;
+    let scrub = null; // { value }
+    let seekHold = null; // { value, until, identity }
+    let volumePreview = null;
+    let noticeTimer = null;
+    let imageAvailable = false;
+    let editorOpen = false;
+
+    const host = el(doc, "div", { id: HOST_ID, "data-scx-player": "" });
+    // Closed in the extension. Only the development test harness, which runs
+    // these modules in a page world, can ask for an open root.
+    const root = host.attachShadow({ mode: NS.testShadowMode === "open" ? "open" : "closed" });
+    const style = el(doc, "style", { text: NS.PLAYER_CSS || "" });
+
+    // --- Layers -----------------------------------------------------------
+    const bg = el(doc, "div", { className: "bg", "aria-hidden": "true" });
+    const base = el(doc, "div", { className: "base" });
+    bg.append(base);
+
+    // --- Top bar -------------------------------------------------------------
+    const closeBtn = iconButton(doc, "collapse", "Close fullscreen player", "sm");
+    const visualsBtn = iconButton(doc, "visuals", "Visuals", "sm", {
+      "aria-expanded": "false",
+      "aria-controls": "scx-visuals",
+    });
+    const fsBtn = iconButton(doc, "enterFs", "Enter fullscreen", "sm");
+    const top = el(doc, "header", { className: "top chrome" }, [
+      el(doc, "div", { className: "top-group" }, [closeBtn]),
+      el(doc, "div", { className: "top-group" }, [visualsBtn, fsBtn]),
+    ]);
+
+    // --- Artwork ---------------------------------------------------------------
+    const artFallback = el(doc, "div", { className: "art-fallback" }, [icon(doc, "note")]);
+    const artWrap = el(doc, "div", { className: "art-wrap" }, [artFallback]);
+    /** @type {HTMLImageElement[]} at most two live images */
+    let artImages = [];
+    let artKey = null;
+
+    // --- Metadata --------------------------------------------------------------
+    const titleLink = el(doc, "a", { className: "title-link" });
+    const title = el(doc, "h2", { className: "title", id: "scx-player-title" }, [titleLink]);
+    const moreBtn = iconButton(doc, "more", "Show full title", "sm more", {
+      "aria-expanded": "false",
+      hidden: true,
+    });
+    const artist = el(doc, "a", { className: "artist" });
+    const titleRow = el(doc, "div", { className: "title-row" }, [title, moreBtn]);
+
+    // --- Seek ----------------------------------------------------------------
+    const fill = el(doc, "div", { className: "fill" });
+    const thumb = el(doc, "div", { className: "thumb" });
+    const rail = el(
+      doc,
+      "div",
+      {
+        className: "rail",
+        role: "slider",
+        tabindex: "0",
+        "aria-label": "Seek",
+        "aria-valuemin": "0",
+      },
+      [fill, el(doc, "div", { className: "thumb-track" }, [thumb])]
+    );
+    const elapsedText = el(doc, "span", { className: "elapsed", "aria-hidden": "true" });
+    const durationText = el(doc, "span", { className: "duration", "aria-hidden": "true" });
+    const seek = el(doc, "div", { className: "seek" }, [
+      rail,
+      el(doc, "div", { className: "times" }, [elapsedText, durationText]),
+    ]);
+
+    // --- Transport -------------------------------------------------------------
+    const shuffleBtn = iconButton(doc, "shuffle", "Shuffle", "sm", { "aria-pressed": "false" });
+    const prevBtn = iconButton(doc, "prev", "Previous track", "");
+    const playBtn = iconButton(doc, "play", "Play", "play");
+    const nextBtn = iconButton(doc, "next", "Next track", "");
+    const repeatBtn = iconButton(doc, "repeat", "Repeat: off", "sm", { "aria-pressed": "false" });
+    const repeatBadge = el(doc, "span", { className: "badge", "aria-hidden": "true" });
+    repeatBtn.appendChild(repeatBadge);
+    const transport = el(doc, "div", { className: "transport chrome" }, [
+      shuffleBtn,
+      prevBtn,
+      playBtn,
+      nextBtn,
+      repeatBtn,
+    ]);
+
+    const likeBtn = iconButton(doc, "heart", "Like", "sm like", { "aria-pressed": "false" });
+    const muteBtn = iconButton(doc, "volume", "Mute", "sm");
+    const volumeInput = el(doc, "input", {
+      type: "range",
+      min: "0",
+      max: "100",
+      step: "1",
+      "aria-label": "Volume",
+    });
+    const volumeGroup = el(doc, "div", { className: "volume" }, [muteBtn, volumeInput]);
+    const secondary = el(doc, "div", { className: "secondary chrome" }, [
+      el(doc, "div", {}, [likeBtn]),
+      volumeGroup,
+    ]);
+
+    const meta = el(doc, "div", { className: "meta" }, [titleRow, artist, seek, transport, secondary]);
+    const stage = el(doc, "main", { className: "stage" }, [artWrap, meta]);
+    const notice = el(doc, "div", { className: "notice", role: "status", "aria-live": "polite", hidden: true });
+    const live = el(doc, "div", {
+      className: "sr",
+      "aria-live": "polite",
+      style: "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)",
+    });
+
+    // --- Visuals editor ------------------------------------------------------
+    const editor = buildEditor();
+
+    const fg = el(doc, "div", { className: "fg" }, [top, stage]);
+    const player = el(
+      doc,
+      "div",
+      {
+        className: "player",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": "scx-player-title",
+        "aria-describedby": "scx-player-artist",
+        tabindex: "-1",
+      },
+      [bg, fg, editor.node, notice, live]
+    );
+    artist.id = "scx-player-artist";
+    root.append(style, player);
+
+    function buildEditor() {
+      const closeEditor = iconButton(doc, "close", "Close visuals", "sm");
+      const head = el(doc, "div", { className: "editor-head" }, [
+        el(doc, "h2", { id: "scx-visuals-title", text: "Visuals" }),
+        closeEditor,
+      ]);
+
+      const bgInputs = new Map();
+      const bgThumbs = {};
+      const bgChoices = el(doc, "div", { className: "choices" });
+      for (const id of ["glow", "blur", "theme", "image"]) {
+        const input = el(doc, "input", { type: "radio", name: "scx-bg", value: id });
+        const thumbNode = el(doc, "div", { className: `thumbnail thumb-${id}` });
+        bgThumbs[id] = thumbNode;
+        const check = icon(doc, "check");
+        check.classList.add("check");
+        const card = el(doc, "span", { className: "card" }, [
+          thumbNode,
+          el(doc, "span", { className: "label" }, [
+            el(doc, "span", { text: options.labels.backgrounds[id] || id }),
+            check,
+          ]),
+        ]);
+        bgChoices.appendChild(el(doc, "label", { className: "choice" }, [input, card]));
+        bgInputs.set(id, input);
+      }
+      const imageHint = el(doc, "p", { className: "hint", hidden: true });
+
+      const motionInputs = new Map();
+      const motionChoices = el(doc, "div", { className: "choices motion" });
+      for (const id of ["still", "drift", "contours"]) {
+        const input = el(doc, "input", { type: "radio", name: "scx-motion", value: id });
+        const glyph = icon(doc, id);
+        glyph.classList.add("glyph");
+        const check = icon(doc, "check");
+        check.classList.add("check");
+        const card = el(doc, "span", { className: "card" }, [
+          glyph,
+          el(doc, "span", { className: "label" }, [
+            el(doc, "span", { text: options.labels.motions[id] || id }),
+            check,
+          ]),
+        ]);
+        motionChoices.appendChild(el(doc, "label", { className: "choice" }, [input, card]));
+        motionInputs.set(id, input);
+      }
+
+      function slider(key, label, min, max, step, format) {
+        const id = `scx-${key}`;
+        const input = el(doc, "input", { type: "range", id, min, max, step });
+        const output = el(doc, "output", { for: id });
+        const field = el(doc, "div", { className: "field" }, [
+          el(doc, "label", { for: id, text: label }),
+          output,
+          input,
+        ]);
+        return { key, input, output, field, format };
+      }
+      const speed = slider("playerSpeed", "Speed", "50", "150", "5", (v) => `${Number((v / 100).toFixed(2))}×`);
+      const intensity = slider("playerIntensity", "Intensity", "0", "100", "1", (v) => `${v}%`);
+      const dim = slider("playerDim", "Background dimming", "0", "100", "1", (v) => `${v}%`);
+      const reset = el(doc, "button", { type: "button", className: "reset", text: "Reset visuals" });
+
+      const node = el(
+        doc,
+        "section",
+        { className: "editor", id: "scx-visuals", "aria-labelledby": "scx-visuals-title", hidden: true },
+        [
+          head,
+          el(doc, "fieldset", {}, [el(doc, "legend", { text: "Background" }), bgChoices]),
+          imageHint,
+          el(doc, "fieldset", {}, [el(doc, "legend", { text: "Motion" }), motionChoices]),
+          speed.field,
+          intensity.field,
+          dim.field,
+          reset,
+        ]
+      );
+
+      return {
+        node,
+        closeEditor,
+        bgInputs,
+        bgThumbs,
+        motionInputs,
+        imageHint,
+        sliders: [speed, intensity, dim],
+        speed,
+        intensity,
+        dim,
+        reset,
+      };
+    }
+
+    // ------------------------------------------------------------------------
+    // Rendering
+
+    function later(fn, ms) {
+      const id = view.setTimeout(() => {
+        timers.delete(id);
+        fn();
+      }, ms);
+      timers.add(id);
+      return id;
+    }
+
+    function clearLater(id) {
+      if (id != null) {
+        view.clearTimeout(id);
+        timers.delete(id);
+      }
+    }
+
+    function setButton(button, enabled, present) {
+      button.hidden = present === false;
+      button.disabled = !enabled;
+    }
+
+    function setLink(node, url, text, fallbackText) {
+      const value = text || fallbackText;
+      node.textContent = value;
+      if (url) {
+        node.setAttribute("href", url);
+        node.removeAttribute("aria-disabled");
+      } else {
+        node.removeAttribute("href");
+        node.setAttribute("aria-disabled", "true");
+      }
+      node.setAttribute("title", value);
+    }
+
+    function displayedElapsed() {
+      if (scrub) {
+        return scrub.value;
+      }
+      if (seekHold && snapshot && seekHold.identity === snapshot.identity && view.performance.now() < seekHold.until) {
+        return seekHold.value;
+      }
+      return snapshot ? snapshot.elapsedSec : null;
+    }
+
+    function renderTime() {
+      if (!snapshot) {
+        return;
+      }
+      const duration = snapshot.durationSec;
+      const elapsed = displayedElapsed();
+      const known = typeof duration === "number" && duration > 0;
+      const playingSmooth =
+        !scrub && !seekHold && snapshot.playbackState === "playing" && known && !player.classList.contains("reduced");
+      let fraction = known && typeof elapsed === "number" ? elapsed / duration : 0;
+      if (playingSmooth) {
+        // Bounded interpolation: animate toward the next expected tick only.
+        fraction = Math.min(1, (elapsed + 1) / duration);
+      }
+      player.classList.toggle("ticking", playingSmooth);
+      player.style.setProperty("--p", String(Math.min(1, Math.max(0, fraction))));
+      elapsedText.textContent = util.formatClock(typeof elapsed === "number" ? elapsed : 0);
+      durationText.textContent = util.formatClock(known ? duration : null);
+      rail.setAttribute("aria-disabled", String(!snapshot.capabilities.seek));
+      rail.setAttribute("aria-valuemax", String(known ? Math.round(duration) : 0));
+      rail.setAttribute("aria-valuenow", String(Math.round(typeof elapsed === "number" ? elapsed : 0)));
+      rail.setAttribute(
+        "aria-valuetext",
+        known
+          ? `${util.spokenClock(elapsed || 0)} of ${util.spokenClock(duration)}`
+          : `${util.spokenClock(elapsed || 0)}, duration unknown`
+      );
+    }
+
+    function renderVolume() {
+      if (!snapshot) {
+        return;
+      }
+      const caps = snapshot.capabilities;
+      volumeGroup.hidden = !caps.volume && !caps.mute;
+      muteBtn.disabled = !caps.mute;
+      const muted = snapshot.muted;
+      setIcon(muteBtn, muted ? "muted" : "volume");
+      muteBtn.setAttribute("aria-label", muted ? "Unmute" : "Mute");
+      muteBtn.setAttribute("title", muted ? "Unmute" : "Mute");
+      volumeInput.disabled = !caps.volume;
+      volumeInput.hidden = !caps.volume;
+      if (volumePreview == null) {
+        const value = muted ? 0 : Math.round((snapshot.volume == null ? 1 : snapshot.volume) * 100);
+        volumeInput.value = String(value);
+        volumeInput.style.setProperty("--fill", `${value}%`);
+      }
+    }
+
+    function render(next) {
+      const prev = snapshot;
+      snapshot = next;
+      if (!next) {
+        return;
+      }
+      if (!prev || prev.identity !== next.identity) {
+        cancelScrub();
+        seekHold = null;
+        title.classList.remove("expanded");
+        moreBtn.setAttribute("aria-expanded", "false");
+        if (prev && next.title) {
+          live.textContent = `Now playing: ${next.title}${next.artist ? ` by ${next.artist}` : ""}`;
+        }
+      }
+      setLink(titleLink, next.trackUrl, next.title, "Untitled track");
+      setLink(artist, next.artistUrl, next.artist, "Unknown artist");
+      if (!prev || prev.title !== next.title) {
+        later(updateTitleOverflow, 0);
+      }
+
+      const caps = next.capabilities;
+      const playing = next.playbackState === "playing";
+      setIcon(playBtn, playing ? "pause" : "play");
+      playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
+      playBtn.setAttribute("title", playing ? "Pause" : "Play");
+      playBtn.disabled = !caps.toggle;
+      setButton(prevBtn, caps.prev);
+      setButton(nextBtn, caps.next);
+      setButton(shuffleBtn, caps.shuffle, next.shuffled != null);
+      shuffleBtn.setAttribute("aria-pressed", String(Boolean(next.shuffled)));
+      setButton(repeatBtn, caps.repeat, next.repeatMode != null);
+      const mode = next.repeatMode || "none";
+      repeatBtn.setAttribute("aria-pressed", String(mode !== "none"));
+      repeatBtn.setAttribute("aria-label", `Repeat: ${mode === "none" ? "off" : mode === "one" ? "one track" : "all"}`);
+      repeatBtn.setAttribute("title", repeatBtn.getAttribute("aria-label"));
+      repeatBadge.textContent = mode === "one" ? "1" : "";
+      setButton(likeBtn, caps.like, next.liked != null);
+      likeBtn.setAttribute("aria-pressed", String(Boolean(next.liked)));
+      setIcon(likeBtn, next.liked ? "heartFilled" : "heart");
+      renderTime();
+      renderVolume();
+      if (!playing) {
+        reveal(false);
+      } else {
+        scheduleIdle();
+      }
+    }
+
+    function updateTitleOverflow() {
+      if (destroyed || title.classList.contains("expanded")) {
+        return;
+      }
+      // Layout read only on title change, never in a frame callback.
+      moreBtn.hidden = title.scrollHeight <= title.clientHeight + 1;
+    }
+
+    // --- Artwork crossfade ------------------------------------------------------
+
+    /**
+     * Show an already decoded image (or null for the placeholder).
+     * @param {HTMLImageElement|null} img
+     * @param {string|null} key
+     */
+    function setArt(img, key) {
+      if (destroyed) {
+        return;
+      }
+      if (key && key === artKey) {
+        return;
+      }
+      artKey = key || null;
+      for (const old of artImages) {
+        old.classList.remove("on");
+      }
+      const outgoing = artImages;
+      artImages = [];
+      if (img) {
+        img.className = "art-img";
+        img.alt = "";
+        img.draggable = false;
+        artWrap.appendChild(img);
+        artImages.push(img);
+        // Next frame so the transition runs from opacity 0.
+        view.requestAnimationFrame(() => {
+          if (!destroyed && artImages.includes(img)) {
+            img.classList.add("on");
+          }
+        });
+      }
+      later(() => {
+        for (const old of outgoing) {
+          old.remove();
+          old.removeAttribute("src");
+        }
+      }, 320);
+    }
+
+    let artSource = null;
+    function renderBlurThumb() {
+      const thumbBlur = editor.bgThumbs.blur;
+      const current = thumbBlur.firstElementChild;
+      if (!editorOpen || (current && current.dataset.src === artSource)) {
+        return;
+      }
+      thumbBlur.replaceChildren();
+      if (artSource) {
+        const img = el(doc, "img", { alt: "", "data-src": artSource });
+        img.crossOrigin = "anonymous";
+        img.src = artSource;
+        thumbBlur.appendChild(img);
+      }
+    }
+
+    function setArtSource(url) {
+      artSource = url || null;
+      renderBlurThumb();
+    }
+
+    // --- Visual settings ---------------------------------------------------------
+
+    function setVisualSettings(next, extra) {
+      visual = { ...next };
+      imageAvailable = Boolean(extra && extra.imageAvailable);
+      for (const [id, input] of editor.bgInputs) {
+        input.checked = id === next.playerBackground;
+      }
+      for (const [id, input] of editor.motionInputs) {
+        input.checked = id === next.playerMotion;
+      }
+      const still = next.playerMotion === "still";
+      editor.speed.field.hidden = still;
+      editor.intensity.field.hidden = still;
+      for (const s of editor.sliders) {
+        const raw = s.key === "playerSpeed" ? Math.round(next[s.key] * 100) : next[s.key];
+        if (doc.activeElement !== host || root.activeElement !== s.input) {
+          s.input.value = String(raw);
+        }
+        s.output.textContent = s.format(raw);
+        const min = Number(s.input.min);
+        const max = Number(s.input.max);
+        s.input.style.setProperty("--fill", `${((raw - min) / (max - min)) * 100}%`);
+      }
+      const imageSelected = next.playerBackground === "image";
+      editor.imageHint.hidden = !imageSelected;
+      editor.imageHint.textContent = imageAvailable
+        ? "Choose or replace your image in the toolbar popup under Fullscreen player. It stays on this device."
+        : "No image on this device yet, so Cover glow is shown. Choose one in the toolbar popup under Fullscreen player.";
+      const thumbImage = editor.bgThumbs.image;
+      if (!imageAvailable) {
+        thumbImage.classList.add("empty");
+        thumbImage.replaceChildren(el(doc, "span", { text: "Add in popup" }));
+      }
+    }
+
+    function setImagePreview(canvas) {
+      const thumbImage = editor.bgThumbs.image;
+      thumbImage.classList.toggle("empty", !canvas);
+      thumbImage.replaceChildren();
+      if (canvas) {
+        thumbImage.appendChild(canvas);
+      } else {
+        thumbImage.appendChild(el(doc, "span", { text: "Add in popup" }));
+      }
+    }
+
+    function setGlowColor(rgb) {
+      editor.bgThumbs.glow.style.setProperty("--c", rgb ? `${rgb.r} ${rgb.g} ${rgb.b}` : "255 85 0");
+    }
+
+    function emitVisual(partial, commit) {
+      visual = { ...visual, ...partial };
+      options.onVisualChange(partial, commit);
+    }
+
+    for (const [id, input] of editor.bgInputs) {
+      input.addEventListener("change", () => input.checked && emitVisual({ playerBackground: id }, true));
+    }
+    for (const [id, input] of editor.motionInputs) {
+      input.addEventListener("change", () => {
+        if (input.checked) {
+          emitVisual({ playerMotion: id }, true);
+          const still = id === "still";
+          editor.speed.field.hidden = still;
+          editor.intensity.field.hidden = still;
+        }
+      });
+    }
+    for (const s of editor.sliders) {
+      const read = () => {
+        const raw = Number(s.input.value);
+        s.output.textContent = s.format(raw);
+        const min = Number(s.input.min);
+        const max = Number(s.input.max);
+        s.input.style.setProperty("--fill", `${((raw - min) / (max - min)) * 100}%`);
+        return s.key === "playerSpeed" ? raw / 100 : raw;
+      };
+      s.input.addEventListener("input", () => emitVisual({ [s.key]: read() }, false));
+      s.input.addEventListener("change", () => emitVisual({ [s.key]: read() }, true));
+    }
+    editor.reset.addEventListener("click", () => options.onResetVisuals());
+
+    function setEditorOpen(open, focusTarget) {
+      editorOpen = Boolean(open);
+      editor.node.hidden = !editorOpen;
+      visualsBtn.setAttribute("aria-expanded", String(editorOpen));
+      if (editorOpen) {
+        renderBlurThumb();
+        reveal(true);
+        const checked = [...editor.bgInputs.values()].find((input) => input.checked);
+        (checked || editor.closeEditor).focus();
+      } else if (focusTarget !== false) {
+        visualsBtn.focus();
+      }
+      scheduleIdle();
+    }
+    visualsBtn.addEventListener("click", () => setEditorOpen(!editorOpen));
+    editor.closeEditor.addEventListener("click", () => setEditorOpen(false));
+
+    // ------------------------------------------------------------------------
+    // Transport + navigation events
+
+    closeBtn.addEventListener("click", () => options.onClose());
+    fsBtn.addEventListener("click", () => options.onToggleFullscreen());
+    playBtn.addEventListener("click", () => options.onIntent("toggle"));
+    prevBtn.addEventListener("click", () => options.onIntent("prev"));
+    nextBtn.addEventListener("click", () => options.onIntent("next"));
+    shuffleBtn.addEventListener("click", () => options.onIntent("shuffle"));
+    repeatBtn.addEventListener("click", () => options.onIntent("repeat"));
+    likeBtn.addEventListener("click", () => options.onIntent("like"));
+    muteBtn.addEventListener("click", () => options.onIntent("mute"));
+    moreBtn.addEventListener("click", () => {
+      const expanded = !title.classList.contains("expanded");
+      title.classList.toggle("expanded", expanded);
+      moreBtn.setAttribute("aria-expanded", String(expanded));
+      moreBtn.setAttribute("aria-label", expanded ? "Show less" : "Show full title");
+      moreBtn.setAttribute("title", moreBtn.getAttribute("aria-label"));
+    });
+
+    function onLinkClick(target) {
+      return (event) => {
+        const node = event.currentTarget;
+        if (!node.hasAttribute("href")) {
+          event.preventDefault();
+          return;
+        }
+        // Modified / middle clicks keep the browser's own behaviour (new tab).
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+          return;
+        }
+        event.preventDefault();
+        options.onNavigate(target);
+      };
+    }
+    titleLink.addEventListener("click", onLinkClick("track"));
+    artist.addEventListener("click", onLinkClick("artist"));
+
+    volumeInput.addEventListener("input", () => {
+      volumePreview = Number(volumeInput.value);
+      volumeInput.style.setProperty("--fill", `${volumePreview}%`);
+    });
+    volumeInput.addEventListener("change", () => {
+      const value = Number(volumeInput.value) / 100;
+      volumePreview = null;
+      options.onIntent("volume", value);
+    });
+
+    // --- Seek rail (pointer + keyboard) -------------------------------------------
+
+    function railValueAt(clientX) {
+      const rect = rail.getBoundingClientRect();
+      const duration = snapshot && snapshot.durationSec;
+      if (!rect.width || !duration) {
+        return null;
+      }
+      return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * duration;
+    }
+
+    function beginScrub(value) {
+      scrub = { value, identity: snapshot && snapshot.identity };
+      rail.classList.add("scrubbing");
+      reveal(true);
+      renderTime();
+    }
+
+    function cancelScrub() {
+      if (!scrub) {
+        return;
+      }
+      scrub = null;
+      rail.classList.remove("scrubbing");
+      renderTime();
+    }
+
+    function commitScrub() {
+      if (!scrub) {
+        return;
+      }
+      const { value, identity } = scrub;
+      scrub = null;
+      rail.classList.remove("scrubbing");
+      if (!snapshot || snapshot.identity !== identity) {
+        renderTime();
+        return;
+      }
+      seekHold = { value, identity, until: view.performance.now() + 1500 };
+      renderTime();
+      options.onIntent("seek", value);
+    }
+
+    rail.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !snapshot || !snapshot.capabilities.seek) {
+        return;
+      }
+      const value = railValueAt(event.clientX);
+      if (value == null) {
+        return;
+      }
+      event.preventDefault();
+      rail.setPointerCapture(event.pointerId);
+      rail.focus({ preventScroll: true });
+      beginScrub(value);
+    });
+    rail.addEventListener("pointermove", (event) => {
+      if (!scrub || !rail.hasPointerCapture(event.pointerId)) {
+        return;
+      }
+      const value = railValueAt(event.clientX);
+      if (value != null) {
+        scrub.value = value;
+        renderTime();
+      }
+    });
+    rail.addEventListener("pointerup", (event) => {
+      if (rail.hasPointerCapture(event.pointerId)) {
+        rail.releasePointerCapture(event.pointerId);
+      }
+      commitScrub();
+    });
+    rail.addEventListener("pointercancel", cancelScrub);
+    rail.addEventListener("lostpointercapture", () => scrub && !scrub.keyboard && commitScrub());
+
+    rail.addEventListener("keydown", (event) => {
+      if (!snapshot || !snapshot.capabilities.seek || event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+      const duration = snapshot.durationSec;
+      const current = scrub ? scrub.value : displayedElapsed() || 0;
+      let value = null;
+      switch (event.key) {
+        case "ArrowLeft":
+        case "ArrowDown":
+          value = current - SEEK_STEP_SEC;
+          break;
+        case "ArrowRight":
+        case "ArrowUp":
+          value = current + SEEK_STEP_SEC;
+          break;
+        case "PageDown":
+          value = current - SEEK_PAGE_SEC;
+          break;
+        case "PageUp":
+          value = current + SEEK_PAGE_SEC;
+          break;
+        case "Home":
+          value = 0;
+          break;
+        case "End":
+          value = duration - 1;
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+      value = Math.min(Math.max(0, duration - 1), Math.max(0, value));
+      if (!scrub) {
+        beginScrub(value);
+        scrub.keyboard = true;
+      } else {
+        scrub.value = value;
+        renderTime();
+      }
+    });
+    rail.addEventListener("keyup", (event) => {
+      if (scrub && scrub.keyboard && /^(Arrow|Page|Home|End)/.test(event.key)) {
+        commitScrub();
+      }
+    });
+    rail.addEventListener("blur", () => scrub && scrub.keyboard && commitScrub());
+
+    // ------------------------------------------------------------------------
+    // Idle fade
+
+    function idleBlocked() {
+      return (
+        !snapshot ||
+        snapshot.playbackState !== "playing" ||
+        keyboardMode ||
+        pointerOverChrome ||
+        editorOpen ||
+        Boolean(scrub) ||
+        volumePreview != null
+      );
+    }
+
+    function scheduleIdle() {
+      clearLater(idleTimer);
+      idleTimer = null;
+      if (idleBlocked()) {
+        player.classList.remove("idle");
+        return;
+      }
+      const wait = Math.max(50, IDLE_MS - (view.performance.now() - lastActivity));
+      idleTimer = later(() => {
+        idleTimer = null;
+        if (destroyed) {
+          return;
+        }
+        if (idleBlocked()) {
+          player.classList.remove("idle");
+          return;
+        }
+        if (view.performance.now() - lastActivity >= IDLE_MS - 20) {
+          player.classList.add("idle");
+        } else {
+          scheduleIdle();
+        }
+      }, wait);
+    }
+
+    function reveal(fromInput) {
+      if (fromInput) {
+        lastActivity = view.performance.now();
+      }
+      player.classList.remove("idle");
+      scheduleIdle();
+    }
+
+    player.addEventListener("pointermove", (event) => {
+      keyboardMode = false;
+      const now = view.performance.now();
+      if (player.classList.contains("idle") || now - lastActivity > 250) {
+        lastActivity = now;
+        if (player.classList.contains("idle")) {
+          reveal(true);
+        } else if (!idleTimer) {
+          scheduleIdle();
+        }
+      } else {
+        lastActivity = now;
+      }
+      if (event.pointerType === "touch") {
+        reveal(true);
+      }
+    });
+    player.addEventListener("pointerdown", (event) => {
+      keyboardMode = false;
+      reveal(true);
+      // Clicks on empty space keep focus inside the dialog.
+      const path = event.composedPath();
+      if (!path.some((node) => isInteractive(node))) {
+        player.focus({ preventScroll: true });
+      }
+    });
+    for (const zone of [top, transport, secondary, editor.node]) {
+      zone.addEventListener("pointerenter", () => {
+        pointerOverChrome = true;
+        reveal(true);
+      });
+      zone.addEventListener("pointerleave", () => {
+        pointerOverChrome = false;
+        scheduleIdle();
+      });
+    }
+    player.addEventListener("focusin", () => reveal(true));
+
+    // ------------------------------------------------------------------------
+    // Focus containment and keyboard routing (scoped to the open player)
+
+    function focusables() {
+      const list = [...root.querySelectorAll(INTERACTIVE_SELECTOR)].filter((node) => {
+        if (node === player || node.disabled || node.hidden || node.closest("[hidden]")) {
+          return false;
+        }
+        if (node.getAttribute("tabindex") === "-1") {
+          return false;
+        }
+        if (node.matches('input[type="radio"]') && !node.checked) {
+          const group = root.querySelectorAll(`input[name="${node.name}"]`);
+          if ([...group].some((other) => other.checked)) {
+            return false;
+          }
+        }
+        return node.getClientRects().length > 0;
+      });
+      return list;
+    }
+
+    function trapTab(event) {
+      const list = focusables();
+      if (!list.length) {
+        event.preventDefault();
+        player.focus({ preventScroll: true });
+        return;
+      }
+      const active = root.activeElement;
+      const index = list.indexOf(active);
+      let next;
+      if (event.shiftKey) {
+        next = index <= 0 ? list[list.length - 1] : list[index - 1];
+      } else {
+        next = index === -1 || index === list.length - 1 ? list[0] : list[index + 1];
+      }
+      event.preventDefault();
+      next.focus();
+    }
+
+    function focusInitial() {
+      if (!playBtn.disabled) {
+        playBtn.focus({ preventScroll: true });
+      } else {
+        player.focus({ preventScroll: true });
+      }
+    }
+
+    function containsFocus() {
+      return doc.activeElement === host;
+    }
+
+    function noteKeyboard() {
+      keyboardMode = true;
+      reveal(true);
+    }
+
+    // ------------------------------------------------------------------------
+    // Notices
+
+    function showNotice(text, ms) {
+      notice.textContent = text;
+      notice.hidden = false;
+      clearLater(noticeTimer);
+      noticeTimer = later(() => {
+        notice.hidden = true;
+        notice.textContent = "";
+      }, ms || 4500);
+    }
+
+    function setFullscreen(active) {
+      setIcon(fsBtn, active ? "exitFs" : "enterFs");
+      const label = active ? "Exit fullscreen" : "Enter fullscreen";
+      fsBtn.setAttribute("aria-label", label);
+      fsBtn.setAttribute("title", label);
+    }
+
+    function setFullscreenAvailable(available) {
+      fsBtn.hidden = !available;
+    }
+
+    function destroy() {
+      if (destroyed) {
+        return;
+      }
+      destroyed = true;
+      for (const id of timers) {
+        view.clearTimeout(id);
+      }
+      timers.clear();
+      for (const img of artImages) {
+        img.removeAttribute("src");
+      }
+      artImages = [];
+      host.remove();
+    }
+
+    return {
+      host,
+      root,
+      player,
+      layers: bg,
+      base,
+      render,
+      renderTime,
+      setArt,
+      setArtSource,
+      setVisualSettings,
+      setImagePreview,
+      setGlowColor,
+      setFullscreen,
+      setFullscreenAvailable,
+      setEditorOpen,
+      isEditorOpen: () => editorOpen,
+      showNotice,
+      focusInitial,
+      containsFocus,
+      trapTab,
+      noteKeyboard,
+      cancelScrub,
+      isInteractive,
+      setReducedMotion(reduced) {
+        player.classList.toggle("reduced", Boolean(reduced));
+        renderTime();
+      },
+      setIdleSuspended(suspended) {
+        if (suspended) {
+          clearLater(idleTimer);
+          idleTimer = null;
+          player.classList.remove("idle");
+        } else {
+          scheduleIdle();
+        }
+      },
+      destroy,
+      /** For tests and diagnostics only. */
+      debug: () => ({ timers: timers.size, artImages: artImages.length, idle: player.classList.contains("idle") }),
+    };
+  }
+
+  NS.createView = createView;
+  NS.icon = icon;
+  NS.HOST_ID = HOST_ID;
+})(typeof globalThis !== "undefined" ? globalThis : self);

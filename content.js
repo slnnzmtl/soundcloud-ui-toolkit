@@ -255,6 +255,18 @@
     }
   }
 
+  /** Fullscreen player lives in the top document only (content/player/). */
+  function syncPlayer(settings) {
+    const player = globalThis.__scxPlayer;
+    if (player && typeof player.sync === "function") {
+      try {
+        player.sync(settings);
+      } catch {
+        /* the player must never break theming */
+      }
+    }
+  }
+
   function applySettings(settings) {
     latestSettings = mergeWithDefaults(settings);
     globalThis.__scxLatestSettings = latestSettings;
@@ -262,6 +274,7 @@
     if (window !== window.top) {
       return;
     }
+    syncPlayer(latestSettings);
     paintSameOriginFrames(latestSettings);
     broadcastSettings(latestSettings);
     scheduleFramePaint();

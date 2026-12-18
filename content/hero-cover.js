@@ -577,6 +577,12 @@
   }
 
   globalThis.__scxSyncHeroCover = syncHeroCover;
+  /** Shared artwork helpers for the fullscreen player (hero state untouched). */
+  globalThis.__scxCover = Object.freeze({
+    normalizeCoverUrl,
+    sampleUrlViaBackground,
+    sampleRgbFromDrawable,
+  });
   globalThis.__scxWatchHeroCoverArt = watchHeroCoverArt;
   globalThis.__scxWatchIframeCoverResize = watchIframeCoverResize;
 })();

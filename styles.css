@@ -384,3 +384,34 @@ html.scx-enabled.scx-hide-artist-tools .header__creatorUpsell,
 html.scx-enabled.scx-hide-artist-tools .header__forArtistsButton {
   display: none !important;
 }
+
+/* Fullscreen player launcher (the player itself lives in a shadow root). */
+html:not(.scx-enabled) .scx-player-launcher,
+html:not(.scx-player) .scx-player-launcher {
+  display: none !important;
+}
+
+html.scx-enabled.scx-player .scx-player-launcher {
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  margin: 0 0 0 8px !important;
+  padding: 0 !important;
+  color: inherit;
+  background-color: transparent !important;
+}
+
+html.scx-enabled.scx-player .scx-player-launcher svg {
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+
+html.scx-enabled.scx-player .scx-player-launcher:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

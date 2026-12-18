@@ -7,6 +7,11 @@ const PLAYER_FRAME_JS = [
   "shared/settings/apply.js",
   "shared/settings.js",
   "content/hero-cover.js",
+  "content/player/adapter.js",
+  "content/player/styles.js",
+  "content/player/view.js",
+  "content/player/visuals.js",
+  "content/player/controller.js",
   "content.js",
 ];
 const LEGACY_CSS_FILES = [
@@ -374,6 +379,13 @@ chrome.permissions.onAdded.addListener((permissions) => {
     return;
   }
   completeCoverHostRequest(true);
+});
+
+// Honour revocation: forget the cached grant so artwork fetches stop.
+chrome.permissions.onRemoved.addListener((permissions) => {
+  if (originGrantsCoverHost(permissions && permissions.origins)) {
+    coverHostGranted = false;
+  }
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

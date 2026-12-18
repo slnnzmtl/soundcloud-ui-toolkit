@@ -1,0 +1,75 @@
+// Fullscreen player screenshots for visual review (fixture + synthetic
+// artwork only). Output: dist/player-screens/ (git-ignored, not packed).
+import fs from "node:fs";
+import path from "node:path";
+import { ROOT, chromium, inPlayer, makeArtwork, openFixture, startServer } from "./fixtures/harness.mjs";
+
+const OUT = path.join(ROOT, "dist", "player-screens");
+fs.mkdirSync(OUT, { recursive: true });
+
+const { server, origin } = await startServer();
+const browser = await chromium.launch();
+const art = new Map([
+  ["fixtureA", await makeArtwork(browser, { label: "A" })],
+  ["fixtureC", await makeArtwork(browser, { label: "C", a: "#003b46", b: "#37e2c4" })],
+  ["fixtureBlack", await makeArtwork(browser, { kind: "black" })],
+  ["fixtureBright", await makeArtwork(browser, { kind: "bright" })],
+]);
+const image = await makeArtwork(browser, { label: "", a: "#1d2b64", b: "#f8cdda", size: 1600 });
+
+const SHOTS = [
+  { name: "glow-drift-1440", viewport: [1440, 900], settings: { playerBackground: "glow", playerMotion: "drift" } },
+  { name: "blur-still-1440", viewport: [1440, 900], track: 2, settings: { playerBackground: "blur", playerMotion: "still" } },
+  { name: "theme-contours-1440", viewport: [1440, 900], settings: { theme: "midnight", playerBackground: "theme", playerMotion: "contours", playerIntensity: 70 } },
+  { name: "image-contours-1440", viewport: [1440, 900], image: true, settings: { playerBackground: "image", playerMotion: "contours", playerDim: 30 } },
+  { name: "editor-open-1440", viewport: [1440, 900], editor: true, settings: { playerBackground: "glow", playerMotion: "drift" } },
+  { name: "bright-art-glow-1440", viewport: [1440, 900], artUrl: "fixtureBright", settings: { playerBackground: "blur", playerMotion: "still", playerDim: 0 } },
+  { name: "black-art-glow-1440", viewport: [1440, 900], artUrl: "fixtureBlack", settings: { playerBackground: "glow", playerMotion: "drift" } },
+  { name: "short-landscape-1280x600", viewport: [1280, 600], settings: { playerBackground: "glow", playerMotion: "drift" } },
+  { name: "narrow-390x844", viewport: [390, 844], settings: { playerBackground: "blur", playerMotion: "drift" } },
+  { name: "narrow-editor-390x844", viewport: [390, 844], editor: true, settings: { playerBackground: "glow", playerMotion: "still" } },
+  { name: "zoom-200-720x450", viewport: [720, 450], settings: { playerBackground: "glow", playerMotion: "still" } },
+];
+
+for (const shot of SHOTS) {
+  const context = await browser.newContext({
+    viewport: { width: shot.viewport[0], height: shot.viewport[1] },
+    deviceScaleFactor: 2,
+  });
+  const { page, errors } = await openFixture(context, {
+    origin,
+    art,
+    settings: { enabled: true, ...shot.settings },
+  });
+  if (shot.image) {
+    await page.evaluate((b64) => {
+      window.__stub.stores.local.scxPlayerImage = { v: 1, mime: "image/png", data: b64, width: 1600, height: 1600 };
+    }, image.toString("base64"));
+  }
+  if (shot.artUrl) {
+    await page.evaluate((u) => window.sim.setArtwork(1, `https://i1.sndcdn.com/artworks-${u}-t50x50.png`), shot.artUrl);
+  }
+  const track = shot.track ?? (shot.artUrl ? 1 : 0);
+  await page.evaluate((i) => window.sim.load(i), track);
+  await page.waitForFunction(() => !document.querySelector("[data-scx-player-launcher]").disabled);
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.getElementById("scx-player-host"));
+  await page.evaluate(() => {
+    window.sim.elapsed = Math.round(window.sim.track.duration * 0.37);
+    window.sim.sync();
+  });
+  if (shot.editor) {
+    await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  }
+  await page.mouse.move(shot.viewport[0] / 2, shot.viewport[1] / 2);
+  await page.waitForTimeout(1600);
+  await page.screenshot({ path: path.join(OUT, `${shot.name}.png`) });
+  if (errors.length) {
+    console.error(shot.name, errors);
+  }
+  await context.close();
+}
+
+await browser.close();
+server.close();
+console.log(`Wrote ${SHOTS.length} screenshots to ${path.relative(ROOT, OUT)}/`);
