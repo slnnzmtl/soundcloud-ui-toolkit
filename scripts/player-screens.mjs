@@ -27,7 +27,7 @@ const LYRICS = [
   "Another upcoming line",
   "The last line of the sample",
 ]
-  .map((line, i) => `[00:${String(i * 9).padStart(2, "0")}.00] ${line}`)
+  .map((line, i) => `[0${Math.floor(i / 3)}:${String((i % 3) * 20).padStart(2, "0")}.00] ${line}`)
   .join("\n");
 
 const SHOTS = [
