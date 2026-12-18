@@ -2,7 +2,7 @@
 // no account). Run with: npm run test:browser
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { chromium, inPlayer, makeArtwork, openFixture, startServer } from "./fixtures/harness.mjs";
+import { chromium, inPlayer, makeArtwork, openFixture, openPopup, startServer } from "./fixtures/harness.mjs";
 
 let server;
 let origin;
@@ -593,5 +593,109 @@ test("title and artist links navigate in-app and close the player", async (t) =>
   await openPlayer(page, 0);
   await inPlayer(page, (root) => root.querySelector(".artist").click());
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  noErrors(errors);
+});
+
+// ---------------------------------------------------------------------------
+// Popup: player switch and local image
+
+async function popup(t, opts = {}) {
+  const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
+  t.after(() => context.close());
+  return openPopup(context, { origin, settings: { enabled: true }, ...opts });
+}
+
+const localImage = (page) => page.evaluate(() => window.__stub.stores.local.scxPlayerImage || null);
+
+test("popup player switch writes playerEnabled and fits 800×600", async (t) => {
+  const { page, errors } = await popup(t);
+  assert.equal(await page.isChecked("#player-enabled"), true);
+  await page.click('label[for="player-enabled"]');
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerEnabled), false);
+  await page.click("#player-image summary");
+  const size = await page.evaluate(() => ({ h: document.body.scrollHeight, w: document.body.scrollWidth }));
+  assert.ok(size.h <= 600 && size.w <= 800, JSON.stringify(size));
+  noErrors(errors);
+});
+
+test("popup stores a chosen image as a flattened, resized JPEG with no file name", async (t) => {
+  const { page, errors } = await popup(t);
+  const big = await makeArtwork(browser, { label: "BIG", size: 3000 });
+  await page.click("#player-image summary");
+  await page.setInputFiles("#player-image-file", { name: "my-holiday-photo.png", mimeType: "image/png", buffer: big });
+  await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
+  const record = await localImage(page);
+  assert.deepEqual(Object.keys(record).sort(), ["data", "height", "mime", "v", "width"]);
+  assert.equal(record.mime, "image/jpeg");
+  assert.equal(Math.max(record.width, record.height), 2048);
+  assert.ok(Buffer.from(record.data, "base64").length <= 2 * 1024 * 1024);
+  assert.equal(Buffer.from(record.data, "base64")[0], 0xff);
+  const json = JSON.stringify(await page.evaluate(() => window.__stub.stores));
+  assert.ok(!json.includes("holiday"), "no file name is stored");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings?.playerBackground === "image");
+  assert.equal(await page.textContent("#player-image-state"), "2048 × 2048");
+  assert.equal(await page.isVisible("#player-image-remove"), true);
+  noErrors(errors);
+});
+
+test("popup rejects fake, oversized or failing images and keeps the previous one", async (t) => {
+  const { page, errors } = await popup(t);
+  const good = art.get("fixtureC");
+  await page.click("#player-image summary");
+  await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: good });
+  await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
+  const first = (await localImage(page)).data;
+
+  await page.setInputFiles("#player-image-file", {
+    name: "b.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
+  });
+  await page.waitForFunction(() => document.getElementById("player-image-status").dataset.tone === "error");
+  assert.match(await page.textContent("#player-image-status"), /JPEG, PNG or WebP/);
+
+  const huge = Buffer.concat([good.subarray(0, 16), Buffer.alloc(11 * 1024 * 1024)]);
+  await page.setInputFiles("#player-image-file", { name: "c.png", mimeType: "image/png", buffer: huge });
+  await page.waitForFunction(() => /10 MB/.test(document.getElementById("player-image-status").textContent));
+
+  const corrupt = Buffer.concat([good.subarray(0, 16), Buffer.alloc(2000, 7)]);
+  await page.setInputFiles("#player-image-file", { name: "d.png", mimeType: "image/png", buffer: corrupt });
+  await page.waitForFunction(() => /could not be read/.test(document.getElementById("player-image-status").textContent));
+
+  await page.evaluate(() => {
+    window.__stub.failNextSet = "local";
+  });
+  const other = art.get("fixtureA");
+  await page.setInputFiles("#player-image-file", { name: "e.png", mimeType: "image/png", buffer: other });
+  await page.waitForFunction(() => /previous image is kept/.test(document.getElementById("player-image-status").textContent));
+
+  assert.equal((await localImage(page)).data, first);
+  noErrors(errors);
+});
+
+test("popup removes the image; the synced background preference stays", async (t) => {
+  const { page, errors } = await popup(t, { settings: { enabled: true, playerBackground: "image" } });
+  await page.click("#player-image summary");
+  await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: art.get("fixtureC") });
+  await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
+  await page.click("#player-image-remove");
+  await page.waitForFunction(() => document.getElementById("player-image-state").textContent === "None");
+  assert.equal(await localImage(page), null);
+  assert.equal(await page.isVisible("#player-image-remove"), false);
+  assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerBackground), "image");
+  assert.equal(await page.evaluate(() => window.__stub.permissionRequests || 0), 0);
+  noErrors(errors);
+});
+
+test("popup What's new and permission dialogs still open over the new section", async (t) => {
+  const { page, errors } = await popup(t, { seen: "1.5.3", init: "S.version = '1.6.0';" });
+  await page.waitForFunction(() => !document.getElementById("whats-new-prompt").hidden);
+  const items = await page.$$eval("#whats-new-list li", (li) => li.map((n) => n.textContent));
+  assert.ok(items.some((s) => /fullscreen player/i.test(s)));
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isHidden("#whats-new-prompt"), true);
+  await page.selectOption("#hero-background-style", "cover");
+  await page.waitForFunction(() => !document.getElementById("cover-permission-prompt").hidden);
   noErrors(errors);
 });

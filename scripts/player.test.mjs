@@ -385,3 +385,23 @@ test("pack.sh ships content/player and leaves fixtures and tests out", () => {
   assert.match(pack, /^\s+content \\$/m);
   assert.ok(!/scripts|fixtures|snapshots/.test(pack.split("zip -r")[1].split("-x")[0]));
 });
+
+test("popup image helpers sniff real formats and bound sizes", () => {
+  const context = { btoa };
+  context.globalThis = context;
+  vm.runInNewContext(read("popup/player-image.js"), context, { filename: "popup/player-image.js" });
+  const Img = context.ScxPlayerImage;
+  const bytes = (...b) => Uint8Array.from(b);
+  assert.equal(Img.sniffMime(bytes(0xff, 0xd8, 0xff, 0xe0)), "image/jpeg");
+  assert.equal(Img.sniffMime(bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)), "image/png");
+  assert.equal(Img.sniffMime(new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 ")), "image/webp");
+  assert.equal(Img.sniffMime(new TextEncoder().encode("<svg xmlns=")), null);
+  assert.equal(Img.sniffMime(new TextEncoder().encode("GIF89a......")), null);
+  assert.equal(JSON.stringify(Img.fitSize(4000, 3000)), JSON.stringify({ width: 2048, height: 1536 }));
+  assert.equal(JSON.stringify(Img.fitSize(800, 600)), JSON.stringify({ width: 800, height: 600 }));
+  assert.equal(Img.IMAGE_KEY, "scxPlayerImage");
+  const popupHtml = read("popup/popup.html");
+  assert.ok(popupHtml.indexOf('src="player-image.js"') < popupHtml.indexOf('src="popup.js"'));
+  assert.match(popupHtml, /id="player-enabled"/);
+  assert.match(read("popup/popup.js"), /\{ id: "player-enabled", key: "playerEnabled" \}/);
+});

@@ -1,6 +1,11 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    // Keyed to the next release; shown once the manifest version is bumped.
+    "1.6.0": [
+      "Added a fullscreen player: open the playing track from the button in the bottom bar.",
+      "Pick a background, motion and dimming in the player's Visuals panel, or use your own image from this popup.",
+    ],
     "1.5.4": [
       "Added a new Hero background style: Cover matching tints the hero from the current track.",
     ],

@@ -750,6 +750,112 @@ body {
   cursor: not-allowed;
 }
 
+.player-image {
+  border-top: 1px solid var(--scx-border);
+  padding-top: 8px;
+}
+
+.player-image__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.player-image__summary::-webkit-details-marker {
+  display: none;
+}
+
+.player-image__summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-right: 1.5px solid var(--scx-text-muted);
+  border-bottom: 1.5px solid var(--scx-text-muted);
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 0.15s ease;
+}
+
+.player-image[open] .player-image__summary::after {
+  transform: rotate(-135deg) translateY(-1px);
+}
+
+.player-image__summary:focus-visible {
+  outline: 2px solid var(--scx-focus);
+  outline-offset: 2px;
+  border-radius: var(--scx-radius-small);
+}
+
+.player-image__state {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--scx-text-muted);
+}
+
+.player-image__body {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.player-image__preview {
+  width: 96px;
+  height: 54px;
+  border-radius: var(--scx-radius-small);
+  border: 1px solid var(--scx-border);
+  background:
+    repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--scx-border) 60%, transparent) 6px 7px),
+    var(--scx-surface-raised);
+  background-size: cover;
+  background-position: center;
+  overflow: hidden;
+}
+
+.player-image__preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.player-image__controls {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.player-image__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.player-image__hint,
+.player-image__status {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--scx-text-muted);
+}
+
+.player-image__hint a {
+  color: inherit;
+}
+
+.player-image__status:empty {
+  display: none;
+}
+
+.player-image__status[data-tone="error"] {
+  color: color-mix(in srgb, #d93025 80%, var(--scx-text));
+}
+
 .cover-permission-prompt[hidden],
 .whats-new-prompt[hidden],
 .review-prompt[hidden] {

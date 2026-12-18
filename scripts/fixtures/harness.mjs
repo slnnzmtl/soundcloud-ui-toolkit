@@ -234,3 +234,39 @@ export function inPlayer(page, fn, arg) {
     [fn.toString(), arg]
   );
 }
+
+/** Extra chrome.* surface the popup uses, on top of CHROME_STUB. */
+const POPUP_STUB = `(() => {
+  const S = window.__stub;
+  const stub = S.stub;
+  const manifest = ${JSON.stringify({ version: "0.0.0" })};
+  stub.runtime.getManifest = () => ({ ...manifest, version: S.version || manifest.version });
+  stub.permissions = {
+    contains(_q, cb) { setTimeout(() => cb(Boolean(S.granted)), 0); },
+    request(q, cb) { S.permissionRequests = (S.permissionRequests || 0) + 1; setTimeout(() => cb(false), 0); },
+  };
+  stub.tabs = {
+    query(_q, cb) { setTimeout(() => cb([]), 0); },
+    create(_o, cb) { setTimeout(() => cb && cb({}), 0); },
+  };
+  stub.windows = { update(_id, _o, cb) { cb && cb(); } };
+})();`;
+
+/** Open popup/popup.html with stubbed extension APIs. */
+export async function openPopup(context, opts) {
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  const init = opts.init || "";
+  await page.addInitScript(`${CHROME_STUB}\n${POPUP_STUB}\n;(() => {
+    const S = window.__stub;
+    ${opts.settings ? `S.stores.sync.scxSettings = ${JSON.stringify(opts.settings)};` : ""}
+    S.stores.local.scxWhatsNewSeen = ${JSON.stringify(opts.seen === undefined ? "9.9.9" : opts.seen)};
+    S.stores.local.scxReviewPrompt = { rated: 5, lastPromptedVersion: "0.0.0", countVersion: "0.0.0" };
+    ${init}
+  })();`);
+  await page.goto(`${opts.origin}/popup/popup.html${opts.hash || ""}`);
+  await page.waitForFunction(() => document.getElementById("player-enabled"));
+  await page.waitForTimeout(150);
+  return { page, errors };
+}

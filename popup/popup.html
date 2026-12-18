@@ -128,6 +128,58 @@
               </label>
             </div>
           </section>
+
+          <section class="control-center__group" aria-labelledby="player-heading">
+            <h2 id="player-heading" class="control-center__group-title">
+              Fullscreen player
+            </h2>
+
+            <div class="feature-list">
+              <label class="switch-row" for="player-enabled">
+                <span class="switch-row__label">Player button in the bottom bar</span>
+                <input
+                  id="player-enabled"
+                  class="switch-row__input"
+                  type="checkbox"
+                  role="switch"
+                  checked
+                />
+                <span class="switch-row__track" aria-hidden="true">
+                  <span class="switch-row__thumb"></span>
+                </span>
+              </label>
+            </div>
+
+            <details id="player-image" class="player-image">
+              <summary class="player-image__summary">
+                <span>Background image</span>
+                <span id="player-image-state" class="player-image__state">None</span>
+              </summary>
+              <div class="player-image__body">
+                <div class="player-image__preview" id="player-image-preview" aria-hidden="true"></div>
+                <div class="player-image__controls">
+                  <div class="player-image__actions">
+                    <button type="button" class="custom-theme__btn" id="player-image-choose">
+                      Choose image
+                    </button>
+                    <button type="button" class="custom-theme__btn" id="player-image-remove" hidden>
+                      Remove
+                    </button>
+                  </div>
+                  <p class="player-image__hint">
+                    Stored on this device only. JPEG, PNG or WebP up to 10 MB.
+                    <a id="player-image-tab" href="popup.html#player-image" target="_blank">Choose in a tab</a>
+                  </p>
+                  <p id="player-image-status" class="player-image__status" role="status" aria-live="polite"></p>
+                </div>
+                <input
+                  id="player-image-file"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  hidden
+                />
+              </div>
+            </details>
         </div>
 
         <div class="control-center__column control-center__column--appearance">
@@ -373,6 +425,7 @@
     <script src="../shared/settings/catalogs.js"></script>
     <script src="../shared/settings/apply.js"></script>
     <script src="../shared/settings.js"></script>
+    <script src="player-image.js"></script>
     <script src="whats-new.js"></script>
     <script src="review-prompt.js"></script>
     <script src="popup.js"></script>
