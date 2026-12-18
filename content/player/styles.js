@@ -1,5 +1,5 @@
 /**
- * Fullscreen player — component-scoped CSS for the closed shadow root.
+ * Standalone player — component-scoped CSS for the closed shadow root.
  * Kept as a string so it needs no web-accessible resource and never touches
  * SoundCloud's styles. Toolkit tokens (--scx-*) and the Toolkit font inherit
  * through the host; every token has an explicit fallback.
@@ -32,7 +32,7 @@
   --p-surface: var(--scx-surface, #181818);
   --p-text: var(--scx-text, #f2f2f2);
   --p-accent: var(--scx-accent, #ff5500);
-  --art: max(160px, min(50vh, calc(100vh - 400px), calc(100vw - 48px), 720px));
+  --art: 220px;
 }
 :host([data-native="dark"]) {
   --p-bg: #111111;
@@ -68,7 +68,8 @@
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
-.player.idle { cursor: none; }
+/* Mouse at rest: hide the cursor everywhere, also over buttons and links. */
+.player.still, .player.still * { cursor: none !important; }
 
 /* Layers: background → motion → contrast → foreground */
 .bg, .bg > * { position: absolute; inset: 0; pointer-events: none; }
@@ -98,10 +99,11 @@
 }
 .motion-layer { opacity: var(--intensity, .35); }
 .contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* Quieter behind the title and controls so they stay readable. */
+/* Quieter behind the artwork, title and waveform so they stay readable. */
 .winamp {
-  -webkit-mask-image: linear-gradient(90deg, #000 18%, rgb(0 0 0 / 32%) 34%, rgb(0 0 0 / 32%) 66%, #000 82%);
-  mask-image: linear-gradient(90deg, #000 18%, rgb(0 0 0 / 32%) 34%, rgb(0 0 0 / 32%) 66%, #000 82%);
+  --quiet: linear-gradient(90deg, #000 calc(50% - 600px), rgb(0 0 0 / 40%) calc(50% - 400px), rgb(0 0 0 / 40%) calc(50% + 400px), #000 calc(50% + 600px));
+  -webkit-mask-image: var(--quiet);
+  mask-image: var(--quiet);
 }
 @media (max-width: 720px), (max-height: 640px) {
   .winamp { -webkit-mask-image: none; mask-image: none; opacity: .4; }
@@ -146,14 +148,16 @@
   min-height: 64px;
 }
 .top-group { display: flex; gap: 6px; }
+/* Artwork left, details right; the details wrap below on narrow windows. */
 .stage {
   flex: 1 0 auto;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
+  align-content: center;
   justify-content: center;
-  gap: clamp(18px, 3.2vh, 32px);
-  padding: 0 24px 32px;
+  gap: 28px 48px;
+  padding: 0 24px 56px;
 }
 .art-wrap {
   position: relative;
@@ -186,36 +190,44 @@
 }
 .art-fallback svg { width: 28%; height: 28%; }
 
+/* Controls over the artwork: hidden until hover or keyboard focus. */
+.cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  background: color-mix(in srgb, var(--paper) 74%, transparent);
+}
+.art-wrap:hover .cover, .cover:has(:focus-visible) { opacity: 1; transition-duration: .18s; }
+@media (hover: none) { .cover { opacity: 1; } }
+.transport, .modes { display: flex; align-items: center; justify-content: center; }
+.transport { gap: 8px; }
+/* 20px puts the three icons under previous, play and next. */
+.modes { position: absolute; left: 0; right: 0; bottom: 8px; gap: 20px; }
+
 /* Positioned so the artwork shadow (a positioned sibling) paints beneath the text. */
-.meta { position: relative; width: max(var(--art), min(420px, 100%)); max-width: 100%; }
+.meta { position: relative; flex: 1 1 360px; min-width: 0; max-width: 580px; }
 /* Two title lines are always reserved so the stage does not jump when a
    one-line title follows a two-line one; short titles sit on the baseline. */
 .title-row {
   display: flex;
   align-items: flex-end;
-  gap: 6px;
-  font-size: clamp(20px, 1rem + 0.9vw, 32px);
-  min-height: calc(2 * 1.22em);
+  font-size: 17px;
+  min-height: calc(2 * 1.3em);
 }
 .title {
   margin: 0;
   flex: 1;
   min-width: 0;
   font-size: 1em;
-  line-height: 1.22;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  line-height: 1.3;
+  font-weight: 600;
   overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-.title.expanded {
-  display: block;
-  -webkit-line-clamp: unset;
-  max-height: 32vh;
-  overflow: auto;
 }
 .title a, .artist {
   color: inherit;
@@ -226,91 +238,46 @@
 .artist {
   display: inline-block;
   max-width: 100%;
-  margin-top: 6px;
+  margin-top: 4px;
   color: var(--ink-muted);
-  font-size: 15px;
+  font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: top;
 }
-.more {
-  flex: none;
-  margin-top: 2px;
-}
 
-.seek { margin-top: 18px; }
+.seek { margin-top: 20px; }
 .rail {
   position: relative;
-  height: 20px;
+  height: 56px;
   cursor: pointer;
   touch-action: none;
-  border-radius: 10px;
+  border-radius: 4px;
 }
-.rail::before, .fill {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 8px;
-  height: 4px;
-  border-radius: 2px;
-}
-.rail::before { background: var(--ink-faint); }
+.wave-defs { position: absolute; width: 0; height: 0; }
+.wave { position: absolute; inset: 0; clip-path: url(#scx-wave); }
+.wave::before, .fill { content: ""; position: absolute; inset: 0; }
+.wave::before { background: var(--ink-faint); }
 .fill {
   background: var(--ink);
   transform-origin: 0 50%;
   transform: scaleX(var(--p, 0));
   will-change: transform;
 }
-.thumb-track {
-  position: absolute;
-  inset: 0;
-  transform: translateX(calc((var(--p, 0) - 1) * 100%));
-  pointer-events: none;
-}
-.thumb {
-  position: absolute;
-  right: -6px;
-  top: 4px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--ink);
-  opacity: 0;
-  transition: opacity .15s ease;
-}
-.player.ticking .fill, .player.ticking .thumb-track { transition: transform 1s linear; }
-.rail:hover .thumb, .rail:focus-visible .thumb, .rail.scrubbing .thumb { opacity: 1; }
+.player.ticking .fill { transition: transform 1s linear; }
 .rail[aria-disabled="true"] { cursor: default; }
-.rail[aria-disabled="true"] .thumb { display: none; }
 .times {
   display: flex;
   justify-content: space-between;
-  margin-top: 2px;
-  font-size: 12px;
+  margin-top: 8px;
+  font-size: 11px;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
   letter-spacing: .02em;
 }
 
-.transport {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(6px, 1.6vw, 18px);
-  margin-top: 10px;
-  min-height: 68px;
-}
-.secondary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 6px;
-  min-height: 40px;
-}
-.volume { display: flex; align-items: center; gap: 4px; }
+.volume { display: flex; align-items: center; gap: 4px; margin: 10px 0 0 -10px; }
 
 button, .btn {
   appearance: none;
@@ -360,13 +327,13 @@ button, .btn {
   line-height: 1;
 }
 .btn.play {
-  width: 64px;
-  height: 64px;
+  width: 56px;
+  height: 56px;
   background: var(--ink);
   color: var(--paper);
   box-shadow: 0 6px 24px rgb(0 0 0 / 35%);
 }
-.btn.play svg { width: 28px; height: 28px; }
+.btn.play svg { width: 26px; height: 26px; }
 .btn.play:hover:not(:disabled) { background: var(--ink); transform: scale(1.04); }
 .btn.like[aria-pressed="true"] { color: var(--accent); }
 
@@ -396,7 +363,7 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--ink);
   border: 0;
 }
-.volume input { width: 96px; }
+.volume input { width: 84px; }
 
 :focus { outline: none; }
 :focus-visible {
@@ -404,7 +371,9 @@ input[type="range"]::-webkit-slider-thumb {
   outline-offset: 3px;
 }
 input[type="range"]:focus-visible { outline-offset: 1px; }
-.rail:focus-visible { outline-offset: 2px; }
+/* No ring around the waveform: the unplayed bars brighten instead. */
+.rail:focus-visible { outline: none; }
+.rail:focus-visible .wave::before { background: var(--ink-muted); opacity: .6; }
 
 /* Idle: fade secondary chrome but keep space reserved. */
 .chrome { transition: opacity .45s ease; }
@@ -515,15 +484,11 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 }
 .reset:hover { background: rgb(255 255 255 / 8%); }
 
-/* Short landscape windows: artwork left, details right. */
-@media (max-height: 640px) and (min-width: 700px) {
-  :host { --art: max(140px, min(calc(100vh - 120px), 44vw, 560px)); }
+@media (max-height: 640px) {
   .top { min-height: 52px; padding: 8px 14px; }
-  .stage { flex-direction: row; gap: clamp(24px, 4vw, 56px); padding: 0 28px 24px; }
-  .meta { width: min(480px, 46vw); }
+  .stage { padding-bottom: 24px; }
 }
 @media (max-width: 560px) {
-  :host { --art: max(140px, min(calc(100vw - 40px), 44vh)); }
   .top { padding: 8px 10px; min-height: 52px; }
   .stage { padding: 0 20px 24px; }
   .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 56%; }
@@ -540,7 +505,9 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 }
 @media (forced-colors: active) {
   .btn.play { border: 1px solid ButtonText; }
-  .rail::before, .fill { background: ButtonText; }
+  .wave { forced-color-adjust: none; }
+  .wave::before { background: GrayText; }
+  .fill { background: Highlight; }
 }
 `;
 })(typeof globalThis !== "undefined" ? globalThis : self);

@@ -255,7 +255,7 @@
     }
   }
 
-  /** Fullscreen player lives in the top document only (content/player/). */
+  /** Standalone player lives in the top document only (content/player/). */
   function syncPlayer(settings) {
     const player = globalThis.__scxPlayer;
     if (player && typeof player.sync === "function") {

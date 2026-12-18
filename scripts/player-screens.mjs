@@ -1,4 +1,4 @@
-// Fullscreen player screenshots for visual review (fixture + synthetic
+// Standalone player screenshots for visual review (fixture + synthetic
 // artwork only). Output: dist/player-screens/ (git-ignored, not packed).
 import fs from "node:fs";
 import path from "node:path";

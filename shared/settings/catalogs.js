@@ -478,7 +478,7 @@
     accent: "#ff5500",
   });
 
-  /** Fullscreen player: stable ids (stored in sync settings). */
+  /** Standalone player: stable ids (stored in sync settings). */
   const PLAYER_BACKGROUNDS = Object.freeze(["glow", "blur", "theme", "image"]);
   const PLAYER_BACKGROUND_LABELS = Object.freeze({
     glow: "Cover glow",

@@ -1,5 +1,5 @@
 /**
- * Fullscreen player — controller.
+ * Standalone player — controller.
  *
  * Lifecycle (launcher, open/close, teardown), browser fullscreen, keyboard
  * routing, settings sync with coalesced partial writes, artwork decode and
@@ -85,8 +85,8 @@
       button.className =
         "scx-player-launcher sc-button sc-button-secondary sc-button-small sc-button-icon";
       button.setAttribute(LAUNCHER_ATTR, "");
-      button.setAttribute("aria-label", "Open fullscreen player");
-      button.setAttribute("title", "Open fullscreen player");
+      button.setAttribute("aria-label", "Open standalone player");
+      button.setAttribute("title", "Open standalone player");
       button.appendChild(NS.icon(doc, "launcher"));
       button.addEventListener("click", (event) => {
         event.preventDefault();

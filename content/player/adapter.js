@@ -1,5 +1,5 @@
 /**
- * Fullscreen player — SoundCloud adapter.
+ * Standalone player — SoundCloud adapter.
  *
  * The only module that knows SoundCloud selectors. It reads the native bottom
  * bar into plain-data snapshots, forwards one intent to the matching native

@@ -1,5 +1,5 @@
 /**
- * Fullscreen player — view.
+ * Standalone player — view.
  *
  * Owns the host element, its closed shadow root, every player node, focus
  * containment, the idle fade, the seek/volume sliders and the Visuals panel.
@@ -17,6 +17,37 @@
   const IDLE_MS = 3000;
   const SEEK_STEP_SEC = 5;
   const SEEK_PAGE_SEC = 30;
+  const WAVE_BARS = 88;
+
+  /**
+   * Bar heights (0–1) for the seek waveform. SoundCloud's bottom bar exposes no
+   * waveform data, so this is a decorative pattern: stable for a given track,
+   * different between tracks, and not a picture of the audio.
+   * @param {string|null} seed the track identity
+   * @returns {number[]}
+   */
+  function waveBars(seed) {
+    let hash = 2166136261;
+    for (const ch of String(seed || "")) {
+      hash = Math.imul(hash ^ ch.codePointAt(0), 16777619) >>> 0;
+    }
+    const phase = (shift) => (((hash >>> shift) & 255) / 255) * Math.PI * 2;
+    const [a, b, c] = [phase(0), phase(8), phase(16)];
+    return Array.from({ length: WAVE_BARS }, (_, i) => {
+      const swell = Math.abs(Math.sin(i * 0.37 + a) * Math.sin(i * 0.11 + b));
+      const detail = Math.abs(Math.sin(i * 1.7 + c));
+      return 0.14 + 0.86 * (swell * 0.7 + detail * 0.3);
+    });
+  }
+
+  /** The bars as one path in a 1×1 box, centred vertically. */
+  function wavePath(bars) {
+    const step = 1 / bars.length;
+    const width = (step * 0.7).toFixed(5);
+    return bars
+      .map((h, i) => `M${(i * step).toFixed(5)} ${((1 - h) / 2).toFixed(4)}h${width}v${h.toFixed(4)}h-${width}z`)
+      .join("");
+  }
 
   /** Original line icons (24×24). Each entry: [d, fill?] */
   const ICONS = Object.freeze({
@@ -37,7 +68,6 @@
     note: [["M9 18.5V6.2l10-2.2v12.3"], ["M6.6 21a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8zM16.6 18.8a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8z"]],
     check: [["M5 12.5l4.2 4.2L19 7"]],
     close: [["M6 6l12 12M18 6L6 18"]],
-    more: [["M6 12h.01M12 12h.01M18 12h.01"]],
     still: [["M4 12h16"]],
     drift: [["M3.5 13c2.5-3 5-3 8.5 0s6 3 8.5 0"], ["M3.5 8.5c2.5-2 5-2 8.5 0s6 2 8.5 0"]],
     contours: [["M12 4c4.4 0 8 3.6 8 8s-3.6 8-8 8-8-3.6-8-8"], ["M12 8c2.2 0 4 1.8 4 4s-1.8 4-4 4"]],
@@ -171,7 +201,7 @@
     bg.append(base);
 
     // --- Top bar -------------------------------------------------------------
-    const closeBtn = iconButton(doc, "collapse", "Close fullscreen player", "sm");
+    const closeBtn = iconButton(doc, "collapse", "Close standalone player", "sm");
     const visualsBtn = iconButton(doc, "visuals", "Visuals", "sm", {
       "aria-expanded": "false",
       "aria-controls": "scx-visuals",
@@ -192,16 +222,21 @@
     // --- Metadata --------------------------------------------------------------
     const titleLink = el(doc, "a", { className: "title-link" });
     const title = el(doc, "h2", { className: "title", id: "scx-player-title" }, [titleLink]);
-    const moreBtn = iconButton(doc, "more", "Show full title", "sm more", {
-      "aria-expanded": "false",
-      hidden: true,
-    });
     const artist = el(doc, "a", { className: "artist" });
-    const titleRow = el(doc, "div", { className: "title-row" }, [title, moreBtn]);
+    const titleRow = el(doc, "div", { className: "title-row" }, [title]);
 
     // --- Seek ----------------------------------------------------------------
     const fill = el(doc, "div", { className: "fill" });
-    const thumb = el(doc, "div", { className: "thumb" });
+    // Both colours are clipped to the bars, so progress stays one transform.
+    const wavePathNode = doc.createElementNS(SVG_NS, "path");
+    const waveClip = doc.createElementNS(SVG_NS, "clipPath");
+    waveClip.setAttribute("id", "scx-wave");
+    waveClip.setAttribute("clipPathUnits", "objectBoundingBox");
+    waveClip.appendChild(wavePathNode);
+    const waveSvg = doc.createElementNS(SVG_NS, "svg");
+    waveSvg.setAttribute("class", "wave-defs");
+    waveSvg.setAttribute("aria-hidden", "true");
+    waveSvg.appendChild(waveClip);
     const rail = el(
       doc,
       "div",
@@ -212,7 +247,7 @@
         "aria-label": "Seek",
         "aria-valuemin": "0",
       },
-      [fill, el(doc, "div", { className: "thumb-track" }, [thumb])]
+      [waveSvg, el(doc, "div", { className: "wave" }, [fill])]
     );
     const elapsedText = el(doc, "span", { className: "elapsed", "aria-hidden": "true" });
     const durationText = el(doc, "span", { className: "duration", "aria-hidden": "true" });
@@ -229,13 +264,7 @@
     const repeatBtn = iconButton(doc, "repeat", "Repeat: off", "sm", { "aria-pressed": "false" });
     const repeatBadge = el(doc, "span", { className: "badge", "aria-hidden": "true" });
     repeatBtn.appendChild(repeatBadge);
-    const transport = el(doc, "div", { className: "transport chrome" }, [
-      shuffleBtn,
-      prevBtn,
-      playBtn,
-      nextBtn,
-      repeatBtn,
-    ]);
+    const transport = el(doc, "div", { className: "transport" }, [prevBtn, playBtn, nextBtn]);
 
     const likeBtn = iconButton(doc, "heart", "Like", "sm like", { "aria-pressed": "false" });
     const muteBtn = iconButton(doc, "volume", "Mute", "sm");
@@ -246,13 +275,13 @@
       step: "1",
       "aria-label": "Volume",
     });
-    const volumeGroup = el(doc, "div", { className: "volume" }, [muteBtn, volumeInput]);
-    const secondary = el(doc, "div", { className: "secondary chrome" }, [
-      el(doc, "div", {}, [likeBtn]),
-      volumeGroup,
-    ]);
+    const volumeGroup = el(doc, "div", { className: "volume chrome" }, [muteBtn, volumeInput]);
+    const modes = el(doc, "div", { className: "modes" }, [likeBtn, shuffleBtn, repeatBtn]);
+    // Shown over the artwork on hover or keyboard focus (always on touch).
+    const cover = el(doc, "div", { className: "cover chrome" }, [transport, modes]);
+    artWrap.appendChild(cover);
 
-    const meta = el(doc, "div", { className: "meta" }, [titleRow, artist, seek, transport, secondary]);
+    const meta = el(doc, "div", { className: "meta" }, [titleRow, artist, seek, volumeGroup]);
     const stage = el(doc, "main", { className: "stage" }, [artWrap, meta]);
     const notice = el(doc, "div", { className: "notice", role: "status", "aria-live": "polite", hidden: true });
     const live = el(doc, "div", {
@@ -480,17 +509,13 @@
       if (!prev || prev.identity !== next.identity) {
         cancelScrub();
         seekHold = null;
-        title.classList.remove("expanded");
-        moreBtn.setAttribute("aria-expanded", "false");
+        wavePathNode.setAttribute("d", wavePath(waveBars(next.identity)));
         if (prev && next.title) {
           live.textContent = `Now playing: ${next.title}${next.artist ? ` by ${next.artist}` : ""}`;
         }
       }
       setLink(titleLink, next.trackUrl, next.title, "Untitled track");
       setLink(artist, next.artistUrl, next.artist, "Unknown artist");
-      if (!prev || prev.title !== next.title) {
-        later(updateTitleOverflow, 0);
-      }
 
       const caps = next.capabilities;
       const playing = next.playbackState === "playing";
@@ -520,14 +545,6 @@
       }
     }
 
-    function updateTitleOverflow() {
-      if (destroyed || title.classList.contains("expanded")) {
-        return;
-      }
-      // Layout read only on title change, never in a frame callback.
-      moreBtn.hidden = title.scrollHeight <= title.clientHeight + 1;
-    }
-
     // --- Artwork crossfade ------------------------------------------------------
 
     /**
@@ -552,7 +569,7 @@
         img.className = "art-img";
         img.alt = "";
         img.draggable = false;
-        artWrap.appendChild(img);
+        artWrap.insertBefore(img, cover);
         artImages.push(img);
         // Next frame so the transition runs from opacity 0.
         view.requestAnimationFrame(() => {
@@ -617,8 +634,8 @@
       const imageSelected = next.playerBackground === "image";
       editor.imageHint.hidden = !imageSelected;
       editor.imageHint.textContent = imageAvailable
-        ? "Choose or replace your image in the toolbar popup under Fullscreen player. It stays on this device."
-        : "No image on this device yet, so Cover glow is shown. Choose one in the toolbar popup under Fullscreen player.";
+        ? "Choose or replace your image in the toolbar popup under Standalone player. It stays on this device."
+        : "No image on this device yet, so Cover glow is shown. Choose one in the toolbar popup under Standalone player.";
       const thumbImage = editor.bgThumbs.image;
       if (!imageAvailable) {
         thumbImage.classList.add("empty");
@@ -677,6 +694,7 @@
       editorOpen = Boolean(open);
       editor.node.hidden = !editorOpen;
       visualsBtn.setAttribute("aria-expanded", String(editorOpen));
+      wakeCursor();
       if (editorOpen) {
         renderBlurThumb();
         reveal(true);
@@ -702,13 +720,6 @@
     repeatBtn.addEventListener("click", () => options.onIntent("repeat"));
     likeBtn.addEventListener("click", () => options.onIntent("like"));
     muteBtn.addEventListener("click", () => options.onIntent("mute"));
-    moreBtn.addEventListener("click", () => {
-      const expanded = !title.classList.contains("expanded");
-      title.classList.toggle("expanded", expanded);
-      moreBtn.setAttribute("aria-expanded", String(expanded));
-      moreBtn.setAttribute("aria-label", expanded ? "Show less" : "Show full title");
-      moreBtn.setAttribute("title", moreBtn.getAttribute("aria-label"));
-    });
 
     function onLinkClick(target) {
       return (event) => {
@@ -909,7 +920,38 @@
       scheduleIdle();
     }
 
+    // Cursor: hidden once the mouse rests, whatever is under it and also while
+    // paused. Independent of the chrome fade; the open Visuals panel keeps it.
+    let cursorTimer = null;
+    let cursorMovedAt = 0;
+    let cursorAt = null;
+
+    function hideCursorLater(wait) {
+      cursorTimer = later(() => {
+        cursorTimer = null;
+        const left = IDLE_MS - (view.performance.now() - cursorMovedAt);
+        if (left > 20) {
+          hideCursorLater(left);
+        } else if (!editorOpen) {
+          player.classList.add("still");
+        }
+      }, wait);
+    }
+
+    function wakeCursor() {
+      cursorMovedAt = view.performance.now();
+      player.classList.remove("still");
+      if (cursorTimer == null) {
+        hideCursorLater(IDLE_MS);
+      }
+    }
+
     player.addEventListener("pointermove", (event) => {
+      // Browsers also send moves without movement when content changes below.
+      if (!cursorAt || cursorAt.x !== event.clientX || cursorAt.y !== event.clientY) {
+        cursorAt = { x: event.clientX, y: event.clientY };
+        wakeCursor();
+      }
       keyboardMode = false;
       const now = view.performance.now();
       if (player.classList.contains("idle") || now - lastActivity > 250) {
@@ -927,6 +969,7 @@
       }
     });
     player.addEventListener("pointerdown", (event) => {
+      wakeCursor();
       keyboardMode = false;
       reveal(true);
       // Clicks on empty space keep focus inside the dialog.
@@ -935,7 +978,7 @@
         player.focus({ preventScroll: true });
       }
     });
-    for (const zone of [top, transport, secondary, editor.node]) {
+    for (const zone of [top, cover, volumeGroup, editor.node]) {
       zone.addEventListener("pointerenter", () => {
         pointerOverChrome = true;
         reveal(true);
@@ -946,6 +989,7 @@
       });
     }
     player.addEventListener("focusin", () => reveal(true));
+    wakeCursor();
 
     // ------------------------------------------------------------------------
     // Focus containment and keyboard routing (scoped to the open player)
@@ -1089,6 +1133,8 @@
   }
 
   NS.createView = createView;
+  NS.waveBars = waveBars;
+  NS.wavePath = wavePath;
   NS.icon = icon;
   NS.HOST_ID = HOST_ID;
 })(typeof globalThis !== "undefined" ? globalThis : self);

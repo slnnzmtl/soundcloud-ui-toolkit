@@ -1,5 +1,5 @@
 /**
- * Fullscreen player — local background image (popup side).
+ * Standalone player — local background image (popup side).
  *
  * Validates a user-chosen file, flattens it to a still on black, resizes it to
  * at most 2048 px and re-encodes it as JPEG until it fits 2 MiB. The result is

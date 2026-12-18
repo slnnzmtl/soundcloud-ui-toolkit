@@ -1,5 +1,5 @@
 /**
- * Fullscreen player — visuals.
+ * Standalone player — visuals.
  *
  * One background layer, one optional motion layer and a contrast layer under
  * the foreground. A small registry of built-in effects, each with

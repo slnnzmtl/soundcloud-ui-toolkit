@@ -1,5 +1,5 @@
 /**
- * Fullscreen player — audio tap (page world).
+ * Standalone player — audio tap (page world).
  *
  * SoundCloud plays a detached <audio> element through its own Web Audio graph,
  * which content scripts can't see. This script remembers the source nodes the
