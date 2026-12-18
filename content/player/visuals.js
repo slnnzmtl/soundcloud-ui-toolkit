@@ -14,7 +14,7 @@
   const NS = (global.__scxPlayer = global.__scxPlayer || {});
 
   const CONTOUR_FPS = 30;
-  const CONTOUR_MAX_PIXELS = 1280 * 720;
+  const CONTOUR_MAX_PIXELS = 960 * 540;
   const CONTOUR_LINES = 8;
   const CONTOUR_SEGMENTS = 120;
   const BLUR_SURFACE_WIDTH = 112;
