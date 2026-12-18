@@ -13,6 +13,8 @@
       .playControls__inner, .playControls__wrapper { position: relative; height: 48px; }
       .playControls__elements { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px; }
       .playControls__elements button { width: 28px; height: 28px; }
+      /* Live (2026-12-18): native buttons opt out of the bar's centring. */
+      .sc-button { align-self: start; }
       .playControls__timeline { flex: 1; }
       .playbackTimeline { display: flex; align-items: center; gap: 6px; }
       .playbackTimeline__progressWrapper { position: relative; flex: 1; height: 24px; }

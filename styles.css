@@ -394,6 +394,8 @@ html:not(.scx-player) .scx-player-launcher {
 html.scx-enabled.scx-player .scx-player-launcher {
   display: inline-flex !important;
   flex: 0 0 auto !important;
+  /* SoundCloud's .sc-button sets align-self: start, which pins it to the top. */
+  align-self: center !important;
   align-items: center;
   justify-content: center;
   width: 32px;
