@@ -667,10 +667,6 @@ test("DEFAULTS enable all feature toggles after install", () => {
   assert.match(html, /id="hero-background-style"/);
   assert.match(html, /id="hero-waveform-style"/);
   assert.match(html, /id="ui-font"/);
-  assert.match(
-    html,
-    /id="hero-background-style"[\s\S]*?<option value="default" selected>/
-  );
 });
 
 test("mergeWithDefaults fills missing keys and sanitizes", () => {
@@ -1090,7 +1086,7 @@ test("player iframe tags use theme chips; layout CSS stays unthemed", () => {
   assert.doesNotMatch(iframe, /\.sc-tag/);
 });
 
-test("popup builds radius select from RADII; tokens.css is the palette source", () => {
+test("popup builds rounding options from RADII; tokens.css is the palette source", () => {
   const html = fs.readFileSync(path.join(ROOT, "popup/popup.html"), "utf8");
   const popupCss = fs.readFileSync(path.join(ROOT, "popup/popup.css"), "utf8");
   const popupJs = fs.readFileSync(path.join(ROOT, "popup/popup.js"), "utf8");
@@ -1098,9 +1094,9 @@ test("popup builds radius select from RADII; tokens.css is the palette source", 
   assert.match(html, /id="ui-radius"/);
   assert.doesNotMatch(html, /id="radius-list"/);
   assert.doesNotMatch(popupCss, /\.radius-option/);
-  assert.match(popupJs, /function renderRadiusSelect/);
+  assert.match(popupJs, /function renderRadiusOptions/);
   assert.match(popupJs, /id: "ui-radius"/);
-  assert.match(popupJs, /RADII\.forEach/);
+  assert.match(popupJs, /RADII\.map/);
   assert.match(html, /href="\.\.\/shared\/tokens\.css"/);
   assert.match(popupCss, /^:root\s*\{/m);
   assert.match(popupJs, /NATIVE_SCHEME_KEY/);
@@ -1354,12 +1350,9 @@ test("popup uses shared custom theme helpers for chrome preview", () => {
   assert.match(popupJs, /commitCustomPalette/);
   assert.match(popupJs, /readPresetSourcePalette/);
   assert.match(html, /id="custom-theme-panel"/);
-  assert.match(html, /name="theme-mode"/);
   assert.match(html, /id="custom-save"/);
   assert.match(html, /Save preset/);
   assert.match(popupJs, /createCustomPreset/);
-  assert.match(popupJs, /custom-preset-list/);
-  assert.match(popupJs, /renderSavedPresetList/);
   assert.match(popupJs, /lastPresetTheme = preset\.id/);
   assert.match(popupJs, /function applyThemeChoice\(/);
   assert.match(popupJs, /heroStylesForTheme\(next\)/);
@@ -1368,56 +1361,28 @@ test("popup uses shared custom theme helpers for chrome preview", () => {
   assert.match(popupJs, /initialHeroBackgroundStyle === "default"/);
   assert.match(popupJs, /initialHeroWaveformStyle === "default"/);
   assert.match(popupJs, /rememberInitialHeroStyles\(settings\)/);
-  assert.match(popupJs, /applyThemeChoice\(option\.dataset\.themeId\)/);
   assert.match(popupJs, /applyThemeChoice\(input\.value\)/);
   assert.doesNotMatch(popupJs, /catalogThemeIds/);
   assert.doesNotMatch(popupJs, /\bheroSelects\b/);
   assert.match(popupJs, /appearanceSelects/);
-  assert.match(popupJs, /themeSelectRoot = root/);
-  assert.match(popupJs, /themeSelectTrigger = trigger/);
-  assert.match(popupJs, /themeSelectPanel = panel/);
-  assert.match(popupJs, /themeSelectTriggerSwatches = triggerSwatches/);
-  assert.match(popupJs, /group\.column === "right"/);
-  assert.match(popupJs, /theme-select__trigger/);
-  assert.match(popupJs, /role", "listbox"/);
-  assert.match(popupJs, /role", "option"/);
+  assert.match(popupJs, /function createThemeSwatch\(/);
+  assert.match(popupJs, /THEME_GROUPS\.forEach/);
   assert.match(popupJs, /broadcastLiveSettings\(\)/);
   assert.match(popupJs, /function syncAppearanceSelects\(/);
   assert.match(popupJs, /broadcastLiveSettings\(currentSettings\)/);
-  assert.match(popupJs, /addEventListener\("dblclick"/);
   assert.match(popupJs, /renameCustomPreset/);
-  assert.match(popupJs, /theme-row__name--editing/);
   assert.match(popupJs, /resolveCustomPalette/);
-  assert.match(popupCss, /\.theme-select__trigger/);
-  assert.match(popupCss, /\.theme-select__option/);
   assert.match(
     popupCss,
     /html \{\s*width:\s*800px;\s*max-height:\s*600px;\s*overflow:\s*hidden;/
   );
   assert.match(popupCss, /width:\s*800px;\s*min-width:\s*800px;/);
-  assert.match(
-    popupCss,
-    /grid-template-columns:\s*minmax\(0,\s*360px\)\s*minmax\(0,\s*1fr\)/
-  );
-  assert.match(popupCss, /\.theme-select__column/);
-  assert.match(popupJs, /theme-select__column/);
-  assert.match(
-    popupCss,
-    /\.theme-select__panel \{[\s\S]*?max-height:\s*280px;[\s\S]*?overflow-y:\s*auto;/
-  );
   assert.match(html, /control-center__column--layout/);
   assert.match(html, /control-center__column--appearance/);
-  assert.doesNotMatch(
-    popupCss,
-    /\.custom-theme__presets \.theme-group__rows \{[\s\S]*?max-height/
-  );
-  assert.match(
-    html,
-    /id="theme-list"\s+class="theme-list"\s+aria-labelledby="appearance-heading"/
-  );
-  assert.doesNotMatch(
-    html,
-    /id="theme-list"[^>]*role="radiogroup"/
+  assert.match(html, /id="theme-list"\s+class="theme-list"\s+role="radiogroup"/);
+  assert.ok(
+    html.indexOf('src="live-preview.js"') < html.indexOf('src="popup.js"'),
+    "live preview loads before popup.js"
   );
 });
 
@@ -1470,7 +1435,7 @@ test("manifest allows Google Fonts host permissions", () => {
     /beginCoverHostPermission\(null, \{ heroBackgroundStyle: "cover" \}\)/
   );
   assert.match(popupJs, /beginCoverHostPermission\("accent", plan\.persistPatch\)/);
-  assert.match(popupJs, /select\.value = sanitize\(previousHero\)/);
+  assert.match(popupJs, /writeFieldValue\(field, sanitize\(previousHero\)\)/);
   assert.match(popupJs, /initialHeroBackgroundStyle === "default"/);
   assert.match(popupJs, /initialHeroWaveformStyle === "default"/);
   assert.doesNotMatch(popupJs, /ensureCoverHostPermission/);
@@ -1556,7 +1521,8 @@ test("popup wires font select like hero selects", () => {
   assert.match(popupJs, /preview:\s*true/);
   assert.doesNotMatch(popupJs, /ensureFontFaceCss/);
   assert.doesNotMatch(popupJs, /inlineGoogleFontCss/);
-  assert.match(html, /class="[^"]*\bscx-enabled\b/);
+  // Without scx-enabled the font override rule cannot restyle the panel chrome.
+  assert.doesNotMatch(html, /<html[^>]*\bscx-enabled\b/);
   assert.match(html, /id="ui-font"/);
   const ids = ScxSettings.FONTS.map((font) => font.id);
   assert.ok(!ids.includes("press-start-2p"));

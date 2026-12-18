@@ -783,7 +783,6 @@ test("popup player switch writes playerEnabled and fits 800×600", async (t) => 
   await page.click('label[for="player-enabled"]');
   await page.waitForTimeout(150);
   assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerEnabled), false);
-  await page.click("#player-image summary");
   const size = await page.evaluate(() => ({ h: document.body.scrollHeight, w: document.body.scrollWidth }));
   assert.ok(size.h <= 600 && size.w <= 800, JSON.stringify(size));
   noErrors(errors);
@@ -792,7 +791,6 @@ test("popup player switch writes playerEnabled and fits 800×600", async (t) => 
 test("popup stores a chosen image as a flattened, resized JPEG with no file name", async (t) => {
   const { page, errors } = await popup(t);
   const big = await makeArtwork(browser, { label: "BIG", size: 3000 });
-  await page.click("#player-image summary");
   await page.setInputFiles("#player-image-file", { name: "my-holiday-photo.png", mimeType: "image/png", buffer: big });
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   const record = await localImage(page);
@@ -812,7 +810,6 @@ test("popup stores a chosen image as a flattened, resized JPEG with no file name
 test("popup rejects fake, oversized or failing images and keeps the previous one", async (t) => {
   const { page, errors } = await popup(t);
   const good = art.get("fixtureC");
-  await page.click("#player-image summary");
   await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: good });
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   const first = (await localImage(page)).data;
@@ -846,7 +843,6 @@ test("popup rejects fake, oversized or failing images and keeps the previous one
 
 test("popup removes the image; the synced background preference stays", async (t) => {
   const { page, errors } = await popup(t, { settings: { enabled: true, playerBackground: "image" } });
-  await page.click("#player-image summary");
   await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: art.get("fixtureC") });
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   await page.click("#player-image-remove");
@@ -865,7 +861,123 @@ test("popup What's new and permission dialogs still open over the new section", 
   assert.ok(items.some((s) => /fullscreen player/i.test(s)));
   await page.keyboard.press("Escape");
   assert.equal(await page.isHidden("#whats-new-prompt"), true);
-  await page.selectOption("#hero-background-style", "cover");
+  await page.click("#hero-background-style label:has(input[value=cover])");
   await page.waitForFunction(() => !document.getElementById("cover-permission-prompt").hidden);
+  noErrors(errors);
+});
+
+// ---------------------------------------------------------------------------
+// Popup: theme swatches, segments, custom colors and live preview
+
+const synced = (page) => page.evaluate(() => window.__stub.stores.sync.scxSettings);
+const savedPalette = { background: "#101820", surface: "#182430", text: "#f0f0f0", accent: "#33ddaa" };
+const savedPresets = (count) =>
+  Array.from({ length: count }, (_, i) => ({ id: `c_fixture${i}`, label: `Custom ${i + 1}`, palette: savedPalette }));
+
+test("popup theme swatch saves the theme, names it and recolors the preview", async (t) => {
+  const { page, errors } = await popup(t);
+  const before = await page.$eval("#live-preview", (el) => getComputedStyle(el).backgroundColor);
+  await page.click("label:has(#theme-matrix)");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.theme === "matrix");
+  assert.equal(await page.textContent("#theme-name"), "Matrix");
+  assert.equal(await page.isChecked("#theme-matrix"), true);
+  assert.notEqual(await page.$eval("#live-preview", (el) => getComputedStyle(el).backgroundColor), before);
+  // Untouched hero styles follow the theme, and the segments show it.
+  assert.equal((await synced(page)).heroBackgroundStyle, "accent");
+  assert.equal(await page.isChecked("#hero-background-style input[value=accent]"), true);
+  noErrors(errors);
+});
+
+test("popup segments and switches persist and update the preview", async (t) => {
+  const { page, errors } = await popup(t);
+  await page.click("#hero-waveform-style label:has(input[value=text])");
+  await page.click("#ui-radius label:has(input[value=xlarge])");
+  await page.click('label[for="enlarged-queue"]');
+  assert.equal(await page.$eval('[data-region="queue"]', (el) => el.classList.contains("is-hit")), true);
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.enlargedQueue === false);
+  const settings = await synced(page);
+  assert.equal(settings.heroWaveformStyle, "text");
+  assert.equal(settings.radius, "xlarge");
+  assert.deepEqual(
+    await page.$eval("#live-preview", (el) => [el.dataset.heroElements, el.hasAttribute("data-enlarged-queue"), el.style.getPropertyValue("--mini-radius")]),
+    ["text", false, "10px"]
+  );
+  noErrors(errors);
+});
+
+test("popup declining cover matching keeps the previous hero background", async (t) => {
+  const { page, errors } = await popup(t, { settings: { enabled: true, heroBackgroundStyle: "text" } });
+  await page.click("#hero-background-style label:has(input[value=cover])");
+  await page.waitForFunction(() => !document.getElementById("cover-permission-prompt").hidden);
+  await page.click("#cover-permission-cancel");
+  assert.equal(await page.isChecked("#hero-background-style input[value=text]"), true);
+  assert.equal((await synced(page)).heroBackgroundStyle, "text");
+  noErrors(errors);
+});
+
+test("popup custom colors start from the current theme, save, rename and delete", async (t) => {
+  const { page, errors } = await popup(t, { settings: { enabled: true, theme: "matrix" } });
+  await page.click("label:has(#theme-custom)");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.theme === "custom");
+  assert.equal((await synced(page)).customPalette.accent, "#00ff41");
+
+  await page.fill("#custom-hex-accent", "#3366ff");
+  await page.press("#custom-hex-accent", "Enter");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.customPalette.accent === "#3366ff");
+
+  await page.click("#custom-save");
+  await page.waitForFunction(() => !document.getElementById("preset-actions").hidden);
+  await page.fill("#preset-name", "Night drive");
+  await page.press("#preset-name", "Enter");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.customPresets[0]?.label === "Night drive");
+  const { theme, customPresets } = await synced(page);
+  assert.equal(theme, customPresets[0].id);
+  assert.equal(customPresets[0].palette.accent, "#3366ff");
+
+  await page.click("#preset-delete");
+  await page.waitForFunction(() => !window.__stub.stores.sync.scxSettings.customPresets?.length);
+  // Values equal to the defaults are not stored.
+  assert.equal((await synced(page)).theme ?? "default", "default");
+  assert.equal(await page.isChecked("#theme-default"), true);
+  assert.equal(await page.isHidden("#custom-theme-panel"), true);
+  noErrors(errors);
+});
+
+test("popup editing a saved preset's colors leaves the preset alone", async (t) => {
+  const customPresets = savedPresets(1);
+  const { page, errors } = await popup(t, { settings: { enabled: true, theme: customPresets[0].id, customPresets } });
+  assert.equal(await page.inputValue("#preset-name"), "Custom 1");
+  await page.fill("#custom-hex-accent", "#ff0000");
+  await page.press("#custom-hex-accent", "Enter");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.theme === "custom");
+  assert.equal(await page.isChecked("#theme-custom"), true);
+  assert.equal((await synced(page)).customPresets[0].palette.accent, savedPalette.accent);
+  noErrors(errors);
+});
+
+test("popup fits 800×600 at its fullest: six presets, custom colors, stored image", async (t) => {
+  const { page, errors } = await popup(t, {
+    settings: { enabled: true, theme: "custom", customPalette: savedPalette, customPresets: savedPresets(6), heroBackgroundStyle: "cover" },
+  });
+  await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: art.get("fixtureC") });
+  await page.waitForFunction(() => /Saved/.test(document.getElementById("player-image-status").textContent));
+  assert.equal(await page.isDisabled("#custom-save"), true);
+  const bottoms = await page.evaluate(() =>
+    [".type-row", ".control-center__column--layout > :last-child"].map((q) => document.querySelector(q).getBoundingClientRect().bottom)
+  );
+  assert.ok(bottoms.every((b) => b <= 600), JSON.stringify(bottoms));
+  assert.ok((await page.$eval("#live-preview", (el) => el.offsetHeight)) >= 140);
+  noErrors(errors);
+});
+
+test("popup switched off locks the controls and previews stock SoundCloud", async (t) => {
+  const { page, errors } = await popup(t, { settings: { enabled: true, theme: "cyberpunk", heroBackgroundStyle: "accent" } });
+  await page.click('label[for="extension-enabled"]');
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.enabled === false);
+  assert.equal(await page.textContent("#extension-enabled-label"), "Disabled");
+  assert.equal(await page.isDisabled("#theme-matrix"), true);
+  assert.equal(await page.$eval("#live-preview", (el) => el.dataset.heroBg), "default");
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("scx-theme-default")), true);
+  assert.equal((await synced(page)).theme, "cyberpunk");
   noErrors(errors);
 });

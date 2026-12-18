@@ -81,9 +81,9 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Hide avatar placeholder | On      | Hides a profile header avatar that is still the default placeholder |
 | Hero background      | Accent  | Listen/track hero: Default (stock), Accent / Text gradient + blur, or Transparent |
 | Elements style       | Accent  | Canvas waveforms, hero title, and player play icon: Default (stock orange), Accent, or Text (progress bar stays accent) |
-| Font                 | Default | Optional Google Font override for SoundCloud and popup preview |
+| Font                 | Default | Optional Google Font override for SoundCloud; the font menu shows the chosen font |
 | Rounding             | Medium  | Corner radius for artwork, buttons, and play (`default` = native; `none` / `small` / `medium` / `large` / `xlarge`; play is circular at `xlarge`) |
-| Appearance           | Default | Classic, Accent, Style, and Homage catalog themes via swatch select; saved custom presets supported |
+| Appearance           | Default | Classic, Accent, Style, and Homage catalog themes as a swatch grid, followed by saved custom presets and Custom (pencil), which starts from the current colors |
 | Fullscreen player    | On      | Adds the fullscreen player button to the bottom bar (off removes it and closes an open player) |
 | Background image     | None    | Optional still image for the player’s “My image” background; JPEG/PNG/WebP up to 10 MB, resized to 2048 px and kept in local storage on this device only |
 
@@ -114,8 +114,9 @@ The player closes by itself when SoundCloud shows its own dialog (for example
 sign-in), when the bottom bar disappears, or when the toolkit is switched off.
 
 Preferences sync via `chrome.storage.sync` and apply immediately on open
-SoundCloud tabs. The control-center chrome follows the selected appearance
-preset and rounding scale so you can preview them in the popup.
+SoundCloud tabs. The control center itself stays neutral; its **Live preview**
+is a small schematic SoundCloud page that shows the theme, rounding, layout,
+queue, hero and player-button settings, and outlines the part a change affects.
 
 ## Permissions
 
