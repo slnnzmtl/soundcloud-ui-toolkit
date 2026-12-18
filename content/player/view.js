@@ -76,6 +76,7 @@
     spectrum: [["M5 20v-7M9.7 20V6M14.3 20v-10M19 20v-4"], ["M5 9.5h.01M9.7 2.8h.01M14.3 6.5h.01M19 12.5h.01"]],
     scope: [["M3 12h2.5l2-6 3.5 13 3-10 2 5 1.5-2H21"]],
     warp: [["M12 12a1.6 1.6 0 0 1 2.6 1.3c0 2-2.4 3-4.3 2.2-2.6-1-3.1-4.400-1.500-6.500 2.100-2.800 6.400-2.800 8.700-.5 3 3 2.500 8-.600 10.500"]],
+    lyrics: [["M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"]],
     queue: [["M4 6h16M4 12h9M4 18h9"], ["M17 13.2v6.6a.5.5 0 0 0 .77.42l5-3.3a.5.5 0 0 0 0-.84l-5-3.3a.5.5 0 0 0-.77.42z", true]],
     grip: [["M5 9h14M5 15h14"]],
     more: [["M5 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM19 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z", true]],
@@ -179,6 +180,8 @@
    *   onClose: () => void,
    *   onToggleFullscreen: () => void,
    *   onNavigate: (target: "track" | "artist") => void,
+   *   onLyricsToggle: (open: boolean) => void,
+   *   onLyricsRetry: () => void,
    *   onQueueToggle: (open: boolean) => void,
    *   onQueueAction: (action: string, id: string) => void,
    *   onQueueMove: (row: object, to: number) => void,
@@ -296,7 +299,11 @@
       "aria-expanded": "false",
       "aria-controls": "scx-queue",
     });
-    const controls = el(doc, "div", { className: "controls" }, [volumeGroup, queueBtn]);
+    const lyricsBtn = iconButton(doc, "lyrics", "Show lyrics", "sm lyrics-toggle chrome", {
+      "aria-expanded": "false",
+      "aria-controls": "scx-lyrics",
+    });
+    const controls = el(doc, "div", { className: "controls" }, [volumeGroup, lyricsBtn, queueBtn]);
     const modes = el(doc, "div", { className: "modes" }, [likeBtn, shuffleBtn, repeatBtn]);
     // Shown over the artwork on hover or keyboard focus (always on touch).
     const cover = el(doc, "div", { className: "cover chrome" }, [transport, modes]);
@@ -349,28 +356,41 @@
     player.insertBefore(queue.menu, notice);
     queueBtn.addEventListener("click", () => options.onQueueToggle(!queue.isOpen()));
 
+    // --- Lyrics ----------------------------------------------------------------
+    const lyrics = NS.createLyricsPanel({
+      document: doc,
+      player,
+      onSeek: (seconds) => options.onIntent("seek", seconds),
+      onRetry: options.onLyricsRetry,
+    });
+    fg.appendChild(lyrics.node);
+    lyricsBtn.addEventListener("click", () => options.onLyricsToggle(!lyrics.isOpen()));
+
     let stageGlide = null;
 
-    /** The stage glides to its new place when the queue appears or leaves. */
-    function setQueueOpen(open, animate) {
+    /** The stage glides to its new place when a panel below it appears or leaves. */
+    function setPanelOpen(panel, button, name, open, animate) {
       const from = artWrap.getBoundingClientRect().top;
       if (stageGlide) {
         stageGlide.cancel();
         stageGlide = null;
       }
-      queue.setOpen(open, animate);
+      panel.setOpen(open, animate);
       if (animate && !player.classList.contains("reduced")) {
         const shift = from - artWrap.getBoundingClientRect().top;
         if (Math.abs(shift) >= 1) {
           stageGlide = stage.animate([{ transform: `translateY(${shift}px)` }, { transform: "none" }], GLIDE);
-          queue.travel(shift);
+          panel.travel(shift);
         }
       }
-      const label = open ? "Hide queue" : "Show queue";
-      queueBtn.setAttribute("aria-expanded", String(open));
-      queueBtn.setAttribute("aria-label", label);
-      queueBtn.setAttribute("title", label);
+      const label = `${open ? "Hide" : "Show"} ${name}`;
+      button.setAttribute("aria-expanded", String(open));
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
     }
+
+    const setQueueOpen = (open, animate) => setPanelOpen(queue, queueBtn, "queue", open, animate);
+    const setLyricsOpen = (open, animate) => setPanelOpen(lyrics, lyricsBtn, "lyrics", open, animate);
 
     function buildEditor() {
       const closeEditor = iconButton(doc, "close", "Close visuals", "sm");
@@ -1202,6 +1222,10 @@
       setEditorOpen,
       isEditorOpen: () => editorOpen,
       setQueueOpen,
+      setLyricsOpen,
+      renderLyrics: lyrics.render,
+      setLyricsTime: lyrics.setTime,
+      lyricsSynced: lyrics.isSynced,
       renderQueue: queue.render,
       showQueueUnavailable: queue.showUnavailable,
       closeQueueMenu: () => queue.cancelDrag() || queue.closeMenu(true),

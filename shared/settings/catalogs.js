@@ -519,6 +519,7 @@
     customPresets: Object.freeze([]),
     playerEnabled: true,
     playerQueue: false,
+    playerLyrics: false,
     playerBackground: "glow",
     playerMotion: "drift",
     playerSpeed: 1,

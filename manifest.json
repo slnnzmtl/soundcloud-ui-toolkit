@@ -51,6 +51,8 @@
         "content/player/styles.js",
         "content/player/queue.js",
         "content/player/queue-view.js",
+        "content/player/lyrics.js",
+        "content/player/lyrics-view.js",
         "content/player/view.js",
         "content/player/winamp.js",
         "content/player/visuals.js",

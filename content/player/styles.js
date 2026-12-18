@@ -346,7 +346,11 @@ button, .btn {
 .btn.play svg { width: 26px; height: 26px; }
 .btn.play:hover:not(:disabled) { background: var(--ink); transform: scale(1.04); }
 .btn.like[aria-pressed="true"] { color: var(--accent); }
-.btn.queue-toggle { margin-left: auto; box-shadow: inset 0 0 0 1px var(--ink-faint); }
+.btn.lyrics-toggle { margin-left: auto; }
+.btn.queue-toggle { margin-left: 8px; }
+.btn.lyrics-toggle, .btn.queue-toggle { box-shadow: inset 0 0 0 1px var(--ink-faint); }
+.btn.lyrics-toggle[aria-expanded="true"],
+.btn.lyrics-toggle[aria-expanded="true"]:hover,
 .btn.queue-toggle[aria-expanded="true"],
 .btn.queue-toggle[aria-expanded="true"]:hover { background: var(--ink); color: var(--paper); box-shadow: none; }
 
@@ -368,7 +372,76 @@ button, .btn {
 }
 /* Closing: held at its old place (set inline) while it fades. Fixed, so it
    neither takes space nor extends the scroll area. */
-.queue-zone.leaving { position: fixed; max-width: none; margin: 0; overflow: visible; }
+.queue-zone.leaving, .lyrics-zone.leaving { position: fixed; max-width: none; margin: 0; overflow: visible; }
+
+/* Lyrics: a few bare lines under the player, the two centred together on the
+   screen. The lines' box has a fixed height, so the player stays put while
+   they change. 64px below balances the top bar. */
+.player.lyrics-on .stage { flex: 0 0 auto; margin-top: auto; padding-bottom: 0; }
+.lyrics-zone {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 896px;
+  margin: 0 auto auto;
+  padding: 36px 24px 64px;
+  overflow: clip;
+}
+.lyrics { --rise: 12px; animation: fade-in .3s ease-out, rise-in .42s var(--enter); text-align: center; }
+.lyrics-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 284px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+.lyrics-lines li { max-width: 100%; animation: fade-in .3s ease-out; }
+.lyrics-line {
+  display: block;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 2px 16px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--ink-muted);
+  transition: color .3s ease, font-size .3s var(--enter);
+}
+.lyrics-line:disabled { cursor: default; }
+.lyrics-line:hover:not(:disabled) { color: var(--ink); }
+.sung .lyrics-line { color: color-mix(in srgb, var(--ink) 52%, transparent); }
+.current .lyrics-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  text-wrap: balance;
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 700;
+  color: var(--ink);
+}
+.lyrics-message { height: 284px; margin: 0; display: grid; place-items: center; font-size: 14px; color: var(--ink-muted); }
+.lyrics[data-status="error"] .lyrics-message { height: 232px; }
+.lyrics-retry {
+  height: 44px;
+  margin-bottom: 8px;
+  padding: 0 18px;
+  border-radius: 22px;
+  box-shadow: inset 0 0 0 1px var(--ink-faint);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.lyrics-retry:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.lyrics-foot { margin: 16px 0 0; font-size: 12px; color: var(--ink-muted); }
 .queue {
   display: flex;
   flex-direction: column;
@@ -686,6 +759,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   .top { padding: 8px 10px; min-height: 52px; }
   .stage { padding: 0 20px 24px; }
   .queue-zone { padding: 20px 12px 12px; }
+  .lyrics-zone { padding: 24px 12px 32px; }
   .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 56%; }
 }
 @media (max-width: 720px) and (min-width: 561px) {

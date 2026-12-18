@@ -277,10 +277,24 @@
           }
         },
         onQueueToggle: (open) => {
+          if (open) {
+            setLyrics(false);
+            pendingPatch.playerLyrics = false;
+          }
           setQueue(open);
           pendingPatch.playerQueue = open;
           flushWrites();
         },
+        onLyricsToggle: (open) => {
+          if (open) {
+            setQueue(false);
+            pendingPatch.playerQueue = false;
+          }
+          setLyrics(open);
+          pendingPatch.playerLyrics = open;
+          flushWrites();
+        },
+        onLyricsRetry: () => lyrics.load(lyricsTrack, true),
         onQueueAction,
         onQueueMove: async (row, to) => {
           const result = await queue.move(row, to);
@@ -355,6 +369,78 @@
         schedulePromptChecks();
       }
 
+      // --- Lyrics ---------------------------------------------------------------
+
+      const lyrics = NS.createLyrics({
+        onChange: (state) => {
+          ui.renderLyrics(state);
+          syncLyricsClock();
+        },
+      });
+      let lyricsOpen = false;
+      /** The track the shown lyrics belong to. */
+      let lyricsTrack = null;
+      let lyricsFrame = 0;
+      let lastSnap = initialSnap;
+
+      function setLyrics(open, animate = true) {
+        if (open === lyricsOpen) {
+          return;
+        }
+        lyricsOpen = open;
+        ui.setLyricsOpen(open, animate);
+        if (open) {
+          loadLyrics(lastSnap);
+        } else {
+          lyricsTrack = null;
+          lyrics.stop();
+          syncLyricsClock();
+        }
+      }
+
+      function loadLyrics(snap) {
+        if (!lyricsOpen || !snap.hasTrack || (lyricsTrack && lyricsTrack.identity === snap.identity)) {
+          return;
+        }
+        lyricsTrack = {
+          identity: snap.identity,
+          title: snap.title,
+          artist: snap.artist,
+          durationSec: snap.durationSec,
+        };
+        lyrics.load(lyricsTrack);
+      }
+
+      /** Frames run only while synced lines are on screen and the track plays. */
+      function syncLyricsClock() {
+        const run =
+          !closed &&
+          ui.lyricsSynced() &&
+          lastSnap.playbackState === "playing" &&
+          doc.visibilityState !== "hidden";
+        if (ui.lyricsSynced()) {
+          ui.setLyricsTime(lyricsPosition());
+        }
+        if (run && !lyricsFrame) {
+          lyricsFrame = view.requestAnimationFrame(lyricsTick);
+        } else if (!run && lyricsFrame) {
+          view.cancelAnimationFrame(lyricsFrame);
+          lyricsFrame = 0;
+        }
+      }
+
+      function lyricsPosition() {
+        if (pendingSeek && pendingSeek.identity === lastSnap.identity) {
+          return pendingSeek.target;
+        }
+        return NS.util.estimateElapsed(lastSnap, view.performance.now()) || 0;
+      }
+
+      function lyricsTick() {
+        lyricsFrame = 0;
+        syncLyricsClock();
+      }
+
       // --- Snapshot handling ----------------------------------------------------
 
       function onSnapshot(snap) {
@@ -385,6 +471,9 @@
         }
         visuals.setPlaying(snap.playbackState === "playing");
         reconcileSeek(snap);
+        lastSnap = snap;
+        loadLyrics(snap);
+        syncLyricsClock();
         queue.check();
         checkPrompt();
       }
@@ -582,6 +671,7 @@
         const result = adapter.dispatch(action, value);
         if (action === "seek" && result === "dispatched") {
           pendingSeek = { target: value, identity: snap.identity };
+          syncLyricsClock();
           later(() => {
             if (pendingSeek && pendingSeek.target === value) {
               pendingSeek = null;
@@ -674,6 +764,7 @@
           // Our own write is on its way; its echo must not rewind the view.
           return;
         }
+        setLyrics(settings.playerLyrics === true && settings.playerQueue !== true);
         setQueue(settings.playerQueue === true);
         const incoming = pickVisual(settings);
         if (sameVisual(incoming, local)) {
@@ -998,6 +1089,7 @@
         const visible = doc.visibilityState !== "hidden";
         visuals.setVisible(visible);
         ui.setIdleSuspended(!visible);
+        syncLyricsClock();
         if (visible && adapter) {
           adapter.refresh();
         }
@@ -1052,6 +1144,8 @@
         }
         colorCache.clear();
         queue.close(reason === "native-popup");
+        lyrics.stop();
+        syncLyricsClock();
         const leaveMs = instant ? 0 : ui.leave();
         let removeTimer = null;
         const remove = () => {
@@ -1111,7 +1205,9 @@
       };
 
       onSnapshot(initialSnap);
-      setQueue(latest.playerQueue === true, false); // part of the player's own entrance
+      // Part of the player's own entrance.
+      setQueue(latest.playerQueue === true, false);
+      setLyrics(latest.playerLyrics === true && latest.playerQueue !== true, false);
       ui.focusInitial();
       return api;
     }

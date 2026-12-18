@@ -56,7 +56,7 @@ export const CHROME_STUB = `(() => {
   const changeListeners = new Set();
   const messageListeners = new Set();
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-  const S = (window.__stub = { stores, writes: [], messages: [], failNextSet: null, coverResponse: { ok: false } });
+  const S = (window.__stub = { stores, writes: [], messages: [], failNextSet: null, coverResponse: { ok: false }, lyricsResponse: { ok: false, reason: "not-found" }, lyricsDelay: 0 });
   function fire(changes, area) {
     for (const fn of [...changeListeners]) fn(clone(changes), area);
   }
@@ -101,6 +101,12 @@ export const CHROME_STUB = `(() => {
       getURL: (p) => location.origin + "/" + p,
       sendMessage(msg, cb) {
         S.messages.push(clone(msg));
+        if (msg && msg.type === "scx-lyrics-fetch") {
+          // lyricsResponse: an answer, or a function of the message; lyricsDelay in ms.
+          const answer = typeof S.lyricsResponse === "function" ? S.lyricsResponse(msg) : S.lyricsResponse;
+          setTimeout(() => cb && cb(clone(answer)), S.lyricsDelay || 0);
+          return;
+        }
         setTimeout(() => cb && cb(clone(S.coverResponse)), 0);
       },
       onMessage: { addListener(fn) { messageListeners.add(fn); } },

@@ -17,6 +17,19 @@ const art = new Map([
 ]);
 const image = await makeArtwork(browser, { label: "", a: "#1d2b64", b: "#f8cdda", size: 1600 });
 
+/** Sample lines, not a real song. */
+const LYRICS = [
+  "A line that was already sung",
+  "The line just before this one",
+  "The line being sung right now",
+  "Next line, about to come up",
+  "A line a little further on",
+  "Another upcoming line",
+  "The last line of the sample",
+]
+  .map((line, i) => `[00:${String(i * 9).padStart(2, "0")}.00] ${line}`)
+  .join("\n");
+
 const SHOTS = [
   { name: "glow-drift-1440", viewport: [1440, 900], settings: { playerBackground: "glow", playerMotion: "drift" } },
   { name: "blur-still-1440", viewport: [1440, 900], track: 2, settings: { playerBackground: "blur", playerMotion: "still" } },
@@ -32,6 +45,8 @@ const SHOTS = [
   { name: "short-landscape-1280x600", viewport: [1280, 600], settings: { playerBackground: "glow", playerMotion: "drift" } },
   { name: "narrow-390x844", viewport: [390, 844], settings: { playerBackground: "blur", playerMotion: "drift" } },
   { name: "narrow-editor-390x844", viewport: [390, 844], editor: true, settings: { playerBackground: "glow", playerMotion: "still" } },
+  { name: "lyrics-1440", viewport: [1440, 900], track: 1, lyrics: true, settings: { playerBackground: "glow", playerMotion: "scope", playerLyrics: true } },
+  { name: "lyrics-390x844", viewport: [390, 844], track: 1, lyrics: true, settings: { playerBackground: "glow", playerMotion: "drift", playerLyrics: true } },
   { name: "zoom-200-720x450", viewport: [720, 450], settings: { playerBackground: "glow", playerMotion: "still" } },
 ];
 
@@ -49,6 +64,11 @@ for (const shot of SHOTS) {
     await page.evaluate((b64) => {
       window.__stub.stores.local.scxPlayerImage = { v: 1, mime: "image/png", data: b64, width: 1600, height: 1600 };
     }, image.toString("base64"));
+  }
+  if (shot.lyrics) {
+    await page.evaluate((synced) => {
+      window.__stub.lyricsResponse = { ok: true, synced, plain: null, instrumental: false };
+    }, LYRICS);
   }
   if (shot.artUrl) {
     await page.evaluate((u) => window.sim.setArtwork(1, `https://i1.sndcdn.com/artworks-${u}-t50x50.png`), shot.artUrl);

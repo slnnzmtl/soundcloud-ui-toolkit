@@ -13,6 +13,8 @@ const PLAYER_FILES = [
   "content/player/styles.js",
   "content/player/queue.js",
   "content/player/queue-view.js",
+  "content/player/lyrics.js",
+  "content/player/lyrics-view.js",
   "content/player/view.js",
   "content/player/winamp.js",
   "content/player/visuals.js",
@@ -25,7 +27,7 @@ function loadPlayerPure() {
   context.globalThis = context;
   context.window = context;
   context.window.top = context;
-  for (const file of ["content/player/adapter.js", "content/player/queue.js", "content/player/visuals.js"]) {
+  for (const file of ["content/player/adapter.js", "content/player/queue.js", "content/player/lyrics.js", "content/player/visuals.js"]) {
     vm.runInNewContext(read(file), context, { filename: file });
   }
   return context.__scxPlayer;
@@ -233,6 +235,79 @@ test("queue rows are placed and counted from SoundCloud's inline geometry", () =
 });
 
 // ---------------------------------------------------------------------------
+// Lyrics helpers
+
+test("LRC is parsed into sorted lines and the sung line is found by time", () => {
+  const { lyricsUtil } = loadPlayerPure();
+  const lines = lyricsUtil.parseLrc(
+    ["[ar: Someone]", "[00:12.50] second", "[00:01.2]first", "[01:02:345][00:30] twice", "[00:20.00]", "no stamp", "[00:40.00] <00:40.10>word <00:41.00>by word"].join("\r\n")
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(lines)),
+    [
+      { timeSec: 1.2, text: "first" },
+      { timeSec: 12.5, text: "second" },
+      { timeSec: 20, text: "" },
+      { timeSec: 30, text: "twice" },
+      { timeSec: 40, text: "word by word" },
+      { timeSec: 62.345, text: "twice" },
+    ]
+  );
+  assert.equal(lyricsUtil.lineAt(lines, 0), -1);
+  assert.equal(lyricsUtil.lineAt(lines, 1.2), 0);
+  assert.equal(lyricsUtil.lineAt(lines, 29.9), 2);
+  assert.equal(lyricsUtil.lineAt(lines, 999), 5);
+  assert.equal(lyricsUtil.lineAt([], 5), -1);
+  assert.deepEqual(JSON.parse(JSON.stringify(lyricsUtil.parseLrc(null))), []);
+});
+
+test("lyrics searches clean SoundCloud titles and try the artist in the title first", () => {
+  const { lyricsUtil } = loadPlayerPure();
+  const q = (title, artist) => JSON.parse(JSON.stringify(lyricsUtil.queries(title, artist)));
+  assert.deepEqual(q("30 Лет", "Убийцы"), [{ title: "30 Лет", artist: "Убийцы" }]);
+  assert.deepEqual(q("Artist Name - Song Title (prod. Someone) [FREE DL]", "Some Label"), [
+    { title: "Song Title", artist: "Artist Name" },
+    { title: "Artist Name - Song Title", artist: "Some Label" },
+    { title: "Song Title", artist: "Some Label" },
+  ]);
+  assert.deepEqual(q("Song (Live) (Official Video) feat. Other", "Band"), [{ title: "Song (Live)", artist: "Band" }]);
+  assert.deepEqual(q("Песня (Премьера клипа)", "Группа"), [{ title: "Песня", artist: "Группа" }]);
+  assert.deepEqual(q("  ", "Band"), []);
+});
+
+test("the lyrics client remembers answers per track and drops late ones", async () => {
+  const { createLyrics } = loadPlayerPure();
+  const sent = [];
+  const waiting = [];
+  const states = [];
+  const lyrics = createLyrics({
+    onChange: (state) => states.push(state.status),
+    send: (message) => {
+      sent.push(message.title);
+      return new Promise((resolve) => waiting.push(resolve));
+    },
+  });
+  const a = { identity: "/a", title: "A", artist: "X", durationSec: 100.4 };
+  const b = { identity: "/b", title: "B", artist: "X", durationSec: null };
+  const first = lyrics.load(a);
+  const second = lyrics.load(b);
+  waiting[0]({ ok: true, synced: "[00:01.00] late", plain: null, instrumental: false });
+  waiting[1]({ ok: true, synced: null, plain: "one\n\ntwo", instrumental: false });
+  await Promise.all([first, second]);
+  assert.deepEqual(states, ["loading", "loading", "plain"]);
+  await lyrics.load(b);
+  assert.deepEqual(sent, ["A", "B"], "the remembered answer is not asked for again");
+  const failing = lyrics.load(a);
+  waiting[2]({ ok: false, reason: "network" });
+  await failing;
+  assert.equal(states.at(-1), "error");
+  const missing = lyrics.load(a);
+  waiting[3]({ ok: false, reason: "not-found" });
+  await missing;
+  assert.equal(states.at(-1), "not-found");
+});
+
+// ---------------------------------------------------------------------------
 // Settings
 
 test("the queue switch is off by default, strictly boolean and kept by a partial write", async () => {
@@ -243,6 +318,17 @@ test("the queue switch is off by default, strictly boolean and kept by a partial
   await S.setSettings({ playerDim: 10 });
   assert.equal(store.scxSettings.playerQueue, true);
   assert.equal(store.scxSettings.theme, "c_abc123");
+});
+
+test("the lyrics switch is off by default and gives way to the queue", async () => {
+  const store = { scxSettings: { ...legacySettings(), playerLyrics: 1 } };
+  const { S } = loadSettings(store);
+  assert.equal((await S.getSettings()).playerLyrics, false);
+  await S.setSettings({ playerLyrics: true });
+  assert.equal(store.scxSettings.playerLyrics, true);
+  await S.setSettings({ playerQueue: true });
+  assert.equal(store.scxSettings.playerLyrics, false);
+  assert.equal(store.scxSettings.playerQueue, true);
 });
 
 test("player settings have documented defaults and sanitize enums and ranges", () => {

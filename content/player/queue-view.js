@@ -37,6 +37,65 @@
   ]);
 
   /**
+   * How a zone below the player leaves and follows the stage. Shared by the
+   * queue and the lyrics.
+   * @param {{ node: HTMLElement, panel: HTMLElement, onGone: () => void }} options
+   */
+  function panelMotion({ node, panel, onGone }) {
+    const view = node.ownerDocument.defaultView;
+    let leaving = null;
+    let travelling = null;
+
+    /** Fade the panel out where it stands; the layout closes up at once. */
+    function leave() {
+      const box = node.getBoundingClientRect();
+      for (const side of ["top", "left", "width", "height"]) {
+        node.style[side] = `${box[side]}px`;
+      }
+      node.classList.add("leaving");
+      node.inert = true;
+      leaving = panel.animate({ opacity: 0 }, NS.LEAVE);
+      leaving.onfinish = end;
+    }
+
+    /**
+     * Move along with the stage, so the two never cross.
+     * @param {number} shift the stage's old place relative to its new one, px
+     * @param {boolean} open whether the panel is arriving
+     */
+    function travel(shift, open) {
+      const at = new view.DOMMatrix(view.getComputedStyle(panel).transform).m42;
+      if (travelling) {
+        travelling.cancel();
+      }
+      const [from, to] = open ? [shift, 0] : [at, at - shift];
+      travelling = panel.animate(
+        [{ transform: `translateY(${from}px)` }, { transform: `translateY(${to}px)` }],
+        NS.GLIDE
+      );
+    }
+
+    function end() {
+      if (!leaving) {
+        return;
+      }
+      node.hidden = true;
+      node.inert = false;
+      node.classList.remove("leaving");
+      node.removeAttribute("style");
+      leaving.cancel();
+      leaving = null;
+      if (travelling) {
+        travelling.cancel();
+        travelling = null;
+      }
+      onGone();
+    }
+
+    return { leave, travel, end, isLeaving: () => Boolean(leaving) };
+  }
+
+  /**
    * @param {{
    *   document: Document,
    *   player: HTMLElement,
@@ -653,53 +712,7 @@
 
     // --- Panel -------------------------------------------------------------------
 
-    let leaving = null;
-    let travelling = null;
-
-    /** Fade the panel out where it stands; the layout closes up at once. */
-    function leave() {
-      const box = node.getBoundingClientRect();
-      for (const side of ["top", "left", "width", "height"]) {
-        node.style[side] = `${box[side]}px`;
-      }
-      node.classList.add("leaving");
-      node.inert = true;
-      leaving = panel.animate({ opacity: 0 }, NS.LEAVE);
-      leaving.onfinish = endLeave;
-    }
-
-    /**
-     * Move along with the stage, so the two never cross.
-     * @param {number} shift the stage's old place relative to its new one, px
-     */
-    function travel(shift) {
-      const at = new view.DOMMatrix(view.getComputedStyle(panel).transform).m42;
-      if (travelling) {
-        travelling.cancel();
-      }
-      const [from, to] = open ? [shift, 0] : [at, at - shift];
-      travelling = panel.animate(
-        [{ transform: `translateY(${from}px)` }, { transform: `translateY(${to}px)` }],
-        NS.GLIDE
-      );
-    }
-
-    function endLeave() {
-      if (!leaving) {
-        return;
-      }
-      node.hidden = true;
-      node.inert = false;
-      node.classList.remove("leaving");
-      node.removeAttribute("style");
-      leaving.cancel();
-      leaving = null;
-      if (travelling) {
-        travelling.cancel();
-        travelling = null;
-      }
-      clear();
-    }
+    const motion = NS.panelMotion({ node, panel, onGone: () => clear() });
 
     function setOpen(next, animate) {
       if (open === next) {
@@ -712,14 +725,14 @@
       closeMenu(false);
       open = next;
       if (open) {
-        if (leaving) {
-          endLeave();
+        if (motion.isLeaving()) {
+          motion.end();
           void node.offsetWidth; // hidden for a moment, so the entrance replays
         }
         clear();
         node.hidden = false;
       } else if (animate && !player.classList.contains("reduced")) {
-        leave();
+        motion.leave();
       } else {
         node.hidden = true;
         clear();
@@ -745,7 +758,7 @@
       menu,
       render,
       setOpen,
-      travel,
+      travel: (shift) => motion.travel(shift, open),
       closeMenu,
       isOpen: () => open,
       cancelDrag,
@@ -767,5 +780,6 @@
     };
   }
 
+  NS.panelMotion = panelMotion;
   NS.createQueuePanel = createQueuePanel;
 })(typeof globalThis !== "undefined" ? globalThis : self);

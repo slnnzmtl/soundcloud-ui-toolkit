@@ -104,6 +104,14 @@ a right-click opens a menu: like, repost, share, add to Next up, add to
 playlist, station, remove. Each action presses SoundCloud's own control; when
 that needs a SoundCloud dialog or page, the player closes to show it.
 
+**Lyrics** (microphone icon, next to the queue button) shows the song's words
+below the player, a few lines at a time: the line being sung is large, the one
+before and up to three after are dimmed. Click a line to jump there. Lyrics come
+from [LRCLIB](https://lrclib.net); when it only has unsynced text, the first
+lines are shown without highlighting. Lyrics and the queue take each other's
+place; the choice is remembered and starts off. While lyrics are on, the track's
+title, artist and length are sent to LRCLIB (see PRIVACY.md).
+
 | Key | In the player |
 | --- | ------------- |
 | Space | Play / pause (on a focused button, activates that button) |
@@ -157,7 +165,8 @@ queue, hero and player-button settings, and outlines the part a change affects.
 
 Standalone player code lives in `content/player/`: `adapter.js` (player bar)
 and `queue.js` (Next up) are the only modules with SoundCloud selectors;
-`view.js`, `queue-view.js` + `styles.js` (closed shadow root),
+`lyrics.js` (LRC parsing and the lyrics request, answered by `background.js`);
+`view.js`, `queue-view.js`, `lyrics-view.js` + `styles.js` (closed shadow root),
 `visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
 world and hangs a silent analyser off SoundCloud's own Web Audio source while a
 Winamp-style visual is running. The popup’s image pipeline is

@@ -101,6 +101,7 @@ Use these answers in the dashboard Privacy tab.
 
 - **Does this extension collect user data?** No personal data. Only local/sync preferences (booleans + appearance preset id).
 - **Does it read audio?** Only while a Spectrum, Scope or Warp visual is running: momentary levels of the track playing in that tab are analysed on the device to draw it. Nothing is recorded, stored, changed or sent.
+- **Does it send anything to a third party?** Only for lyrics in the standalone player, which are off until the user presses the lyrics button: the playing track's title, artist and length go to LRCLIB (`https://lrclib.net`) to look up the words. No cookies, referrer or identifiers; nothing is stored. In the store form this may count as "website content" used for a user-facing feature — review the data-use answers before submitting.
 - **Does this extension sell user data?** No.
 - **Does this extension use remote code?** No. All scripts ship inside the extension package.
 - **Privacy policy URL** (after `PRIVACY.md` is on the default branch):  
@@ -144,6 +145,7 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Player iframe (`/n/*`) still gets wide layout / theme after in-app navigation
 - [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; real fullscreen enter/exit; no permission prompt on open or track change
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
+- [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
 - [ ] Standalone player with a logged-in account: like state and toggle; queue like, repost and add to playlist (use a test account)
 - [ ] Popup background image: choose, replace, remove; file picker on macOS (popup may close — use “Choose in a tab”)
 

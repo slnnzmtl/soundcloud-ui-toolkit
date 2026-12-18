@@ -1430,6 +1430,220 @@ test("opening and closing with the queue on leaves nothing behind", async (t) =>
 });
 
 // ---------------------------------------------------------------------------
+// Lyrics
+
+const LRC = [0, 10, 20, 30, 40, 50, 60].map((s, i) => `[00:${String(s).padStart(2, "0")}.00] Line ${i}`).join("\n");
+const lyricsStub = (page, response, delay = 0) =>
+  page.evaluate(([r, d]) => Object.assign(window.__stub, { lyricsResponse: r, lyricsDelay: d }), [response, delay]);
+const lyricsMessages = (page) =>
+  page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-lyrics-fetch"));
+const lyricLines = (page) =>
+  inPlayer(page, (root) =>
+    [...root.querySelectorAll(".lyrics-line")].map((b) => (b.getAttribute("aria-current") ? `>${b.textContent}` : b.textContent))
+  );
+const lyricsSettled = (root) =>
+  [".player", ".fg", ".stage", ".art-wrap", ".lyrics"].every((sel) => root.querySelector(sel).getAnimations().every((a) => a instanceof CSSTransition));
+
+async function openLyrics(page, index = 1, response = { ok: true, synced: LRC, plain: null, instrumental: false }) {
+  await lyricsStub(page, response);
+  await openPlayer(page, index);
+  await page.locator(".lyrics-toggle").click();
+}
+
+test("the lyrics toggle asks once, follows the song with at most five lines and is remembered", async (t) => {
+  const { page, errors } = await setup(t);
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await openPlayer(page, 1);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-zone").hidden), true);
+  assert.deepEqual(await lyricsMessages(page), [], "nothing is asked while lyrics are off");
+  await page.locator(".lyrics-toggle").click();
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  assert.deepEqual(await lyricsMessages(page), [
+    { type: "scx-lyrics-fetch", title: "Short Track", artist: await text(page, ".artist"), durationSec: 134 },
+  ]);
+  assert.deepEqual(await lyricLines(page), [">Line 0", "Line 1", "Line 2", "Line 3"]);
+  await page.evaluate(() => window.sim.advance(25));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 2");
+  assert.deepEqual(await lyricLines(page), ["Line 1", ">Line 2", "Line 3", "Line 4", "Line 5"]);
+  await page.evaluate(() => window.sim.advance(40));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 6");
+  assert.deepEqual(await lyricLines(page), ["Line 5", ">Line 6"]);
+  assert.equal(await page.locator(".lyrics-toggle").getAttribute("aria-expanded"), "true");
+  assert.equal(await text(page, ".lyrics-foot"), "Lyrics from LRCLIB");
+  // The player and the lines are centred on the screen together.
+  await until(page, lyricsSettled);
+  const middle = await inPlayer(page, (root) => {
+    const top = root.querySelector(".art-wrap").getBoundingClientRect().top;
+    const bottom = root.querySelector(".lyrics-foot").getBoundingClientRect().bottom;
+    return (top + bottom) / 2;
+  });
+  assert.ok(Math.abs(middle - 450) <= 12, `group centre ${middle}`);
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerLyrics === true);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.click("[data-scx-player-launcher]");
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  assert.equal((await lyricsMessages(page)).length, 2, "a new player asks again; nothing is stored");
+  await page.locator(".lyrics-toggle").click();
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerLyrics === false);
+  noErrors(errors);
+});
+
+test("clicking a lyric line seeks there once", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length === 4);
+  await inPlayer(page, (root) => root.querySelectorAll(".lyrics-line")[3].click());
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 3");
+  await page.waitForTimeout(150);
+  const s = await sim(page);
+  assert.equal((await counts(page)).seek, 1);
+  assert.ok(Math.abs(s.elapsed - 30) <= 2, `elapsed ${s.elapsed}`);
+  assert.deepEqual(await lyricLines(page), ["Line 2", ">Line 3", "Line 4", "Line 5", "Line 6"]);
+  noErrors(errors);
+});
+
+test("lyrics and the queue take each other's place", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => window.sim.fillQueue(6));
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.locator(".queue-toggle").click();
+  await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
+  await until(page, (root) => root.querySelector(".lyrics-zone").hidden);
+  assert.equal(await page.locator(".lyrics-toggle").getAttribute("aria-expanded"), "false");
+  await page.waitForFunction(() => {
+    const s = window.__stub.stores.sync.scxSettings;
+    return s.playerQueue === true && s.playerLyrics === false;
+  });
+  await page.locator(".lyrics-toggle").click();
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await until(page, (root) => root.querySelector(".queue-zone").hidden);
+  assert.equal(await page.locator(".queue-toggle").getAttribute("aria-expanded"), "false");
+  assert.equal(await nativeQueueOpen(page), false);
+  await page.waitForFunction(() => {
+    const s = window.__stub.stores.sync.scxSettings;
+    return s.playerQueue === false && s.playerLyrics === true;
+  });
+  assert.equal((await lyricsMessages(page)).length, 1, "the same track is not asked for twice in one player");
+  noErrors(errors);
+});
+
+test("a track change reloads the lyrics and a late answer for the old track is dropped", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await lyricsStub(page, { ok: true, synced: "[00:00.00] Old and late", plain: null, instrumental: false }, 400);
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent.startsWith("Looking"));
+  await lyricsStub(page, { ok: true, synced: null, plain: "Plain one\n\nPlain two", instrumental: false });
+  await page.evaluate(() => window.sim.skip(-1));
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.waitForTimeout(500);
+  // Back on the first track: its remembered lyrics, not the late answer.
+  assert.equal((await lyricLines(page))[0], ">Line 0");
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length === 2);
+  assert.deepEqual(await lyricLines(page), ["Plain one", "Plain two"]);
+  assert.equal(await text(page, ".lyrics-foot"), "Lyrics from LRCLIB · not time-synced");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-line").disabled), true);
+  noErrors(errors);
+});
+
+test("missing lyrics, instrumentals and failures are said plainly; a failure can be retried", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page, 1, { ok: false, reason: "not-found" });
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent === "No lyrics found for this track.");
+  await lyricsStub(page, { ok: true, synced: null, plain: null, instrumental: true });
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent === "This track is instrumental.");
+  await lyricsStub(page, { ok: false, reason: "network" });
+  await page.evaluate(() => window.sim.load(0));
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent === "Lyrics couldn't be loaded.");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-retry").hidden), false);
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await inPlayer(page, (root) => root.querySelector(".lyrics-retry").click());
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-retry").hidden), true);
+  noErrors(errors);
+});
+
+test("lyrics ask for no frames while paused and leave nothing behind", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerLyrics: true, playerMotion: "none" } });
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await load(page, 1);
+  let baseline;
+  for (let i = 0; i < 4; i += 1) {
+    await page.click("[data-scx-player-launcher]");
+    await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+    await page.evaluate(() => window.__scxPlayer.controller.close());
+    await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+    const nodes = await page.evaluate(() => document.getElementsByTagName("*").length);
+    baseline ??= nodes;
+    assert.equal(nodes, baseline);
+  }
+  await page.click("[data-scx-player-launcher]");
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.evaluate(() => window.sim.toggle());
+  await page.waitForTimeout(200);
+  await page.evaluate(() => {
+    window.__raf = 0;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (fn) => {
+      window.__raf += 1;
+      return raf(fn);
+    };
+  });
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.__raf), 0, "paused: no frames");
+  await page.evaluate(() => window.sim.toggle());
+  await page.waitForFunction(() => window.__raf > 3);
+  await page.evaluate(() => window.__scxPlayer.controller.close());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.evaluate(() => (window.__raf = 0));
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.__raf), 0, "closed: no frames");
+  noErrors(errors);
+});
+
+test("the open lyrics fit every window size below the player", async (t) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, { width: 600, height: 900 }, { width: 390, height: 780 }]) {
+    const { page, errors } = await setup(t, { viewport, reducedMotion: "reduce" });
+    await lyricsStub(page, {
+      ok: true,
+      synced: LRC.replace("Line 0", "A very long lyric line that keeps going well past the width of a narrow window, on and on and on"),
+      plain: null,
+      instrumental: false,
+    });
+    await openPlayer(page, 1);
+    await page.locator(".lyrics-toggle").click();
+    await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+    const box = await inPlayer(page, (root) => {
+      const rect = (sel) => root.querySelector(sel).getBoundingClientRect();
+      const fg = root.querySelector(".fg");
+      return {
+        metaBottom: rect(".meta").bottom,
+        linesTop: rect(".lyrics-lines").top,
+        footBottom: rect(".lyrics-foot").bottom,
+        scrollH: fg.scrollHeight,
+        clientH: fg.clientHeight,
+        scrollW: fg.scrollWidth,
+        clientW: fg.clientWidth,
+        widest: Math.max(...[...root.querySelectorAll(".lyrics-line")].map((b) => b.getBoundingClientRect().right)),
+      };
+    });
+    const tag = JSON.stringify({ viewport, box });
+    assert.ok(box.linesTop >= box.metaBottom, tag);
+    assert.ok(box.scrollW <= box.clientW && box.widest <= viewport.width, tag);
+    assert.ok(box.footBottom <= box.scrollH + 1, tag);
+    if (viewport.height >= 900 && viewport.width >= 1024) {
+      assert.ok(box.scrollH <= box.clientH, tag);
+    }
+    noErrors(errors);
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Popup: player switch and local image
 
 async function popup(t, opts = {}) {

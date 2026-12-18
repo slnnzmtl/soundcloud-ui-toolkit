@@ -138,6 +138,7 @@ function loadScxSettings(options = {}) {
 const PLAYER_CANONICAL = Object.freeze({
   playerEnabled: true,
   playerQueue: false,
+  playerLyrics: false,
   playerBackground: "glow",
   playerMotion: "drift",
   playerSpeed: 1,

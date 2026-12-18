@@ -11,6 +11,8 @@ const PLAYER_FRAME_JS = [
   "content/player/styles.js",
   "content/player/queue.js",
   "content/player/queue-view.js",
+  "content/player/lyrics.js",
+  "content/player/lyrics-view.js",
   "content/player/view.js",
   "content/player/winamp.js",
   "content/player/visuals.js",
@@ -391,9 +393,116 @@ chrome.permissions.onRemoved.addListener((permissions) => {
   }
 });
 
+// --- Lyrics (LRCLIB) -----------------------------------------------------------
+// Asked for by the standalone player only while its lyrics are shown. The
+// worker builds the request itself from a title, an artist and a length;
+// LRCLIB allows any origin, so no host permission is needed.
+
+const LYRICS_FETCH_MESSAGE = "scx-lyrics-fetch";
+const LYRICS_API = "https://lrclib.net/api/";
+const LYRICS_TIMEOUT_MS = 8000;
+const LYRICS_DURATION_SLACK_SEC = 3;
+const LYRICS_MAX_CHARS = 100000;
+
+async function lyricsRequest(path, params) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LYRICS_TIMEOUT_MS);
+  try {
+    return await fetch(`${LYRICS_API}${path}?${new URLSearchParams(params)}`, {
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function lyricsText(value) {
+  return typeof value === "string" && value.trim() ? value.slice(0, LYRICS_MAX_CHARS) : null;
+}
+
+function lyricsAnswer(record) {
+  if (!record || typeof record !== "object") {
+    return null;
+  }
+  const answer = {
+    ok: true,
+    synced: lyricsText(record.syncedLyrics),
+    plain: lyricsText(record.plainLyrics),
+    instrumental: record.instrumental === true,
+  };
+  return answer.synced || answer.plain || answer.instrumental ? answer : null;
+}
+
+/** The search result closest in length, a time-synced one first. */
+function pickLyrics(records, durationSec) {
+  let best = null;
+  let bestScore = Infinity;
+  for (const record of Array.isArray(records) ? records : []) {
+    const answer = lyricsAnswer(record);
+    if (!answer) {
+      continue;
+    }
+    const off = durationSec && typeof record.duration === "number" ? Math.abs(record.duration - durationSec) : 0;
+    if (off > LYRICS_DURATION_SLACK_SEC) {
+      continue;
+    }
+    const score = off + (answer.synced ? 0 : 100);
+    if (score < bestScore) {
+      best = answer;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+async function fetchLyrics({ title, artist, durationSec }) {
+  const names = { track_name: title };
+  if (artist) {
+    names.artist_name = artist;
+  }
+  if (artist && durationSec) {
+    const exact = await lyricsRequest("get", { ...names, duration: String(durationSec) });
+    if (exact.ok) {
+      const answer = lyricsAnswer(await exact.json());
+      if (answer) {
+        return answer;
+      }
+    } else if (exact.status !== 404) {
+      return { ok: false, reason: "network" };
+    }
+  }
+  const search = await lyricsRequest("search", names);
+  if (!search.ok) {
+    return { ok: false, reason: search.status === 404 ? "not-found" : "network" };
+  }
+  return pickLyrics(await search.json(), durationSec) || { ok: false, reason: "not-found" };
+}
+
+function lyricsName(value) {
+  return typeof value === "string" ? value.trim().slice(0, 200) : "";
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message) {
     return undefined;
+  }
+  if (message.type === LYRICS_FETCH_MESSAGE) {
+    const title = lyricsName(message.title);
+    const duration = Number(message.durationSec);
+    if (!title) {
+      sendResponse({ ok: false, reason: "not-found" });
+      return undefined;
+    }
+    fetchLyrics({
+      title,
+      artist: lyricsName(message.artist),
+      durationSec: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,
+    })
+      .catch(() => ({ ok: false, reason: "network" }))
+      .then(sendResponse);
+    return true;
   }
   if (message.type === COVER_HOST_SETTLED_MESSAGE) {
     completeCoverHostRequest(Boolean(message.granted));
