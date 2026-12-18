@@ -1,8 +1,12 @@
 /**
  * Standalone player — queue panel and its per-track context menu.
  *
- * Renders the plain rows queue.js reports. Rows sit at their list position in
- * a full-height spacer, so scrolling maps 1:1 to SoundCloud's virtual list.
+ * Renders the plain rows queue.js reports. Only what is still to come is listed;
+ * played tracks fold out on request. Rows sit at their place in that list in a
+ * full-height spacer, so scrolling maps row by row to SoundCloud's virtual list.
+ *
+ * SoundCloud has no undo, so removing a track or clearing the list is shown at
+ * once and only sent after a few seconds.
  * Page text is only ever written with textContent / attributes.
  */
 (function (global) {
@@ -24,9 +28,20 @@
   const BURST_MS = 170;
   const BURST_MOVE_MS = 90;
   const SETTLE_MS = 180;
+  /** Height of a row here; SoundCloud's own rows are lower. Matches styles.js. */
+  const ROW = 68;
+  /** How long a change can be taken back. */
+  const UNDO_MS = 7000;
+  /** SoundCloud's list shows a sent change by then, or it never will. */
+  const SENT_MS = 2500;
+  /** SoundCloud's list draws enough rows to be this many behind ours. */
+  const LAG_ROWS = 2;
+  /** Pause after SoundCloud's last own scroll before asking it to catch up. */
+  const LAG_MS = 150;
 
   /** action, label, icon, capability on the row */
   const MENU_ITEMS = Object.freeze([
+    ["play-next", "Play next", "playNext", "canNext"],
     ["like", "Like", "heartFilled", "canLike"],
     ["repost", "Repost", "repost", "canMore"],
     ["share", "Share", "share", "canMore"],
@@ -97,14 +112,40 @@
     return { leave, travel, end, isLeaving: () => Boolean(leaving) };
   }
 
+  const EMPTY = Object.freeze({ ready: false, total: 0, base: 0, first: 0, rows: [] });
+
+  /**
+   * SoundCloud's index of the playing track. It is only certain while that row
+   * is drawn; otherwise the drawn rows narrow the last known place down.
+   * @returns {number|null}
+   */
+  function locateActive(next, known) {
+    if (next.rows.some((row) => row.active)) {
+      return next.activeIndex;
+    }
+    let at = next.activeIndex == null ? known : next.activeIndex;
+    for (const row of next.rows) {
+      if (row.played && (at == null || at <= row.index)) {
+        at = row.index + 1;
+      }
+    }
+    for (const row of next.rows) {
+      if (!row.played && row.title && at != null && at >= row.index) {
+        at = row.index - 1;
+      }
+    }
+    return at != null && at < 0 ? null : at;
+  }
+
   /**
    * @param {{
    *   document: Document,
    *   player: HTMLElement,
    *   root: ShadowRoot,
-   *   onAction: (action: string, id: string) => void,
-   *   onMove: (row: object, to: number) => void,
-   *   onClear: () => void,
+   *   onAction: (action: string, id: string) => Promise<boolean>,
+   *   onMove: (row: object, to: number) => Promise<boolean>,
+   *   onClear: () => boolean,
+   *   canWait: () => boolean,
    *   onScroll: (top: number) => void,
    *   onMenuChange: () => void,
    * }} options
@@ -113,11 +154,24 @@
     const { document: doc, player, root } = options;
     const view = doc.defaultView;
     const { el, icon, iconButton } = NS.dom;
-    const { ROW_HEIGHT: ROW, movedIndex } = NS.queueUtil;
+    const { ROW_HEIGHT: NATIVE_ROW, movedIndex } = NS.queueUtil;
 
     /** @type {Map<string, object>} row id → nodes */
     const items = new Map();
-    let state = { ready: false, total: 0, base: 0, rows: [] };
+    /** What is listed; row.index counts listed rows, row.at SoundCloud's. */
+    let state = EMPTY;
+    /** The last report from queue.js. */
+    let source = EMPTY;
+    let showPlayed = false;
+    /** SoundCloud's index of the playing track, also while it is not drawn. */
+    let activeAt = null;
+    /** Removed rows SoundCloud's list still has: { row, at, total, sent }. */
+    let holes = [];
+    /** The list is cleared here, but not yet (seen) at SoundCloud. */
+    let cleared = null;
+    /** The change "Undo" takes back: { send, undo, lapses, timer }. */
+    let pending = null;
+    let lagTimer = null;
     let open = false;
     let menuRow = null;
     let menuOpener = null;
@@ -134,19 +188,25 @@
     let settleTimer = null;
 
     const count = el(doc, "span", { className: "queue-count" });
-    const clearBtn = el(doc, "button", { type: "button", className: "queue-clear", text: "Clear" });
+    const playedBtn = el(doc, "button", { type: "button", className: "queue-link queue-history", "aria-expanded": "false", hidden: true });
+    const clearBtn = el(doc, "button", { type: "button", className: "queue-link queue-clear", text: "Clear" });
     const spacer = el(doc, "ul", { className: "queue-rows", "aria-labelledby": "scx-queue-title" });
     const list = el(doc, "div", { className: "queue-list" }, [spacer]);
     const message = el(doc, "div", { className: "queue-message" });
     const live = el(doc, "div", { className: "sr queue-live", "aria-live": "polite" });
+    const undoText = el(doc, "span", { className: "queue-undo-text" });
+    const undoBtn = el(doc, "button", { type: "button", className: "queue-undo-button", text: "Undo" });
+    const undoBar = el(doc, "div", { className: "queue-undo", hidden: true }, [undoText, undoBtn]);
     const panel = el(doc, "section", { className: "queue", id: "scx-queue", "aria-labelledby": "scx-queue-title" }, [
       el(doc, "header", { className: "queue-head" }, [
         el(doc, "h2", { id: "scx-queue-title", text: "Next up" }),
         count,
+        playedBtn,
         clearBtn,
       ]),
       list,
       message,
+      undoBar,
       live,
     ]);
     const node = el(doc, "div", { className: "queue-zone", hidden: true }, [panel]);
@@ -208,7 +268,7 @@
       } else {
         item.li.removeAttribute("aria-current");
       }
-      item.number.textContent = String(row.index + 1);
+      item.number.textContent = row.number == null ? "" : String(row.number);
       item.title.textContent = label;
       item.artist.textContent = row.artist;
       item.time.textContent = row.duration;
@@ -273,13 +333,117 @@
       }
     }
 
+    // --- From SoundCloud's list to the one shown here ------------------------------
+
+    /** Forget removed rows once SoundCloud's list has closed the gap. */
+    function settleChanges(next, shift) {
+      for (const hole of holes) {
+        hole.at += shift;
+        hole.total += shift;
+        const row =
+          next.rows.find((entry) => entry.id === hole.row.id) ||
+          next.rows.find((entry) => entry.key === hole.row.key && entry.index === hole.at);
+        if (row && !hole.sent) {
+          hole.at = row.index;
+          hole.row = { ...hole.row, id: row.id }; // SoundCloud recreates its rows
+        }
+      }
+      for (const hole of [...holes]) {
+        const replaced = next.rows.some((row) => row.index === hole.at && row.id !== hole.row.id);
+        if (hole.sent && (next.total < hole.total || replaced)) {
+          holes = holes.filter((entry) => entry !== hole);
+          for (const entry of holes) {
+            entry.at -= entry.at > hole.at ? 1 : 0;
+            entry.total -= 1;
+          }
+        }
+      }
+      if (cleared && cleared.sent && next.total <= firstShown(true)) {
+        cleared = null;
+      }
+    }
+
+    /** SoundCloud's index of the first listed row. */
+    function firstShown(upcoming) {
+      return activeAt == null || (showPlayed && !upcoming) ? 0 : activeAt + 1;
+    }
+
+    function listed(next) {
+      const first = firstShown();
+      const upcoming = firstShown(true);
+      const before = (at) => holes.filter((hole) => hole.at < at).length;
+      const end = cleared ? Math.min(upcoming, next.total) : next.total;
+      const rows = next.rows
+        .filter((row) => row.index >= first && row.index < end && !holes.some((hole) => hole.at === row.index))
+        .map((row) => {
+          const number = row.index >= upcoming ? row.index - upcoming + 1 - before(row.index) + before(upcoming) : null;
+          return {
+            ...row,
+            at: row.index,
+            index: row.index - first - before(row.index) + before(first),
+            number,
+            canNext: Boolean(row.title && row.key && !row.active && activeAt != null && number !== 1),
+          };
+        });
+      const hidden = holes.filter((hole) => hole.at >= first && hole.at < end).length;
+      return {
+        ready: next.ready,
+        total: Math.max(0, end - first - hidden),
+        left: Math.max(0, end - upcoming - holes.filter((hole) => hole.at >= upcoming && hole.at < end).length),
+        base: next.base,
+        first,
+        scrollTop: next.ready ? Math.max(0, (next.scrollTop / NATIVE_ROW - first) * ROW) : 0,
+        activeKey: next.activeKey,
+        rows,
+      };
+    }
+
+    function sendScroll() {
+      options.onScroll((list.scrollTop / ROW + state.first) * NATIVE_ROW);
+    }
+
+    /**
+     * SoundCloud's list may rest among played tracks, too far up to draw the
+     * rows shown here. Ask once it is still, so its own scrolling is left alone.
+     */
+    function catchUp() {
+      view.clearTimeout(lagTimer);
+      const behind = () => source.ready && state.first - source.scrollTop / NATIVE_ROW > LAG_ROWS;
+      if (behind() && state.total > 0) {
+        lagTimer = view.setTimeout(() => {
+          if (open && behind()) {
+            sendScroll();
+          }
+        }, LAG_MS);
+      }
+    }
+
+    /** @param {object} next a report from queue.js */
     function render(next) {
       if (!open) {
         return;
       }
-      // Earlier tracks loaded on top: the same rows now have higher numbers.
-      const moved = state.ready && next.ready ? next.base - state.base : 0;
-      const revealFrom = !state.ready && next.ready ? panel.offsetHeight : null;
+      const shift = source.ready && next.ready ? next.base - source.base : 0;
+      source = next;
+      if (next.ready) {
+        activeAt = locateActive(next, activeAt == null ? null : activeAt + shift);
+        settleChanges(next, shift);
+        if (pending && pending.lapses(next.activeKey)) {
+          const change = endOffer();
+          if (change.send) {
+            change.undo(); // it plays already: too late to take it out
+          }
+        }
+      }
+      draw(listed(next));
+      catchUp();
+    }
+
+    const redraw = () => render(source);
+
+    function draw(next) {
+      // Tracks loaded or finished above: the same rows now have other numbers.
+      const moved = state.ready && next.ready ? next.base - state.base - (next.first - state.first) : 0;
       state = next;
       focusIndex = Math.max(0, focusIndex + moved);
       pendingFocus = pendingFocus == null ? null : Math.max(0, pendingFocus + moved);
@@ -318,11 +482,15 @@
         }
         updateItem(item, row);
       }
-      count.textContent = next.ready ? `${next.total} track${next.total === 1 ? "" : "s"}` : "";
-      clearBtn.disabled = !next.ready || next.total === 0;
+      count.textContent = next.ready && next.left ? tracks(next.left) : "";
+      clearBtn.hidden = !next.ready || next.left === 0;
+      const played = next.ready && activeAt ? activeAt : 0;
+      playedBtn.hidden = !played;
+      playedBtn.textContent = `${showPlayed ? "Hide" : "Show"} ${played} played`;
+      playedBtn.setAttribute("aria-expanded", String(showPlayed));
       if (next.ready) {
         showMessage(
-          next.total === 0 ? "Nothing queued" : "",
+          next.total === 0 ? "Nothing next up" : "",
           "Tracks you add to Next up on SoundCloud show here."
         );
       }
@@ -332,13 +500,11 @@
       if (next.ready && Math.abs(list.scrollTop - next.scrollTop) >= 1) {
         list.scrollTop = next.scrollTop;
       }
+      markEdges();
       if (drag) {
         moveDrag(drag.y);
       } else {
         followActive(next);
-      }
-      if (revealFrom != null) {
-        unroll(revealFrom);
       }
       syncTabStops();
       if (lost && !lost.li.isConnected) {
@@ -358,45 +524,48 @@
       }
     }
 
-    /**
-     * The first rows make the panel much taller at once: uncover it from its
-     * previous height. Only the clip moves, so list geometry is final already.
-     */
-    function unroll(fromHeight) {
-      const hidden = panel.offsetHeight - fromHeight;
-      if (hidden < 1 || player.classList.contains("reduced")) {
-        return;
-      }
-      panel.animate(
-        [
-          { clipPath: `inset(0 0 ${hidden}px 0 round var(--radius))` },
-          { clipPath: "inset(0 0 0 0 round var(--radius))" },
-        ],
-        NS.GLIDE
-      );
+    const tracks = (n) => `${n} track${n === 1 ? "" : "s"}`;
+
+    /** Fade the list out only where more rows follow. */
+    function markEdges() {
+      const rest = list.scrollHeight - list.clientHeight - list.scrollTop;
+      list.classList.toggle("more-above", list.scrollTop > 1);
+      list.classList.toggle("more-below", rest > 1);
     }
 
     /**
-     * Show the playing row once on opening and once per track change. The rest
-     * of the time the list stays where the user or SoundCloud put it.
+     * Show the playing row, or the first one after it, once on opening and once
+     * per track change. The rest of the time the list stays where the user or
+     * SoundCloud put it.
      */
     function followActive(next) {
       if (!next.ready) {
         return;
       }
-      const { activeKey: key, activeIndex: index } = next;
+      const { activeKey: key } = next;
       if (!key || key === activeKey) {
         return;
       }
-      const top = index * ROW;
+      const top = Math.max(0, activeAt - next.first) * ROW;
       const hidden = top < list.scrollTop || top + ROW > list.scrollTop + list.clientHeight;
       if (hidden && (activeKey == null || jumpToActive || !list.matches(":hover"))) {
         list.scrollTop = top;
-        options.onScroll(list.scrollTop);
+        sendScroll();
       }
       jumpToActive = false;
       activeKey = key;
     }
+
+    playedBtn.addEventListener("click", () => {
+      showPlayed = !showPlayed;
+      closeMenu(false);
+      redraw();
+      // The last played tracks lead up to the playing one.
+      list.scrollTop = showPlayed ? Math.max(0, activeAt - 2) * ROW : 0;
+      focusIndex = showPlayed ? activeAt : 0;
+      syncTabStops();
+      sendScroll();
+    });
 
     // --- Reordering --------------------------------------------------------------
 
@@ -470,14 +639,14 @@
         return false;
       }
       stopDrag();
-      render(state);
+      redraw();
       return true;
     }
 
     function dropDrag() {
       const { item, from, to } = stopDrag();
       const row = item.row;
-      render(state);
+      redraw();
       if (to !== from) {
         focusIndex = to;
         sendMove(row, to);
@@ -486,7 +655,13 @@
 
     function sendMove(row, to) {
       live.textContent = `${row.title} moved to position ${to + 1} of ${state.total}`;
-      options.onMove(row, to);
+      moveNative(row, to + state.first);
+    }
+
+    /** Both places count SoundCloud's rows without those just removed. */
+    function moveNative(row, to, from = row.index + state.first) {
+      settlePending();
+      return options.onMove({ ...row, index: from }, to);
     }
 
     spacer.addEventListener("pointerdown", (event) => {
@@ -500,6 +675,7 @@
       }
       const item = [...items.values()].find((entry) => entry.li.contains(event.target));
       if (item && canMove(item.row)) {
+        settlePending(); // SoundCloud's list has caught up once this is a drag
         press = { item, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
       }
     });
@@ -590,11 +766,142 @@
         if (Math.abs(list.scrollTop - menuTop) >= 1) {
           closeMenu(true);
         }
-        options.onScroll(list.scrollTop);
+        markEdges();
+        // SoundCloud only takes a row out while it draws it.
+        if (holes.some((hole) => !hole.sent && !inView(hole))) {
+          settlePending();
+        }
+        sendScroll();
       },
       { passive: true }
     );
-    clearBtn.addEventListener("click", () => options.onClear());
+    clearBtn.addEventListener("click", clearUpcoming);
+
+    // --- Changes that can be taken back --------------------------------------------
+
+    function inView(hole) {
+      const top = (hole.at - state.first) * ROW;
+      return top + ROW > list.scrollTop - ROW && top < list.scrollTop + list.clientHeight + ROW;
+    }
+
+    function offerUndo(text, change) {
+      settlePending();
+      pending = change;
+      pending.timer = view.setTimeout(settlePending, UNDO_MS);
+      undoText.textContent = text;
+      live.textContent = `${text}. Undo is available for ${UNDO_MS / 1000} seconds.`;
+      undoBar.hidden = false;
+    }
+
+    /** Take the Undo offer away. @returns the change it was for */
+    function endOffer() {
+      const change = pending;
+      pending = null;
+      if (change) {
+        view.clearTimeout(change.timer);
+        if (undoBar.contains(root.activeElement)) {
+          player.focus({ preventScroll: true });
+        }
+        undoBar.hidden = true;
+      }
+      return change;
+    }
+
+    /** Too late for Undo: let SoundCloud make the change now. */
+    function settlePending() {
+      const change = endOffer();
+      if (change && change.send) {
+        change.send();
+      }
+    }
+
+    undoBtn.addEventListener("click", () => {
+      const change = endOffer();
+      live.textContent = "Undone";
+      change.undo();
+    });
+
+    function removeRow(row) {
+      const hole = { row, at: row.at, total: source.total, sent: false };
+      const restore = () => {
+        if (holes.includes(hole)) {
+          holes = holes.filter((entry) => entry !== hole);
+          redraw();
+        }
+      };
+      const send = async () => {
+        hole.sent = true;
+        view.setTimeout(restore, SENT_MS);
+        if (!(await options.onAction("remove", hole.row.id))) {
+          restore();
+        }
+      };
+      const wait = !row.active && options.canWait();
+      if (wait) {
+        offerUndo(`Removed “${row.title}”`, { send, undo: restore, lapses: (key) => key === row.key });
+      } else {
+        settlePending();
+      }
+      holes.push(hole);
+      if (!wait) {
+        send();
+      }
+      redraw();
+    }
+
+    function clearUpcoming() {
+      const change = { sent: false };
+      const restore = () => {
+        if (cleared === change) {
+          cleared = null;
+          redraw();
+        }
+      };
+      const send = () => {
+        change.sent = true;
+        view.setTimeout(restore, SENT_MS);
+        if (!options.onClear()) {
+          restore();
+        }
+      };
+      const text = `Cleared ${tracks(state.left)}`;
+      const wait = options.canWait();
+      if (wait) {
+        offerUndo(text, { send, undo: restore, lapses: () => false });
+      } else {
+        settlePending();
+      }
+      cleared = change;
+      if (!wait) {
+        send();
+      }
+      redraw();
+      player.focus({ preventScroll: true }); // the button is gone
+    }
+
+    async function playNext(row) {
+      const upcoming = firstShown(true);
+      const from = row.index + state.first;
+      // Taking out a played track moves the playing one up.
+      const to = from < upcoming ? upcoming - 1 : upcoming;
+      const { base, first } = state;
+      const sent = moveNative(row, to, from);
+      const playing = activeKey;
+      const change = {
+        lapses: (key) => key !== playing,
+        undo: () => {
+          const shift = state.base - base;
+          options.onMove({ ...row, index: to + shift }, from + shift);
+        },
+      };
+      offerUndo(`“${row.title}” plays next`, change);
+      if (first === upcoming) {
+        list.scrollTop = 0;
+      }
+      if (!(await sent) && pending === change) {
+        endOffer();
+      }
+    }
 
     // --- Context menu ------------------------------------------------------------
 
@@ -620,6 +927,16 @@
     }
 
     function act(action, id) {
+      const item = items.get(id);
+      if (action === "remove" && item) {
+        removeRow(item.row);
+        return;
+      }
+      if (action === "play-next" && item) {
+        playNext(item.row);
+        return;
+      }
+      settlePending();
       if (action === "play") {
         jumpToActive = true;
       }
@@ -725,6 +1042,7 @@
         stopDrag();
       }
       press = null;
+      settlePending();
       closeMenu(false);
       open = next;
       if (open) {
@@ -744,11 +1062,18 @@
     }
 
     function clear() {
-      state = { ready: false, total: 0, base: 0, rows: [] };
+      state = EMPTY;
+      source = EMPTY;
+      showPlayed = false;
+      activeAt = null;
+      holes = [];
+      cleared = null;
+      view.clearTimeout(lagTimer);
       items.clear();
       spacer.replaceChildren();
       count.textContent = "";
-      clearBtn.disabled = true;
+      clearBtn.hidden = true;
+      playedBtn.hidden = true;
       focusIndex = 0;
       pendingFocus = null;
       activeKey = null;
@@ -765,6 +1090,8 @@
       closeMenu,
       isOpen: () => open,
       cancelDrag,
+      /** Send a change that could still be undone, before playback or the player moves on. */
+      settle: settlePending,
       /** A menu or a drag keeps the controls and the cursor visible. */
       isBusy: () => Boolean(menuRow || drag),
       /** SoundCloud never produced a list. */
@@ -777,7 +1104,12 @@
         if (drag) {
           stopDrag();
         }
+        endOffer();
+        open = false;
+        holes = [];
+        cleared = null;
         view.clearTimeout(settleTimer);
+        view.clearTimeout(lagTimer);
         view.removeEventListener("resize", onResize);
       },
     };
@@ -785,4 +1117,5 @@
 
   NS.panelMotion = panelMotion;
   NS.createQueuePanel = createQueuePanel;
+  NS.locateActive = locateActive;
 })(typeof globalThis !== "undefined" ? globalThis : self);

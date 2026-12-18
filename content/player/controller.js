@@ -29,6 +29,8 @@
   const STALE_ART_MS = 700;
   const SEEK_CONFIRM_MS = 2500;
   const QUEUE_READY_MS = 3000;
+  /** Longer than queue-view.js holds a removal back for Undo. */
+  const QUEUE_UNDO_MARGIN_S = 9;
   const PROMPT_CHECK_DELAYS_MS = [150, 700, 1600];
   const SAMPLE_SIZE = 24;
   const COLOR_CACHE_LIMIT = 24;
@@ -301,11 +303,19 @@
           if (!closed && (result === "unavailable" || result === "failed")) {
             ui.showNotice("SoundCloud didn't move that track.");
           }
+          return result === "dispatched";
         },
         onQueueClear: () => {
-          if (queue.clear() !== "dispatched") {
+          const done = queue.clear() === "dispatched";
+          if (!done) {
             ui.showNotice("The queue can't be cleared right now.");
           }
+          return done;
+        },
+        // Near its end the next track would start before a held-back change is sent.
+        canQueueWait: () => {
+          const { durationSec, elapsedSec } = adapter ? adapter.readSnapshot() : {};
+          return Number.isFinite(durationSec) && durationSec - elapsedSec > QUEUE_UNDO_MARGIN_S;
         },
         onQueueScroll: (top) => queue.scrollTo(top),
       });
@@ -351,22 +361,23 @@
       async function onQueueAction(action, id) {
         const result = await queue.dispatch(action, id);
         if (closed || result === "cancelled") {
-          return;
+          return result === "dispatched";
         }
         if (result === "popup") {
           // SoundCloud asks something in its own popup: hand the page back.
           close("native-popup");
-          return;
+          return true;
         }
         if (result === "unavailable" || result === "failed") {
           ui.showNotice("SoundCloud didn't accept that action.");
         } else if (action === "station") {
           close("navigate");
-          return;
+          return true;
         } else if (action === "add-next") {
           ui.showNotice("Added to Next up.");
         }
         schedulePromptChecks();
+        return result === "dispatched";
       }
 
       // --- Lyrics ---------------------------------------------------------------
@@ -692,6 +703,9 @@
           return;
         }
         const snap = adapter.readSnapshot();
+        if (action === "next" || action === "prev" || action === "seek") {
+          ui.settleQueue(); // before a removed track can start
+        }
         const result = adapter.dispatch(action, value);
         if (action === "seek" && result === "dispatched") {
           pendingSeek = { target: value, identity: snap.identity };
@@ -1141,6 +1155,7 @@
           return;
         }
         flushWrites();
+        ui.settleQueue();
         closed = true;
         generation += 1;
         // SoundCloud's own prompts and a switched-off player need the page now;

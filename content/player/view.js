@@ -84,6 +84,7 @@
     repost: [["M7 17.5V7M3.5 10.5L7 7l3.5 3.5M11 6.5h6V17M13.5 13.5L17 17l3.5-3.5"]],
     share: [["M12 15V3.5M8 7.2l4-4 4 4M5 11v8.5h14V11"]],
     addNext: [["M4 19h16M4 14h16M4 9.5V8a2.5 2.5 0 0 1 2.5-2.5H11M8.5 3L11 5.5 8.5 8M15 9h5"]],
+    playNext: [["M5 4.5h14M12 20V9.5M7 14l5-5 5 5"]],
     addPlaylist: [["M4 19h16M4 14h16M6.5 4v6M3.5 7h6M13 9h7"]],
     station: [["M12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", true], ["M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 6a8.5 8.5 0 0 0 0 12M18.5 6a8.5 8.5 0 0 1 0 12"]],
     launcher: [["M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5"]],
@@ -200,9 +201,10 @@
    *   onLyricsToggle: (open: boolean) => void,
    *   onLyricsRetry: () => void,
    *   onQueueToggle: (open: boolean) => void,
-   *   onQueueAction: (action: string, id: string) => void,
-   *   onQueueMove: (row: object, to: number) => void,
-   *   onQueueClear: () => void,
+   *   onQueueAction: (action: string, id: string) => Promise<boolean>,
+   *   onQueueMove: (row: object, to: number) => Promise<boolean>,
+   *   onQueueClear: () => boolean,
+   *   canQueueWait: () => boolean,
    *   onQueueScroll: (top: number) => void,
    * }} options
    */
@@ -363,6 +365,7 @@
       onAction: options.onQueueAction,
       onMove: options.onQueueMove,
       onClear: options.onQueueClear,
+      canWait: options.canQueueWait,
       onScroll: options.onQueueScroll,
       onMenuChange: () => {
         wakeCursor();
@@ -387,6 +390,7 @@
 
     /** The stage glides to its new place when a panel below it appears or leaves. */
     function setPanelOpen(panel, button, name, open, animate) {
+      const other = panel === queue ? lyrics : queue;
       const from = artWrap.getBoundingClientRect().top;
       if (stageGlide) {
         stageGlide.cancel();
@@ -398,6 +402,8 @@
         if (Math.abs(shift) >= 1) {
           stageGlide = stage.animate([{ transform: `translateY(${shift / NS.zoomOf(stage)}px)` }, { transform: "none" }], GLIDE);
           panel.travel(shift);
+        } else if (open) {
+          other.travel(0); // one panel replaces the other: the stage stays, so it fades in place
         }
       }
       const label = `${open ? "Hide" : "Show"} ${name}`;
@@ -1291,6 +1297,7 @@
       lyricsSynced: lyrics.isSynced,
       renderQueue: queue.render,
       showQueueUnavailable: queue.showUnavailable,
+      settleQueue: queue.settle,
       closeQueueMenu: () => queue.cancelDrag() || queue.closeMenu(true),
       showNotice,
       focusInitial,

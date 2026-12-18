@@ -374,16 +374,18 @@ button, .btn {
 .player.sizing .stage, .player.sizing .queue-zone, .player.sizing .lyrics-zone { transition: zoom .38s var(--enter); }
 .player.sizing .top { transition: margin-bottom .38s var(--enter); }
 
-/* Queue: the player moves up and the panel follows below it, centred together.
-   --block is their height with a full panel (artwork 220, gap 28, panel 460),
-   so the player does not move again when the rows arrive. 64px is the top bar.
-   The space sits on the top bar, outside the scaled stage. */
-.player.queue-on .fg { display: grid; grid-template-rows: auto auto minmax(280px, 1fr); }
-.player.queue-on .top { --block: 708px; align-self: start; margin-bottom: max(8px, calc((100vh - var(--block) * var(--scale, 1)) / 2 - 64px)); }
-.player.queue-on .stage { padding: 0 24px; }
+/* Queue and lyrics: the player moves up and the panel follows below it, centred
+   together. Both panels take the same box, so the player stays where it is when
+   one replaces the other and when their contents arrive or run out.
+   --block is the height of it all (artwork 220, gap 28, panel 460); 64px is the
+   top bar. The space sits on the top bar, outside the scaled stage. */
+.player:is(.queue-on, .lyrics-on) .fg { display: grid; grid-template: auto auto minmax(280px, 1fr) / minmax(0, 1fr); }
+.player:is(.queue-on, .lyrics-on) .top { --block: 708px; align-self: start; margin-bottom: max(8px, calc((100vh - var(--block) * var(--scale, 1)) / 2 - 64px)); }
+.player:is(.queue-on, .lyrics-on) .stage { flex: 0 0 auto; padding: 0 24px; }
 /* The details wrap below the artwork here. */
-.player.stacked.queue-on .top { --block: 940px; }
-.queue-zone {
+.player.stacked:is(.queue-on, .lyrics-on) .top { --block: 940px; }
+.queue-zone, .lyrics-zone {
+  box-sizing: border-box;
   min-height: 0;
   width: 100%;
   max-width: 896px;
@@ -391,29 +393,21 @@ button, .btn {
   padding: 28px 24px 24px;
   overflow: clip; /* the panel glides in from below without adding scroll area */
 }
+/* The queue is not taller than SoundCloud's own list, which only draws its visible rows. */
+.queue, .lyrics { display: flex; flex-direction: column; height: min(100%, 460px); }
 /* Closing: held at its old place (set inline) while it fades. Fixed, so it
    neither takes space nor extends the scroll area. */
 .queue-zone.leaving, .lyrics-zone.leaving { position: fixed; max-width: none; margin: 0; overflow: visible; }
 
-/* Lyrics: a short scrolling list under the player, the two centred together
-   on the screen. The list's box has a fixed height (four lines: three rows
-   and the taller current one), so the player stays put while it scrolls.
-   64px below balances the top bar. */
-.player.lyrics-on .stage { flex: 0 0 auto; margin-top: auto; padding-bottom: 0; }
-.lyrics-zone {
-  flex: 0 0 auto;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 896px;
-  margin: 0 auto auto;
-  padding: 36px 24px 64px;
-  overflow: clip;
-}
+/* Lyrics: a short scrolling list at the top of the box it shares with the queue,
+   their source at the bottom.
+   The list shows four lines: three rows and the taller current one. */
 .lyrics { --rise: 12px; animation: fade-in .3s ease-out, rise-in .42s var(--enter); text-align: center; }
 .lyrics-lines {
   display: flex;
   flex-direction: column;
   align-items: center;
+  flex: none;
   gap: 2px;
   height: 166px;
   margin: 0;
@@ -422,11 +416,14 @@ button, .btn {
   overscroll-behavior: contain;
   scrollbar-width: none;
   list-style: none;
-  -webkit-mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 6px), transparent);
-  mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 6px), transparent);
+  --end: 0px;
+  -webkit-mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - var(--end) - 6px), transparent calc(100% - var(--end)));
+  mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - var(--end) - 6px), transparent calc(100% - var(--end)));
 }
 /* Room for the last line to reach its place, second from the top. */
 .lyrics-lines::after { content: ""; flex: 0 0 70px; }
+/* Without a taller current line a fifth one would show, cut in half. */
+.lyrics-lines:not(:has(.current)) { --end: 23px; }
 .lyrics-lines li { flex: 0 0 auto; max-width: 100%; }
 /* Row heights are fixed: lyrics-view.js counts rows to place the scroll. */
 .lyrics-line {
@@ -464,11 +461,12 @@ button, .btn {
 .lyrics-word { color: color-mix(in srgb, var(--ink) 46%, transparent); transition: color .18s ease; }
 .lyrics-word.past { color: color-mix(in srgb, var(--ink) 80%, transparent); }
 .lyrics-word.now { color: var(--ink); }
-.lyrics-message { height: 166px; margin: 0; display: grid; place-items: center; font-size: 14px; color: var(--ink-muted); }
-.lyrics[data-status="error"] .lyrics-message { height: 114px; }
+.lyrics-message { flex: none; display: grid; place-items: center; height: 166px; margin: 0; font-size: 14px; color: var(--ink-muted); }
 .lyrics-retry {
+  flex: none;
+  align-self: center;
   height: 44px;
-  margin-bottom: 8px;
+  margin-top: -56px; /* inside the message's box */
   padding: 0 18px;
   border-radius: 22px;
   box-shadow: inset 0 0 0 1px var(--ink-faint);
@@ -477,53 +475,56 @@ button, .btn {
   color: var(--ink);
 }
 .lyrics-retry:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.lyrics-foot { margin: 16px 0 0; font-size: 12px; color: var(--ink-muted); }
+.lyrics-foot { flex: none; margin: auto 0 0; font-size: 12px; color: var(--ink-muted); }
+/* No panel of its own: the rows lie on the backdrop. They reach out past the
+   player on both sides (--out), so their contents line up with the artwork. */
 .queue {
-  display: flex;
-  flex-direction: column;
-  /* Not taller than SoundCloud's own list, which only draws its visible rows. */
-  max-height: min(100%, 460px);
-  overflow: hidden;
-  border-radius: var(--radius);
-  border: 1px solid var(--ink-faint);
-  background: color-mix(in srgb, var(--paper) 72%, transparent);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  --out: 16px;
+  position: relative;
+  margin: 0 calc(-1 * var(--out));
 }
 .queue-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 2px 8px 2px 20px;
-  border-bottom: 1px solid var(--ink-faint);
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 0 4px 0 var(--out);
+  white-space: nowrap;
 }
-.queue-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
-.queue-count { font-size: 12px; color: var(--ink-muted); }
-.queue-clear {
-  margin-left: auto;
-  height: 36px;
+.queue-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.queue-count { margin-right: auto; font-size: 13px; color: var(--ink-muted); }
+.queue-link {
+  height: 44px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--ink-muted);
 }
-.queue-clear:hover:not(:disabled) { color: var(--ink); }
-.queue-clear:disabled { opacity: .4; cursor: default; }
-.queue-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.queue-history + .queue-clear { margin-left: -12px; }
+.queue-link:hover { color: var(--ink); }
+.queue-list { --above: 0px; --below: 0px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.queue-list.more-above { --above: 24px; }
+.queue-list.more-below { --below: 48px; }
+.queue-list.more-above, .queue-list.more-below {
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+  mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+}
 .queue-rows { position: relative; margin: 0; padding: 0; list-style: none; }
 .queue-row {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 56px;
+  height: 68px; /* ROW in queue-view.js */
   display: flex;
   align-items: center;
   padding: 0 8px 0 0;
+  border-radius: 10px;
 }
 .queue-row:hover, .queue-row.menu-open { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.queue-row.active { background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .queue-row.played .queue-art, .queue-row.played .queue-title { opacity: .62; }
 .queue-play {
   flex: 1;
@@ -531,8 +532,8 @@ button, .btn {
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 12px 0 20px;
+  gap: 18px;
+  padding: 0 12px 0 var(--out);
   text-align: left;
 }
 .queue-play:disabled { cursor: default; }
@@ -540,8 +541,8 @@ button, .btn {
   flex: none;
   display: grid;
   place-items: center;
-  min-width: 20px;
-  font-size: 12px;
+  min-width: 24px;
+  font-size: 13px;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -570,24 +571,24 @@ button, .btn {
 .queue-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .queue-art {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   overflow: hidden;
   border-radius: var(--radius-sm);
   background: var(--ink-faint);
 }
 .queue-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.queue-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.queue-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .queue-title, .queue-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.3; }
-.queue-title { font-size: 13px; font-weight: 600; }
+.queue-title { font-size: 14px; font-weight: 600; }
 .queue-artist { font-size: 12px; color: var(--ink-muted); }
 .queue-row.active .queue-title { color: var(--accent); }
 /* An accent on a light theme surface can be too faint for small text. */
 :host([data-ink="theme"]) .queue-row.active .queue-title { color: var(--ink); }
-.queue-liked { display: none; flex: none; width: 15px; height: 15px; margin-right: 10px; color: var(--accent); }
+.queue-liked { display: none; flex: none; width: 15px; height: 15px; margin-right: 16px; color: var(--accent); }
 .queue-row.liked .queue-liked { display: block; }
-.queue-time { flex: none; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.btn.queue-more { flex: none; width: 40px; height: 40px; margin-left: 4px; color: var(--ink-muted); }
+.queue-time { flex: none; font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.btn.queue-more { flex: none; width: 44px; height: 44px; margin-left: 8px; color: var(--ink-muted); }
 .queue-row.menu-open .queue-more { color: var(--accent); }
 @media (hover: hover) {
   .queue-more { opacity: 0; }
@@ -596,16 +597,42 @@ button, .btn {
 .queue-play:focus-visible { outline-offset: -3px; border-radius: var(--radius-sm); }
 .btn.queue-more:focus-visible { outline-offset: -2px; }
 .queue-message {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 32px 24px 36px;
+  padding: 0 24px 60px; /* the undo bar fits below the text */
   text-align: center;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-muted);
 }
-.queue-message strong { font-size: 14px; font-weight: 600; color: var(--ink); }
+.queue-message strong { font-size: 15px; font-weight: 600; color: var(--ink); }
+.queue-undo {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(440px, calc(100% - 24px));
+  height: 48px;
+  margin: 0 auto;
+  padding: 0 4px 0 18px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  animation: fade-in .16s ease-out;
+}
+.queue-undo-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.queue-undo-button { flex: none; height: 40px; padding: 0 14px; border-radius: 10px; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.queue-undo-button:focus-visible { outline-color: var(--paper); outline-offset: -3px; }
 
 .menu {
   position: absolute;
@@ -796,8 +823,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 @media (max-width: 560px) {
   .top { padding: 8px 10px; min-height: 52px; }
   .stage { padding: 0 20px 24px; }
-  .queue-zone { padding: 20px 12px 12px; }
-  .lyrics-zone { padding: 24px 12px 32px; }
+  .queue-zone, .lyrics-zone { padding: 20px 20px 12px; }
   .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 56%; }
 }
 @media (max-width: 720px) and (min-width: 561px) {

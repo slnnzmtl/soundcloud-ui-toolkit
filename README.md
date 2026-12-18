@@ -97,12 +97,16 @@ previous/next, like, shuffle and repeat appear over the artwork on hover or
 keyboard focus (always on touch screens). SoundCloud's bar exposes no waveform
 data, so the bars are a decorative pattern, stable per track, not the audio.
 
-**Queue** (list icon, right of the volume) shows SoundCloud's Next up below the
-player; the choice is remembered and starts off. Click a row to play it,
-drag it to reorder (on touch, by its number); the playing track stays put. "…" or
-a right-click opens a menu: like, repost, share, add to Next up, add to
-playlist, station, remove. Each action presses SoundCloud's own control; when
-that needs a SoundCloud dialog or page, the player closes to show it.
+**Queue** (list icon, right of the volume) lists the tracks after the playing one
+below the player; the choice is remembered and starts off. "Show … played" folds
+the earlier tracks out. Click a row to play it, drag it to reorder (on touch, by
+its number); the playing track stays put. "…" or a right-click opens a menu: play
+next, like, repost, share, add to Next up, add to playlist, station, remove. Each
+action presses SoundCloud's own control; when that needs a SoundCloud dialog or
+page, the player closes to show it. Play next, remove and Clear can be undone for
+7 seconds. SoundCloud has no undo, so removing and clearing only reach it after
+that time, or earlier when you make another change, skip, seek or close the
+player. Near the end of a track they take effect at once.
 
 **Lyrics** (microphone icon, next to the queue button) shows the song's words
 below the player, four lines at a time: the line being sung is large with its
