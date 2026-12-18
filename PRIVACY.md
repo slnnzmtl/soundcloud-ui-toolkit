@@ -32,8 +32,8 @@ when to show an optional Chrome Web Store review dialog in the toolbar popup,
 and the last version whose What’s new dialog was handled (`scxWhatsNewSeen`).
 These values do not sync and are not personal data.
 
-Standalone player: its on/off switch and visual choices (background, motion,
-speed, intensity and dimming) are stored with the other preferences in
+Standalone player: its on/off switch, whether its queue is shown, and visual
+choices (background, motion, speed, intensity and dimming) are stored with the other preferences in
 `chrome.storage.sync`. If you choose your own background image in the popup,
 the extension stores a resized JPEG copy (`scxPlayerImage`: image data,
 width, height, format) in `chrome.storage.local` on this device only. The file
@@ -42,7 +42,8 @@ sent to SoundCloud, written to the page’s storage or transmitted anywhere.
 Removing it in the popup deletes it.
 
 The player reads the currently playing track’s title, artist, links, artwork
-URL, position and volume from SoundCloud’s own player bar to display them. It
+URL, position and volume from SoundCloud’s own player bar to display them, and
+the same track details from SoundCloud’s Next up list while its queue is on. It
 does not store track information, listening history, playback position or
 whether the player was open. To tint the background it may read the colours of
 the cover image from SoundCloud’s image CDN (`i1.sndcdn.com`) in the page; the

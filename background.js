@@ -9,6 +9,8 @@ const PLAYER_FRAME_JS = [
   "content/hero-cover.js",
   "content/player/adapter.js",
   "content/player/styles.js",
+  "content/player/queue.js",
+  "content/player/queue-view.js",
   "content/player/view.js",
   "content/player/winamp.js",
   "content/player/visuals.js",

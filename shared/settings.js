@@ -89,6 +89,7 @@
     merged.radius = sanitizeRadius(merged.radius);
     merged.font = sanitizeFont(merged.font);
     sanitizePlayerSettings(merged);
+    merged.playerQueue = merged.playerQueue === true;
     if (raw.customPalette && typeof raw.customPalette === "object") {
       merged.customPalette = sanitizeCustomPalette(raw.customPalette);
     } else if (merged.theme === "custom") {
@@ -109,6 +110,7 @@
       theme: settings.theme,
       radius: settings.radius,
       font: sanitizeFont(settings.font),
+      playerQueue: settings.playerQueue === true,
     };
     const player = sanitizePlayerSettings({ ...settings });
     for (const key of PLAYER_VISUAL_KEYS) {
@@ -147,6 +149,7 @@
       raw.theme !== merged.theme ||
       raw.radius !== merged.radius ||
       raw.font !== merged.font ||
+      raw.playerQueue !== merged.playerQueue ||
       PLAYER_VISUAL_KEYS.some((key) => raw[key] !== merged[key]) ||
       paletteChanged ||
       !customPresetsEqual(raw.customPresets || [], merged.customPresets)

@@ -11,6 +11,8 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const PLAYER_FILES = [
   "content/player/adapter.js",
   "content/player/styles.js",
+  "content/player/queue.js",
+  "content/player/queue-view.js",
   "content/player/view.js",
   "content/player/winamp.js",
   "content/player/visuals.js",
@@ -23,7 +25,7 @@ function loadPlayerPure() {
   context.globalThis = context;
   context.window = context;
   context.window.top = context;
-  for (const file of ["content/player/adapter.js", "content/player/visuals.js"]) {
+  for (const file of ["content/player/adapter.js", "content/player/queue.js", "content/player/visuals.js"]) {
     vm.runInNewContext(read(file), context, { filename: file });
   }
   return context.__scxPlayer;
@@ -209,7 +211,39 @@ test("glowColor keeps hue but bounds lightness for dark and bright artwork", () 
 });
 
 // ---------------------------------------------------------------------------
+// Queue helpers
+
+test("queue rows are placed and counted from SoundCloud's inline geometry", () => {
+  const { queueUtil } = loadPlayerPure();
+  assert.equal(queueUtil.rowOffset("translate(0px, 112px)"), 112);
+  assert.equal(queueUtil.rowOffset("translate(-100%, 168px)"), 168);
+  assert.equal(queueUtil.rowOffset("translate3d(0px, 56px, 0px)"), 56);
+  assert.equal(queueUtil.rowOffset("translateY(1232px)"), 1232);
+  assert.equal(queueUtil.rowOffset("translate(0px, -616px)"), -616);
+  assert.equal(queueUtil.rowOffset(""), null);
+  const order = (move) => [0, 1, 2, 3, 4].map((index) => queueUtil.movedIndex(index, move));
+  assert.deepEqual(order({ from: 1, to: 3 }), [0, 3, 1, 2, 4]);
+  assert.deepEqual(order({ from: 3, to: 1 }), [0, 2, 3, 1, 4]);
+  assert.deepEqual(order({ from: 2, to: 2 }), [0, 1, 2, 3, 4]);
+  assert.equal(queueUtil.rowCount(248, 80), 3); // three rows + autoplay block
+  assert.equal(queueUtil.rowCount(248, 0), 3);
+  assert.equal(queueUtil.rowCount(1904, 0), 34); // no autoplay block
+  assert.equal(queueUtil.rowCount(80, 80), 0);
+  assert.equal(queueUtil.rowCount(Number.NaN, 0), 0);
+});
+
+// ---------------------------------------------------------------------------
 // Settings
+
+test("the queue switch is off by default, strictly boolean and kept by a partial write", async () => {
+  const store = { scxSettings: { ...legacySettings(), playerQueue: "yes" } };
+  const { S } = loadSettings(store);
+  assert.equal((await S.getSettings()).playerQueue, false);
+  await S.setSettings({ playerQueue: true });
+  await S.setSettings({ playerDim: 10 });
+  assert.equal(store.scxSettings.playerQueue, true);
+  assert.equal(store.scxSettings.theme, "c_abc123");
+});
 
 test("player settings have documented defaults and sanitize enums and ranges", () => {
   const { S } = loadSettings();
@@ -345,10 +379,10 @@ test("the player adds no manifest permissions and keeps sndcdn optional", () => 
   }
 });
 
-test("only the adapter knows SoundCloud selectors", () => {
-  for (const file of PLAYER_FILES.filter((f) => !f.endsWith("adapter.js"))) {
+test("only the adapter and the queue adapter know SoundCloud selectors", () => {
+  for (const file of PLAYER_FILES.filter((f) => !/\/(adapter|queue)\.js$/.test(f))) {
     const source = read(file);
-    assert.ok(!/playControls|playbackSoundBadge|playbackTimeline|sc-button-/.test(source.replace(/sc-button sc-button-secondary sc-button-small sc-button-icon/, "")), file);
+    assert.ok(!/playControls|playbackSoundBadge|playbackTimeline|queueItemView|queue__|sc-button-/.test(source.replace(/sc-button sc-button-secondary sc-button-small sc-button-icon/, "")), file);
   }
 });
 

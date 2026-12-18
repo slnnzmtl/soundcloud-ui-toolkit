@@ -51,7 +51,7 @@ redeclaring every component rule.
 
 Inspected live on 2026-12-18 in a clean, logged-out Chromium session on a
 public track page, and mirrored by `scripts/fixtures/player-sim.js`. All of
-these selectors live in `content/player/adapter.js` only.
+these selectors live in `content/player/adapter.js` only (Next up: `queue.js`).
 
 | Purpose | Selector / signal | Status |
 | ------- | ----------------- | ------ |
@@ -80,6 +80,37 @@ nodes → destination, with a new source per track (confirmed 2026-12-18);
 `content/player/audio-tap.js` relies on that call. Not verified:
 ads, geo-blocked or errored tracks, playlist context, automatic end-of-track
 advance, logged-in states.
+
+### Next up (player queue, `content/player/queue.js`)
+
+Inspected live on 2026-12-18, logged out.
+
+| Purpose | Selector / signal | Status |
+| ------- | ----------------- | ------ |
+| Open / close | `.playbackSoundBadge__showQueue` (an `<a>`); open = `.queue.m-visible` | Confirmed |
+| Rows | `.queue__itemWrapper` > `.queueItemView`, 56px apart by inline `translate(…, Ypx)`; DOM order is **not** list order | Confirmed |
+| List length | inline height of `.queue__itemsHeight`: 56px per row, plus 80px when the `.queue__fallback` autoplay block is shown | Confirmed |
+| Row state | `.m-active` (playing), `.m-dimmed` (history), `.m-upcoming` | Confirmed |
+| Play / remove / clear | `.queueItemView__playButton`, `.queueItemView__remove`, `.queue__clear` | Confirmed |
+| Reorder | `dragstart` / `dragend` on `.queueItemView[draggable="true"]` (the playing row is `false`), `dragover` / `drop` on `.queue__scrollable` | See below |
+| Row menu | `.queueItemView__more[aria-owns]` → a `.dropdownMenu` with that id in `<body>`, which takes focus | Confirmed |
+| Menu actions | `.addToNextUp`, `.sc-button-startstation` (navigates), `.sc-button-share` (modal) | Confirmed |
+| Like / repost / add to playlist | `.queueItemView__like`, `.sc-button-repost[aria-owns]`, `.sc-button-addtoset` | Present; effect inferred (needs login) |
+
+Rows are neither created nor updated while the panel is closed, and only rows in
+or near the scroll window have a current position. The player therefore opens
+the native panel underneath itself and mirrors its window. Earlier tracks load
+above the first row by shifting `.queue__itemsContainer` (`translateY`), which
+leaves rows with negative offsets: a row's place is container plus row offset.
+Near either end SoundCloud loads more and moves its own list, so the player
+follows those moves and never forces an offset back (that loads without end).
+
+Reordering replays SoundCloud's own drag in one go. `dragstart` takes the row
+out of the queue, `dragover` picks the index from the pointer height plus the
+scroll offset, and `dragend` puts the row back, so it must always follow. Within
+140px of its edges the native list scrolls by itself during a drag; the player
+aims for the middle. The list redraws about 250 ms later; until then the player
+shows the new order itself, and takes it back if SoundCloud's list disagrees.
 
 ## Maintenance notes
 

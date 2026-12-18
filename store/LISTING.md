@@ -143,7 +143,8 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] At least one Classic, Accent (including Blood), and Homage preset apply
 - [ ] Player iframe (`/n/*`) still gets wide layout / theme after in-app navigation
 - [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; real fullscreen enter/exit; no permission prompt on open or track change
-- [ ] Standalone player with a logged-in account: like state and toggle (use a test account)
+- [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
+- [ ] Standalone player with a logged-in account: like state and toggle; queue like, repost and add to playlist (use a test account)
 - [ ] Popup background image: choose, replace, remove; file picker on macOS (popup may close — use “Choose in a tab”)
 
 ## Pre-submit checklist

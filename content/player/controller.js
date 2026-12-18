@@ -28,6 +28,7 @@
   const MISSING_TRACK_CLOSE_MS = 4000;
   const STALE_ART_MS = 700;
   const SEEK_CONFIRM_MS = 2500;
+  const QUEUE_READY_MS = 3000;
   const PROMPT_CHECK_DELAYS_MS = [150, 700, 1600];
   const SAMPLE_SIZE = 24;
   const COLOR_CACHE_LIMIT = 24;
@@ -74,6 +75,8 @@
     let adapterOffs = [];
     let launcher = null;
     let session = null;
+    /** Removes a closed player that is still fading out. */
+    let finishClosing = null;
     let destroyed = false;
 
     // -------------------------------------------------------------------------
@@ -196,6 +199,9 @@
         // SoundCloud needs the user's attention first (sign-in, error…).
         return;
       }
+      if (finishClosing) {
+        finishClosing();
+      }
       session = createSession(snap);
     }
 
@@ -270,6 +276,24 @@
             close("navigate");
           }
         },
+        onQueueToggle: (open) => {
+          setQueue(open);
+          pendingPatch.playerQueue = open;
+          flushWrites();
+        },
+        onQueueAction,
+        onQueueMove: async (row, to) => {
+          const result = await queue.move(row, to);
+          if (!closed && (result === "unavailable" || result === "failed")) {
+            ui.showNotice("SoundCloud didn't move that track.");
+          }
+        },
+        onQueueClear: () => {
+          if (queue.clear() !== "dispatched") {
+            ui.showNotice("The queue can't be cleared right now.");
+          }
+        },
+        onQueueScroll: (top) => queue.scrollTo(top),
       });
       const host = ui.host;
       syncThemeAttributes();
@@ -289,6 +313,46 @@
       applyVisualLocal();
       if (local.playerBackground === "image") {
         loadImage();
+      }
+
+      // --- Queue ----------------------------------------------------------------
+
+      const queue = NS.createQueue({ document: doc, onChange: (state) => ui.renderQueue(state) });
+      let queueTimer = null;
+
+      function setQueue(open, animate = true) {
+        if (open === queue.isActive()) {
+          return;
+        }
+        cancel(queueTimer);
+        ui.setQueueOpen(open, animate);
+        if (open) {
+          queue.open();
+          queueTimer = later(ui.showQueueUnavailable, QUEUE_READY_MS);
+        } else {
+          queue.close();
+        }
+      }
+
+      async function onQueueAction(action, id) {
+        const result = await queue.dispatch(action, id);
+        if (closed || result === "cancelled") {
+          return;
+        }
+        if (result === "popup") {
+          // SoundCloud asks something in its own popup: hand the page back.
+          close("native-popup");
+          return;
+        }
+        if (result === "unavailable" || result === "failed") {
+          ui.showNotice("SoundCloud didn't accept that action.");
+        } else if (action === "station") {
+          close("navigate");
+          return;
+        } else if (action === "add-next") {
+          ui.showNotice("Added to Next up.");
+        }
+        schedulePromptChecks();
       }
 
       // --- Snapshot handling ----------------------------------------------------
@@ -321,6 +385,7 @@
         }
         visuals.setPlaying(snap.playbackState === "playing");
         reconcileSeek(snap);
+        queue.check();
         checkPrompt();
       }
 
@@ -595,7 +660,7 @@
         S.setSettings(patch)
           .catch(() => {
             if (!closed) {
-              ui.showNotice("Couldn't save visual settings. They apply until you close the player.");
+              ui.showNotice("Couldn't save player settings. They apply until you close the player.");
             }
           })
           .finally(() => {
@@ -609,6 +674,7 @@
           // Our own write is on its way; its echo must not rewind the view.
           return;
         }
+        setQueue(settings.playerQueue === true);
         const incoming = pickVisual(settings);
         if (sameVisual(incoming, local)) {
           return;
@@ -826,6 +892,9 @@
           // The browser owns this Escape (it exits fullscreen) — never twice.
           return;
         }
+        if (ui.closeQueueMenu()) {
+          return;
+        }
         if (ui.isEditorOpen()) {
           ui.setEditorOpen(false);
           return;
@@ -920,7 +989,7 @@
           close("native-prompt");
           return;
         }
-        ui.focusInitial();
+        ui.restoreFocus();
       }, true);
 
       // --- Visibility, prompts ---------------------------------------------------------
@@ -958,7 +1027,11 @@
         flushWrites();
         closed = true;
         generation += 1;
-        if (doc.fullscreenElement === host) {
+        // SoundCloud's own prompts and a switched-off player need the page now;
+        // leaving fullscreen is a transition of its own.
+        const wasFullscreen = doc.fullscreenElement === host;
+        const instant = wasFullscreen || ["native-prompt", "native-popup", "disabled"].includes(reason);
+        if (wasFullscreen) {
           doc.exitFullscreen().catch(() => {});
         }
         for (const off of listeners) {
@@ -978,12 +1051,26 @@
           sampleCanvas = null;
         }
         colorCache.clear();
-        visuals.dispose();
-        ui.destroy();
-        if (restore.overflowValue) {
-          root.style.setProperty("overflow", restore.overflowValue, restore.overflowPriority);
+        queue.close(reason === "native-popup");
+        const leaveMs = instant ? 0 : ui.leave();
+        let removeTimer = null;
+        const remove = () => {
+          view.clearTimeout(removeTimer);
+          finishClosing = null;
+          visuals.dispose();
+          ui.destroy();
+          // Last, so a returning scrollbar does not resize the fading player.
+          if (restore.overflowValue) {
+            root.style.setProperty("overflow", restore.overflowValue, restore.overflowPriority);
+          } else {
+            root.style.removeProperty("overflow");
+          }
+        };
+        if (leaveMs) {
+          finishClosing = remove;
+          removeTimer = view.setTimeout(remove, leaveMs);
         } else {
-          root.style.removeProperty("overflow");
+          remove();
         }
         if (view.scrollX !== restore.scrollX || view.scrollY !== restore.scrollY) {
           view.scrollTo(restore.scrollX, restore.scrollY);
@@ -991,7 +1078,7 @@
         if (session === api) {
           session = null;
         }
-        if (reason !== "navigate" && reason !== "native-prompt") {
+        if (reason !== "navigate" && reason !== "native-prompt" && reason !== "native-popup") {
           const target =
             restore.focus && restore.focus.isConnected && restore.focus !== doc.body
               ? restore.focus
@@ -1024,6 +1111,7 @@
       };
 
       onSnapshot(initialSnap);
+      setQueue(latest.playerQueue === true, false); // part of the player's own entrance
       ui.focusInitial();
       return api;
     }
@@ -1054,6 +1142,9 @@
       if (session) {
         session.close("disabled");
         session = null;
+      }
+      if (finishClosing) {
+        finishClosing();
       }
       removeLauncher();
       dropAdapter();
