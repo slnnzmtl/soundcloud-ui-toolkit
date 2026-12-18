@@ -17,9 +17,12 @@
       .playbackTimeline { display: flex; align-items: center; gap: 6px; }
       .playbackTimeline__progressWrapper { position: relative; flex: 1; height: 24px; }
       .playControls__volume { position: relative; }
-      .volume__sliderWrapper { position: absolute; bottom: 30px; left: 0; width: 30px; height: 0; overflow: hidden; }
+      /* Live (2026-12-18): the wrapper has no height while collapsed, but the
+         background keeps its layout and accepts a drag. */
+      .volume__sliderWrapper { position: absolute; bottom: 30px; left: 0; width: 30px; height: 0; }
       .volume.expanded .volume__sliderWrapper { height: 120px; }
-      .volume__sliderBackground { position: absolute; top: 10px; bottom: 10px; left: 14px; width: 2px; }
+      .volume__sliderBackground { position: absolute; bottom: -110px; height: 100px; left: 14px; width: 2px; }
+      .volume.expanded .volume__sliderBackground { bottom: 10px; }
       .playControls__soundBadge { width: 280px; overflow: hidden; white-space: nowrap; }
       .sc-visuallyhidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
       .modal { position: fixed; inset: 0; display: none; background: rgb(0 0 0 / 50%); }

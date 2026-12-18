@@ -163,8 +163,10 @@
         this.elapsed = Math.round(((x - rect.left) / rect.width) * this.track.duration);
         this.sync();
       });
-      this.dragSlider(this.q(".volume__sliderWrapper"), (_x, rect, y) => {
-        if (!vol.classList.contains("expanded")) return;
+      this.dragSlider(this.q(".volume__sliderWrapper"), (_x, _rect, y) => {
+        // Like the live bar, a drag lands even while the slider is collapsed.
+        const rect = this.q(".volume__sliderBackground").getBoundingClientRect();
+        if (!rect.height) return;
         this.counts.volume += 1;
         this.volume = Math.round(Math.min(1, Math.max(0, (rect.bottom - y) / rect.height)) * 100) / 100;
         this.muted = false;

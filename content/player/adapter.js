@@ -694,18 +694,18 @@
         if (!wasExpanded) {
           hover(volume, true);
         }
-        const rect = slider.getBoundingClientRect();
-        if (!rect.height) {
+        // Live: the wrapper has no height while collapsed, but the slider
+        // background keeps its layout and accepts the drag.
+        const background = slider.querySelector(".volume__sliderBackground");
+        const backgroundRect = background ? background.getBoundingClientRect() : null;
+        const track =
+          backgroundRect && backgroundRect.height ? backgroundRect : slider.getBoundingClientRect();
+        if (!track.height) {
           if (!wasExpanded) {
             hover(volume, false);
           }
           return "unavailable";
         }
-        // Vertical slider: top = 1, bottom = 0.
-        const background = slider.querySelector(".volume__sliderBackground");
-        const track = background && background.getBoundingClientRect().height
-          ? background.getBoundingClientRect()
-          : rect;
         const y = track.bottom - track.height * target;
         nativeDrag(slider, track.left + track.width / 2, y);
         if (!wasExpanded) {

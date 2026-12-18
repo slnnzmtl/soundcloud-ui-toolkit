@@ -179,7 +179,7 @@
     imageSlot.appendChild(imageCanvas);
     const lightSlots = [mk("light"), mk("light")];
     let lightIndex = 0;
-    const motionLayer = mk("motion");
+    const motionLayer = mk("motion-layer");
     const poolA = mk("pool a");
     const poolB = mk("pool b");
     const contourCanvas = mk("contours", "canvas");

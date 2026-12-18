@@ -96,7 +96,7 @@
     radial-gradient(46vmax 40vmax at 34% 30%, rgb(var(--c) / 78%), rgb(var(--c) / 30%) 42%, rgb(var(--c) / 8%) 68%, transparent 82%),
     radial-gradient(54vmax 44vmax at 76% 84%, rgb(var(--c2) / 70%), rgb(var(--c2) / 18%) 55%, transparent 78%);
 }
-.motion { opacity: var(--intensity, .35); }
+.motion-layer { opacity: var(--intensity, .35); }
 .pool {
   position: absolute;
   width: 78vmax;
@@ -177,13 +177,22 @@
 }
 .art-fallback svg { width: 28%; height: 28%; }
 
-.meta { width: max(var(--art), min(420px, 100%)); max-width: 100%; }
-.title-row { display: flex; align-items: flex-start; gap: 6px; }
+/* Positioned so the artwork shadow (a positioned sibling) paints beneath the text. */
+.meta { position: relative; width: max(var(--art), min(420px, 100%)); max-width: 100%; }
+/* Two title lines are always reserved so the stage does not jump when a
+   one-line title follows a two-line one; short titles sit on the baseline. */
+.title-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  font-size: clamp(20px, 1rem + 0.9vw, 32px);
+  min-height: calc(2 * 1.22em);
+}
 .title {
   margin: 0;
   flex: 1;
   min-width: 0;
-  font-size: clamp(20px, 1rem + 0.9vw, 32px);
+  font-size: 1em;
   line-height: 1.22;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -409,6 +418,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 /* Visuals editor */
 .editor {
   position: absolute;
+  z-index: 3;
   top: 66px;
   right: 16px;
   width: min(320px, calc(100% - 32px));
@@ -417,7 +427,9 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   overscroll-behavior: contain;
   padding: 14px 16px 16px;
   border-radius: var(--radius);
-  background: rgb(14 14 18 / 94%);
+  background: rgb(14 14 18 / 98%);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
   color: #f5f5f7;
   border: 1px solid rgb(255 255 255 / 9%);
   box-shadow: 0 18px 60px rgb(0 0 0 / 50%);
