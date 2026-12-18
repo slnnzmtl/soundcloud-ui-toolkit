@@ -97,11 +97,20 @@ previous/next, like, shuffle and repeat appear over the artwork on hover or
 keyboard focus (always on touch screens). SoundCloud's bar exposes no waveform
 data, so the bars are a decorative pattern, stable per track, not the audio.
 
+**Queue** (list icon, right of the volume) shows SoundCloud's Next up below the
+player; the choice is remembered and starts off. Click a row to play it,
+drag it to reorder (on touch, by its number); the playing track stays put. "…" or
+a right-click opens a menu: like, repost, share, add to Next up, add to
+playlist, station, remove. Each action presses SoundCloud's own control; when
+that needs a SoundCloud dialog or page, the player closes to show it.
+
 | Key | In the player |
 | --- | ------------- |
 | Space | Play / pause (on a focused button, activates that button) |
 | ← / → on the seek bar | Seek 5 s (PageUp / PageDown: 30 s; Home / End) — committed on key release |
-| Escape | Close the Visuals panel, then the player (in true fullscreen, the browser exits fullscreen first) |
+| ↑ / ↓ in the queue | Move between tracks (Home / End: first / last); in the menu, between actions |
+| Alt + ↑ / ↓ in the queue | Move the focused track up or down |
+| Escape | Cancel a drag, close the track menu, then the Visuals panel, then the player (in true fullscreen, the browser exits fullscreen first) |
 | Tab | Moves between player controls only |
 
 **Visuals** (sliders icon): background (Cover glow, Blurred artwork, Toolkit
@@ -146,8 +155,9 @@ queue, hero and player-button settings, and outlines the part a change affects.
 - Uses semantic class names where possible to reduce breakage when SoundCloud
   deploys new asset hashes.
 
-Standalone player code lives in `content/player/`: `adapter.js` (the only
-module with SoundCloud selectors), `view.js` + `styles.js` (closed shadow root),
+Standalone player code lives in `content/player/`: `adapter.js` (player bar)
+and `queue.js` (Next up) are the only modules with SoundCloud selectors;
+`view.js`, `queue-view.js` + `styles.js` (closed shadow root),
 `visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
 world and hangs a silent analyser off SoundCloud's own Web Audio source while a
 Winamp-style visual is running. The popup’s image pipeline is

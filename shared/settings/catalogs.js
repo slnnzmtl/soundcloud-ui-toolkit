@@ -518,6 +518,7 @@
     customPalette: DEFAULT_CUSTOM_PALETTE,
     customPresets: Object.freeze([]),
     playerEnabled: true,
+    playerQueue: false,
     playerBackground: "glow",
     playerMotion: "drift",
     playerSpeed: 1,

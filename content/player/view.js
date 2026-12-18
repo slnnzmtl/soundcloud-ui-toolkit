@@ -18,6 +18,8 @@
   const SEEK_STEP_SEC = 5;
   const SEEK_PAGE_SEC = 30;
   const WAVE_BARS = 88;
+  const LEAVE = Object.freeze({ duration: 220, easing: "cubic-bezier(.4, 0, .6, 1)", fill: "forwards" });
+  const GLIDE = Object.freeze({ duration: 420, easing: "cubic-bezier(.22, 1, .36, 1)" });
 
   /**
    * Bar heights (0–1) for the seek waveform. SoundCloud's bottom bar exposes no
@@ -74,6 +76,15 @@
     spectrum: [["M5 20v-7M9.7 20V6M14.3 20v-10M19 20v-4"], ["M5 9.5h.01M9.7 2.8h.01M14.3 6.5h.01M19 12.5h.01"]],
     scope: [["M3 12h2.5l2-6 3.5 13 3-10 2 5 1.5-2H21"]],
     warp: [["M12 12a1.6 1.6 0 0 1 2.6 1.3c0 2-2.4 3-4.3 2.2-2.6-1-3.1-4.400-1.500-6.500 2.100-2.800 6.400-2.800 8.700-.5 3 3 2.500 8-.600 10.500"]],
+    queue: [["M4 6h16M4 12h9M4 18h9"], ["M17 13.2v6.6a.5.5 0 0 0 .77.42l5-3.3a.5.5 0 0 0 0-.84l-5-3.3a.5.5 0 0 0-.77.42z", true]],
+    grip: [["M5 9h14M5 15h14"]],
+    more: [["M5 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM19 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z", true]],
+    nowPlaying: [["M4 11h3v9H4zM10.5 4h3v16h-3zM17 8h3v12h-3z", true]],
+    repost: [["M7 17.5V7M3.5 10.5L7 7l3.5 3.5M11 6.5h6V17M13.5 13.5L17 17l3.5-3.5"]],
+    share: [["M12 15V3.5M8 7.2l4-4 4 4M5 11v8.5h14V11"]],
+    addNext: [["M4 19h16M4 14h16M4 9.5V8a2.5 2.5 0 0 1 2.5-2.5H11M8.5 3L11 5.5 8.5 8M15 9h5"]],
+    addPlaylist: [["M4 19h16M4 14h16M6.5 4v6M3.5 7h6M13 9h7"]],
+    station: [["M12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", true], ["M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 6a8.5 8.5 0 0 0 0 12M18.5 6a8.5 8.5 0 0 1 0 12"]],
     launcher: [["M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5"]],
   });
 
@@ -168,6 +179,11 @@
    *   onClose: () => void,
    *   onToggleFullscreen: () => void,
    *   onNavigate: (target: "track" | "artist") => void,
+   *   onQueueToggle: (open: boolean) => void,
+   *   onQueueAction: (action: string, id: string) => void,
+   *   onQueueMove: (row: object, to: number) => void,
+   *   onQueueClear: () => void,
+   *   onQueueScroll: (top: number) => void,
    * }} options
    */
   function createView(options) {
@@ -276,12 +292,17 @@
       "aria-label": "Volume",
     });
     const volumeGroup = el(doc, "div", { className: "volume chrome" }, [muteBtn, volumeInput]);
+    const queueBtn = iconButton(doc, "queue", "Show queue", "sm queue-toggle chrome", {
+      "aria-expanded": "false",
+      "aria-controls": "scx-queue",
+    });
+    const controls = el(doc, "div", { className: "controls" }, [volumeGroup, queueBtn]);
     const modes = el(doc, "div", { className: "modes" }, [likeBtn, shuffleBtn, repeatBtn]);
     // Shown over the artwork on hover or keyboard focus (always on touch).
     const cover = el(doc, "div", { className: "cover chrome" }, [transport, modes]);
     artWrap.appendChild(cover);
 
-    const meta = el(doc, "div", { className: "meta" }, [titleRow, artist, seek, volumeGroup]);
+    const meta = el(doc, "div", { className: "meta" }, [titleRow, artist, seek, controls]);
     const stage = el(doc, "main", { className: "stage" }, [artWrap, meta]);
     const notice = el(doc, "div", { className: "notice", role: "status", "aria-live": "polite", hidden: true });
     const live = el(doc, "div", {
@@ -309,6 +330,47 @@
     );
     artist.id = "scx-player-artist";
     root.append(style, player);
+
+    // --- Queue -----------------------------------------------------------------
+    const queue = NS.createQueuePanel({
+      document: doc,
+      player,
+      root,
+      onAction: options.onQueueAction,
+      onMove: options.onQueueMove,
+      onClear: options.onQueueClear,
+      onScroll: options.onQueueScroll,
+      onMenuChange: () => {
+        wakeCursor();
+        scheduleIdle();
+      },
+    });
+    fg.appendChild(queue.node);
+    player.insertBefore(queue.menu, notice);
+    queueBtn.addEventListener("click", () => options.onQueueToggle(!queue.isOpen()));
+
+    let stageGlide = null;
+
+    /** The stage glides to its new place when the queue appears or leaves. */
+    function setQueueOpen(open, animate) {
+      const from = artWrap.getBoundingClientRect().top;
+      if (stageGlide) {
+        stageGlide.cancel();
+        stageGlide = null;
+      }
+      queue.setOpen(open, animate);
+      if (animate && !player.classList.contains("reduced")) {
+        const shift = from - artWrap.getBoundingClientRect().top;
+        if (Math.abs(shift) >= 1) {
+          stageGlide = stage.animate([{ transform: `translateY(${shift}px)` }, { transform: "none" }], GLIDE);
+          queue.travel(shift);
+        }
+      }
+      const label = open ? "Hide queue" : "Show queue";
+      queueBtn.setAttribute("aria-expanded", String(open));
+      queueBtn.setAttribute("aria-label", label);
+      queueBtn.setAttribute("title", label);
+    }
 
     function buildEditor() {
       const closeEditor = iconButton(doc, "close", "Close visuals", "sm");
@@ -882,6 +944,7 @@
         keyboardMode ||
         pointerOverChrome ||
         editorOpen ||
+        queue.isBusy() ||
         Boolean(scrub) ||
         volumePreview != null
       );
@@ -932,7 +995,7 @@
         const left = IDLE_MS - (view.performance.now() - cursorMovedAt);
         if (left > 20) {
           hideCursorLater(left);
-        } else if (!editorOpen) {
+        } else if (!editorOpen && !queue.isBusy()) {
           player.classList.add("still");
         }
       }, wait);
@@ -978,7 +1041,7 @@
         player.focus({ preventScroll: true });
       }
     });
-    for (const zone of [top, cover, volumeGroup, editor.node]) {
+    for (const zone of [top, cover, controls, editor.node]) {
       zone.addEventListener("pointerenter", () => {
         pointerOverChrome = true;
         reveal(true);
@@ -988,7 +1051,11 @@
         scheduleIdle();
       });
     }
-    player.addEventListener("focusin", () => reveal(true));
+    let lastFocused = null;
+    player.addEventListener("focusin", (event) => {
+      lastFocused = event.target;
+      reveal(true);
+    });
     wakeCursor();
 
     // ------------------------------------------------------------------------
@@ -996,7 +1063,7 @@
 
     function focusables() {
       const list = [...root.querySelectorAll(INTERACTIVE_SELECTOR)].filter((node) => {
-        if (node === player || node.disabled || node.hidden || node.closest("[hidden]")) {
+        if (node === player || node.disabled || node.hidden || node.closest("[hidden], [inert]")) {
           return false;
         }
         if (node.getAttribute("tabindex") === "-1") {
@@ -1040,6 +1107,15 @@
       }
     }
 
+    /** Back to where focus was after SoundCloud took it, else the start. */
+    function restoreFocus() {
+      if (lastFocused && lastFocused.isConnected && !lastFocused.disabled && lastFocused.getClientRects().length) {
+        lastFocused.focus({ preventScroll: true });
+      } else {
+        focusInitial();
+      }
+    }
+
     function containsFocus() {
       return doc.activeElement === host;
     }
@@ -1073,6 +1149,24 @@
       fsBtn.hidden = !available;
     }
 
+    /**
+     * Fade out, already out of reach of pointer and focus. The caller destroys
+     * the view after the returned time.
+     * @returns {number} ms, 0 when there is nothing to show
+     */
+    function leave() {
+      if (player.classList.contains("reduced") || doc.visibilityState === "hidden") {
+        return 0;
+      }
+      // Losing hover and focus must not uncover the artwork during the fade.
+      cover.style.opacity = view.getComputedStyle(cover).opacity;
+      host.inert = true;
+      // No start keyframe: an unfinished entrance continues from where it is.
+      player.animate({ opacity: 0 }, LEAVE);
+      fg.animate({ transform: "translateY(16px)" }, LEAVE);
+      return LEAVE.duration;
+    }
+
     function destroy() {
       if (destroyed) {
         return;
@@ -1086,6 +1180,7 @@
         img.removeAttribute("src");
       }
       artImages = [];
+      queue.destroy();
       host.remove();
     }
 
@@ -1106,8 +1201,13 @@
       setFullscreenAvailable,
       setEditorOpen,
       isEditorOpen: () => editorOpen,
+      setQueueOpen,
+      renderQueue: queue.render,
+      showQueueUnavailable: queue.showUnavailable,
+      closeQueueMenu: () => queue.cancelDrag() || queue.closeMenu(true),
       showNotice,
       focusInitial,
+      restoreFocus,
       containsFocus,
       trapTab,
       noteKeyboard,
@@ -1126,6 +1226,7 @@
           scheduleIdle();
         }
       },
+      leave,
       destroy,
       /** For tests and diagnostics only. */
       debug: () => ({ timers: timers.size, artImages: artImages.length, idle: player.classList.contains("idle") }),
@@ -1136,5 +1237,8 @@
   NS.waveBars = waveBars;
   NS.wavePath = wavePath;
   NS.icon = icon;
+  NS.dom = Object.freeze({ el, icon, iconButton });
+  NS.GLIDE = GLIDE;
+  NS.LEAVE = LEAVE;
   NS.HOST_ID = HOST_ID;
 })(typeof globalThis !== "undefined" ? globalThis : self);

@@ -9,7 +9,13 @@
       body.theme-dark { color-scheme: dark; }
       #content { min-height: 2400px; padding: 24px; }
       .playControls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; background: #181818; }
-      .playControls__queue, .playControls__panel { display: none !important; }
+      .playControls__panel { display: none !important; }
+      /* Live: the closed queue keeps its layout and only moves off screen. */
+      .playControls__queue { position: absolute; right: 12px; bottom: 60px; width: 480px; visibility: hidden; }
+      .playControls__queue:has(.m-visible) { visibility: visible; }
+      .queue__scrollableInner { height: 472px; overflow-y: auto; }
+      .queue__itemsHeight { position: relative; }
+      .queue__itemWrapper { position: absolute; left: 0; right: 0; }
       .playControls__inner, .playControls__wrapper { position: relative; height: 48px; }
       .playControls__elements { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px; }
       .playControls__elements button { width: 28px; height: 28px; }

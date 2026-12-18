@@ -33,6 +33,7 @@
   --p-text: var(--scx-text, #f2f2f2);
   --p-accent: var(--scx-accent, #ff5500);
   --art: 220px;
+  --enter: cubic-bezier(.22, 1, .36, 1);
 }
 :host([data-native="dark"]) {
   --p-bg: #111111;
@@ -68,6 +69,14 @@
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
+/* Entrance: the player fades in over the page while its content settles. The
+   shift stays inside the stage and queue padding, so no scrollbar appears. */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { transform: translateY(var(--rise)); } }
+.player { animation: fade-in .32s ease-out; }
+.stage > * { --rise: 20px; animation: rise-in .52s var(--enter); }
+.queue { --rise: 12px; animation: fade-in .3s ease-out, rise-in .42s var(--enter); }
+
 /* Mouse at rest: hide the cursor everywhere, also over buttons and links. */
 .player.still, .player.still * { cursor: none !important; }
 
@@ -277,7 +286,8 @@
   letter-spacing: .02em;
 }
 
-.volume { display: flex; align-items: center; gap: 4px; margin: 10px 0 0 -10px; }
+.controls { display: flex; align-items: center; min-height: 38px; margin: 10px 0 0 -10px; }
+.volume { display: flex; align-items: center; gap: 4px; }
 
 button, .btn {
   appearance: none;
@@ -336,6 +346,190 @@ button, .btn {
 .btn.play svg { width: 26px; height: 26px; }
 .btn.play:hover:not(:disabled) { background: var(--ink); transform: scale(1.04); }
 .btn.like[aria-pressed="true"] { color: var(--accent); }
+.btn.queue-toggle { margin-left: auto; box-shadow: inset 0 0 0 1px var(--ink-faint); }
+.btn.queue-toggle[aria-expanded="true"],
+.btn.queue-toggle[aria-expanded="true"]:hover { background: var(--ink); color: var(--paper); box-shadow: none; }
+
+/* Queue: the player moves up and the panel follows below it, centred together.
+   --block is their height with a full panel (artwork 220, gap 28, panel 460),
+   so the player does not move again when the rows arrive. 64px is the top bar. */
+.player.queue-on .fg { display: grid; grid-template-rows: auto auto minmax(280px, 1fr); }
+.player.queue-on .top { align-self: start; }
+.player.queue-on .stage { --block: 708px; padding: max(8px, calc((100vh - var(--block)) / 2 - 64px)) 24px 0; }
+/* The details wrap below the artwork here. */
+@media (max-width: 675px) { .player.queue-on .stage { --block: 940px; } }
+.queue-zone {
+  min-height: 0;
+  width: 100%;
+  max-width: 896px;
+  margin: 0 auto;
+  padding: 28px 24px 24px;
+  overflow: clip; /* the panel glides in from below without adding scroll area */
+}
+/* Closing: held at its old place (set inline) while it fades. Fixed, so it
+   neither takes space nor extends the scroll area. */
+.queue-zone.leaving { position: fixed; max-width: none; margin: 0; overflow: visible; }
+.queue {
+  display: flex;
+  flex-direction: column;
+  /* Not taller than SoundCloud's own list, which only draws its visible rows. */
+  max-height: min(100%, 460px);
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid var(--ink-faint);
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.queue-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 8px 2px 20px;
+  border-bottom: 1px solid var(--ink-faint);
+}
+.queue-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.queue-count { font-size: 12px; color: var(--ink-muted); }
+.queue-clear {
+  margin-left: auto;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.queue-clear:hover:not(:disabled) { color: var(--ink); }
+.queue-clear:disabled { opacity: .4; cursor: default; }
+.queue-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.queue-rows { position: relative; margin: 0; padding: 0; list-style: none; }
+.queue-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 0;
+}
+.queue-row:hover, .queue-row.menu-open { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.queue-row.active { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.queue-row.played .queue-art, .queue-row.played .queue-title { opacity: .62; }
+.queue-play {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px 0 20px;
+  text-align: left;
+}
+.queue-play:disabled { cursor: default; }
+.queue-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.queue-bars { display: none; width: 18px; height: 18px; color: var(--accent); }
+.queue-row.active .queue-bars { display: block; }
+.queue-row.active .queue-number { display: none; }
+.queue-grip { display: none; width: 18px; height: 18px; }
+/* The number area is the grip: the only part of a row a finger can drag by. */
+.queue-row.movable .queue-mark { align-self: stretch; touch-action: none; cursor: grab; }
+.queue-row.movable.dragging .queue-grip { display: block; }
+.queue-row.movable.dragging .queue-number { display: none; }
+@media (hover: hover) {
+  .queue-row.movable:hover .queue-grip { display: block; }
+  .queue-row.movable:hover .queue-number { display: none; }
+}
+.queue.reordering .queue-row { transition: transform 150ms ease-out; }
+.queue.reordering .queue-row.dragging {
+  z-index: 1;
+  transition: none;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ink) 14%, var(--paper));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+.queue.reordering .queue-list, .queue.reordering .queue-mark { cursor: grabbing; }
+.queue.reordering .queue-row:not(.dragging) { background: none; }
+.queue-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.queue-art {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--ink-faint);
+}
+.queue-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.queue-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.queue-title, .queue-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.3; }
+.queue-title { font-size: 13px; font-weight: 600; }
+.queue-artist { font-size: 12px; color: var(--ink-muted); }
+.queue-row.active .queue-title { color: var(--accent); }
+/* An accent on a light theme surface can be too faint for small text. */
+:host([data-ink="theme"]) .queue-row.active .queue-title { color: var(--ink); }
+.queue-liked { display: none; flex: none; width: 15px; height: 15px; margin-right: 10px; color: var(--accent); }
+.queue-row.liked .queue-liked { display: block; }
+.queue-time { flex: none; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.btn.queue-more { flex: none; width: 40px; height: 40px; margin-left: 4px; color: var(--ink-muted); }
+.queue-row.menu-open .queue-more { color: var(--accent); }
+@media (hover: hover) {
+  .queue-more { opacity: 0; }
+  .queue-row:hover .queue-more, .queue-row:focus-within .queue-more, .queue-row.menu-open .queue-more { opacity: 1; }
+}
+.queue-play:focus-visible { outline-offset: -3px; border-radius: var(--radius-sm); }
+.btn.queue-more:focus-visible { outline-offset: -2px; }
+.queue-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 32px 24px 36px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.queue-message strong { font-size: 14px; font-weight: 600; color: var(--ink); }
+
+.menu {
+  position: absolute;
+  z-index: 4;
+  width: 232px;
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgb(255 255 255 / 16%);
+  background: #0b0b0c;
+  color: #f5f5f7;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 60%);
+  --focus: #ffffff;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.menu-item svg { flex: none; width: 20px; height: 20px; }
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: rgb(255 255 255 / 10%); }
+.menu-item:focus-visible { outline-offset: -2px; }
+.menu-item:disabled { opacity: .4; cursor: default; }
+.menu-item.on { color: var(--accent); }
+.menu-rule { height: 1px; margin: 5px 6px; background: rgb(255 255 255 / 14%); }
 
 input[type="range"] {
   appearance: none;
@@ -491,6 +685,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 @media (max-width: 560px) {
   .top { padding: 8px 10px; min-height: 52px; }
   .stage { padding: 0 20px 24px; }
+  .queue-zone { padding: 20px 12px 12px; }
   .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 56%; }
 }
 @media (max-width: 720px) and (min-width: 561px) {
