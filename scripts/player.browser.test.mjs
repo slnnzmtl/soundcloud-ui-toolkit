@@ -85,7 +85,7 @@ test("launcher sits in the bar, is disabled without a track and opens the playin
   noErrors(errors);
 });
 
-test("launcher icon is vertically centred in the bar", async (t) => {
+test("launcher icon sits half a pixel below the bar centre, like the native glyphs", async (t) => {
   const { page, errors } = await setup(t);
   const [bar, icon] = await page.evaluate(() =>
     [".playControls__elements", "[data-scx-player-launcher] svg"].map((selector) => {
@@ -93,7 +93,7 @@ test("launcher icon is vertically centred in the bar", async (t) => {
       return rect.top + rect.height / 2;
     })
   );
-  assert.ok(Math.abs(bar - icon) < 0.5, `bar centre ${bar}, icon centre ${icon}`);
+  assert.ok(Math.abs(icon - bar - 0.5) < 0.2, `bar centre ${bar}, icon centre ${icon}`);
   noErrors(errors);
 });
 

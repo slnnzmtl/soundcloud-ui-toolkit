@@ -410,6 +410,8 @@ html.scx-enabled.scx-player .scx-player-launcher {
 html.scx-enabled.scx-player .scx-player-launcher svg {
   width: 16px;
   height: 16px;
+  /* Native glyphs are drawn about half a pixel low in their boxes. */
+  transform: translateY(0.5px);
   pointer-events: none;
 }
 
