@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "snapshot:dom": "node scripts/capture-dom.mjs",
-    "test": "node --test scripts/settings.test.mjs"
+    "test": "node --test scripts/settings.test.mjs scripts/player.test.mjs",
+    "test:browser": "node --test --test-concurrency=1 scripts/player.browser.test.mjs",
+    "screens:player": "node scripts/player-screens.mjs"
   },
   "devDependencies": {
     "@sparticuz/chromium": "153.0.0",

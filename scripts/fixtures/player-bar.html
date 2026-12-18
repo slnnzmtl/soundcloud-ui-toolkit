@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Development fixture: synthetic SoundCloud page with a simulated bottom bar. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Player fixture</title>
+    <style>
+      body { margin: 0; font: 14px/1.4 sans-serif; background: #121212; color: #eee; }
+      body.theme-dark { color-scheme: dark; }
+      #content { min-height: 2400px; padding: 24px; }
+      .playControls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; background: #181818; }
+      .playControls__queue, .playControls__panel { display: none !important; }
+      .playControls__inner, .playControls__wrapper { position: relative; height: 48px; }
+      .playControls__elements { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px; }
+      .playControls__elements button { width: 28px; height: 28px; }
+      .playControls__timeline { flex: 1; }
+      .playbackTimeline { display: flex; align-items: center; gap: 6px; }
+      .playbackTimeline__progressWrapper { position: relative; flex: 1; height: 24px; }
+      .playControls__volume { position: relative; }
+      .volume__sliderWrapper { position: absolute; bottom: 30px; left: 0; width: 30px; height: 0; overflow: hidden; }
+      .volume.expanded .volume__sliderWrapper { height: 120px; }
+      .volume__sliderBackground { position: absolute; top: 10px; bottom: 10px; left: 14px; width: 2px; }
+      .playControls__soundBadge { width: 280px; overflow: hidden; white-space: nowrap; }
+      .sc-visuallyhidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+      .modal { position: fixed; inset: 0; display: none; background: rgb(0 0 0 / 50%); }
+      .modal.showing { display: block; }
+    </style>
+  </head>
+  <body class="theme-dark">
+    <div id="content"><h1>Browsing page B</h1><p id="scroll-marker">Fixture page content.</p></div>
+    <div id="app-player"></div>
+    <div class="modal auth-modal" id="fixture-modal"><button type="button">Close</button></div>
+    <div class="modal uploadTarget"></div>
+    <script src="/scripts/fixtures/player-sim.js"></script>
+    <script>
+      window.sim = new PlayerSim(document.getElementById("app-player"));
+    </script>
+  </body>
+</html>

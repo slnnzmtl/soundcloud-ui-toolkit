@@ -1,0 +1,1093 @@
+/**
+ * Fullscreen player — controller.
+ *
+ * Lifecycle (launcher, open/close, teardown), browser fullscreen, keyboard
+ * routing, settings sync with coalesced partial writes, artwork decode and
+ * sampling with generation tokens, and the device-local still image.
+ * Entry point: __scxPlayer.sync(settings), called by content.js applySettings
+ * in the top document only.
+ */
+(function (global) {
+  if (global.window && global.window !== global.window.top) {
+    return;
+  }
+  const NS = (global.__scxPlayer = global.__scxPlayer || {});
+
+  // A previous extension context (reload/update) may have left live nodes and
+  // listeners behind: tear that instance down before taking over.
+  if (NS.controller && typeof NS.controller.destroy === "function") {
+    try {
+      NS.controller.destroy();
+    } catch {
+      /* stale context */
+    }
+  }
+
+  const LAUNCHER_ATTR = "data-scx-player-launcher";
+  const WRITE_COALESCE_MS = 400;
+  const MISSING_TRACK_CLOSE_MS = 4000;
+  const STALE_ART_MS = 700;
+  const SEEK_CONFIRM_MS = 2500;
+  const PROMPT_CHECK_DELAYS_MS = [150, 700, 1600];
+  const SAMPLE_SIZE = 24;
+  const COLOR_CACHE_LIMIT = 24;
+  const IMAGE_MAX_DECODED_PIXELS = 2048 * 2048 * 1.1;
+
+  function settingsApi() {
+    return global.ScxSettings;
+  }
+
+  function pickVisual(settings) {
+    const S = settingsApi();
+    const out = {};
+    for (const key of S.PLAYER_VISUAL_KEYS) {
+      out[key] = settings[key];
+    }
+    return S.sanitizePlayerSettings(out);
+  }
+
+  function sameVisual(a, b) {
+    const S = settingsApi();
+    return S.PLAYER_VISUAL_KEYS.every((key) => a[key] === b[key]);
+  }
+
+  function hasChromeStorage() {
+    return Boolean(
+      typeof chrome !== "undefined" && chrome.storage && chrome.storage.local && chrome.runtime && chrome.runtime.id
+    );
+  }
+
+  function base64ToBytes(text) {
+    const binary = global.atob(text);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  function createController() {
+    const doc = global.document;
+    const view = doc.defaultView;
+    let latest = null;
+    let adapter = null;
+    let adapterOffs = [];
+    let launcher = null;
+    let session = null;
+    let destroyed = false;
+
+    // -------------------------------------------------------------------------
+    // Launcher
+
+    function buildLauncher() {
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.className =
+        "scx-player-launcher sc-button sc-button-secondary sc-button-small sc-button-icon";
+      button.setAttribute(LAUNCHER_ATTR, "");
+      button.setAttribute("aria-label", "Open fullscreen player");
+      button.setAttribute("title", "Open fullscreen player");
+      button.appendChild(NS.icon(doc, "launcher"));
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openPlayer();
+      });
+      return button;
+    }
+
+    function syncLauncherState(snap) {
+      if (!launcher) {
+        return;
+      }
+      const available = Boolean(snap && snap.hasTrack);
+      launcher.disabled = !available;
+      launcher.setAttribute("aria-disabled", String(!available));
+    }
+
+    function placeLauncher() {
+      if (!adapter) {
+        return;
+      }
+      const slot = adapter.launcherSlot();
+      if (!slot) {
+        return;
+      }
+      if (!launcher) {
+        launcher = buildLauncher();
+      }
+      const inPlace =
+        launcher.isConnected &&
+        launcher.parentNode === slot.parent &&
+        (!slot.after || launcher.previousElementSibling === slot.after || slot.after.compareDocumentPosition(launcher) & 4);
+      if (!inPlace) {
+        for (const stray of doc.querySelectorAll(`[${LAUNCHER_ATTR}]`)) {
+          if (stray !== launcher) {
+            stray.remove();
+          }
+        }
+        if (slot.after && slot.after.parentNode === slot.parent) {
+          slot.after.after(launcher);
+        } else {
+          slot.parent.appendChild(launcher);
+        }
+      }
+      syncLauncherState(adapter.readSnapshot());
+    }
+
+    function removeLauncher() {
+      if (launcher) {
+        launcher.remove();
+      }
+      for (const stray of doc.querySelectorAll(`[${LAUNCHER_ATTR}]`)) {
+        stray.remove();
+      }
+      launcher = null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Adapter wiring
+
+    function ensureAdapter() {
+      if (adapter || !NS.createAdapter) {
+        return;
+      }
+      adapter = NS.createAdapter({ document: doc });
+      adapterOffs = [
+        adapter.onBarChange(() => placeLauncher()),
+        adapter.onFlush(() => {
+          if (!launcher || !launcher.isConnected) {
+            placeLauncher();
+          }
+        }),
+        adapter.subscribe((snap, prev) => {
+          syncLauncherState(snap);
+          if (session) {
+            session.onSnapshot(snap, prev);
+          }
+        }),
+      ];
+      placeLauncher();
+    }
+
+    function dropAdapter() {
+      for (const off of adapterOffs) {
+        off();
+      }
+      adapterOffs = [];
+      if (adapter) {
+        adapter.destroy();
+      }
+      adapter = null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Open / close
+
+    function openPlayer() {
+      if (session || !adapter || destroyed || !latest) {
+        return;
+      }
+      const snap = adapter.readSnapshot();
+      if (!snap.hasTrack) {
+        return;
+      }
+      if (adapter.blockingPromptVisible()) {
+        // SoundCloud needs the user's attention first (sign-in, error…).
+        return;
+      }
+      session = createSession(snap);
+    }
+
+    function createSession(initialSnap) {
+      const S = settingsApi();
+      const root = doc.documentElement;
+      const listeners = [];
+      const timers = new Set();
+      const colorCache = new Map();
+      let closed = false;
+      let generation = 0;
+      let identity = null;
+      let artSourceKey = null;
+      let shownArtKey = null;
+      let staleArtTimer = null;
+      let missingTimer = null;
+      let pendingSeek = null;
+      let fsPending = false;
+      let lastFsExit = 0;
+      let local = pickVisual(latest);
+      let pendingPatch = {};
+      let flushTimer = null;
+      let inflight = 0;
+      let imageState = { loaded: false, loading: false, available: null };
+      let bodyObserver = null;
+      let sampleCanvas = null;
+
+      const restore = {
+        focus: doc.activeElement,
+        overflowValue: root.style.getPropertyValue("overflow"),
+        overflowPriority: root.style.getPropertyPriority("overflow"),
+        scrollX: view.scrollX,
+        scrollY: view.scrollY,
+      };
+
+      function on(target, type, fn, opts) {
+        target.addEventListener(type, fn, opts);
+        listeners.push(() => target.removeEventListener(type, fn, opts));
+      }
+
+      function later(fn, ms) {
+        const id = view.setTimeout(() => {
+          timers.delete(id);
+          if (!closed) {
+            fn();
+          }
+        }, ms);
+        timers.add(id);
+        return id;
+      }
+
+      function cancel(id) {
+        if (id != null) {
+          view.clearTimeout(id);
+          timers.delete(id);
+        }
+      }
+
+      // --- View + visuals -------------------------------------------------------
+
+      const ui = NS.createView({
+        document: doc,
+        labels: { backgrounds: S.PLAYER_BACKGROUND_LABELS, motions: S.PLAYER_MOTION_LABELS },
+        onIntent: dispatch,
+        onVisualChange,
+        onResetVisuals,
+        onClose: () => close("button"),
+        onToggleFullscreen: toggleFullscreen,
+        onNavigate: (target) => {
+          const result = adapter ? adapter.dispatch(target === "artist" ? "open-artist" : "open-track") : "unavailable";
+          if (result === "dispatched") {
+            close("navigate");
+          }
+        },
+      });
+      const host = ui.host;
+      syncThemeAttributes();
+      root.style.setProperty("overflow", "hidden");
+      (doc.body || root).appendChild(host);
+
+      const visuals = NS.createVisuals({
+        layers: ui.layers,
+        base: ui.base,
+        player: ui.player,
+        host,
+      });
+      ui.setReducedMotion(visuals.isReduced());
+      ui.setFullscreenAvailable(
+        Boolean(doc.fullscreenEnabled && typeof host.requestFullscreen === "function")
+      );
+      applyVisualLocal();
+      if (local.playerBackground === "image") {
+        loadImage();
+      }
+
+      // --- Snapshot handling ----------------------------------------------------
+
+      function onSnapshot(snap) {
+        if (closed) {
+          return;
+        }
+        if (!snap.present || !snap.hasTrack) {
+          if (!missingTimer) {
+            missingTimer = later(() => close("no-track"), MISSING_TRACK_CLOSE_MS);
+          }
+        } else if (missingTimer) {
+          cancel(missingTimer);
+          missingTimer = null;
+        }
+        if (snap.hasTrack && snap.identity !== identity) {
+          identity = snap.identity;
+          generation += 1;
+          pendingSeek = null;
+          ui.cancelScrub();
+          loadArt(snap, generation);
+        } else if (snap.hasTrack && artKeyFor(snap) !== artSourceKey) {
+          // Same track, artwork arrived late or changed.
+          generation += 1;
+          loadArt(snap, generation);
+        }
+        if (snap.hasTrack) {
+          ui.render(snap);
+        }
+        visuals.setPlaying(snap.playbackState === "playing");
+        reconcileSeek(snap);
+        checkPrompt();
+      }
+
+      function reconcileSeek(snap) {
+        if (!pendingSeek) {
+          return;
+        }
+        if (snap.identity !== pendingSeek.identity) {
+          pendingSeek = null;
+          return;
+        }
+        if (typeof snap.elapsedSec === "number" && Math.abs(snap.elapsedSec - pendingSeek.target) <= 3) {
+          pendingSeek = null;
+        }
+      }
+
+      // --- Artwork ----------------------------------------------------------------
+
+      function artKeyFor(snap) {
+        return snap.artworkLargeUrl || snap.artworkUrl || null;
+      }
+
+      function wantsHiRes() {
+        const box = ui.player.clientHeight ? Math.min(ui.player.clientHeight * 0.5, ui.player.clientWidth) : 450;
+        return box * (view.devicePixelRatio || 1) > 560;
+      }
+
+      function candidatesFor(snap) {
+        const large = snap.artworkLargeUrl;
+        const list = [];
+        if (large && wantsHiRes() && /-t500x500\./.test(large)) {
+          list.push(large.replace("-t500x500.", "-t1080x1080."));
+        }
+        list.push(large, snap.artworkUrl);
+        return [...new Set(list.filter(Boolean))];
+      }
+
+      function decode(url, cors) {
+        return new Promise((resolve) => {
+          const img = new view.Image();
+          if (cors) {
+            img.crossOrigin = "anonymous";
+          }
+          img.decoding = "async";
+          img.referrerPolicy = "origin";
+          img.src = url;
+          const done = (ok) => {
+            if (!ok) {
+              img.removeAttribute("src");
+            }
+            resolve(ok ? img : null);
+          };
+          if (typeof img.decode === "function") {
+            img.decode().then(() => done(true), () => done(false));
+          } else {
+            img.onload = () => done(true);
+            img.onerror = () => done(false);
+          }
+        });
+      }
+
+      async function loadArt(snap, gen) {
+        const key = artKeyFor(snap);
+        artSourceKey = key;
+        if (!key) {
+          cancel(staleArtTimer);
+          shownArtKey = null;
+          ui.setArt(null, null);
+          ui.setArtSource(null);
+          visuals.setArt(null);
+          setColor(null, gen);
+          return;
+        }
+        if (key === shownArtKey) {
+          // Shared artwork between tracks: keep image and lighting as they are.
+          return;
+        }
+        cancel(staleArtTimer);
+        staleArtTimer = later(() => {
+          if (gen === generation && shownArtKey !== key) {
+            ui.setArt(null, null);
+          }
+        }, STALE_ART_MS);
+        for (const url of candidatesFor(snap)) {
+          let img = await decode(url, true);
+          let cors = true;
+          if (!img && gen === generation && !closed) {
+            img = await decode(url, false);
+            cors = false;
+          }
+          if (closed || gen !== generation) {
+            if (img) {
+              img.removeAttribute("src");
+            }
+            return;
+          }
+          if (img) {
+            cancel(staleArtTimer);
+            shownArtKey = key;
+            ui.setArt(img, key);
+            ui.setArtSource(url);
+            visuals.setArt(img);
+            sample(img, url, cors, gen);
+            return;
+          }
+        }
+        if (gen === generation && !closed) {
+          cancel(staleArtTimer);
+          shownArtKey = null;
+          ui.setArt(null, null);
+          ui.setArtSource(null);
+          visuals.setArt(null);
+          setColor(null, gen);
+        }
+      }
+
+      function sampleInPage(img) {
+        if (!sampleCanvas) {
+          sampleCanvas = doc.createElement("canvas");
+          sampleCanvas.width = SAMPLE_SIZE;
+          sampleCanvas.height = SAMPLE_SIZE;
+        }
+        const ctx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) {
+          return null;
+        }
+        try {
+          ctx.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+          ctx.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+          return S.averageRgbFromCoverPixels(ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE));
+        } catch {
+          // Tainted: discard the surface so it is never reused.
+          sampleCanvas.width = 0;
+          sampleCanvas = null;
+          return null;
+        }
+      }
+
+      async function sample(img, url, cors, gen) {
+        const cacheKey = url.replace(/-(t\d+x\d+|large|original)\./, "-*.");
+        if (colorCache.has(cacheKey)) {
+          setColor(colorCache.get(cacheKey), gen);
+          return;
+        }
+        let rgb = cors ? sampleInPage(img) : null;
+        if (!rgb && global.__scxCover && typeof global.__scxCover.sampleUrlViaBackground === "function") {
+          // Worker path: only succeeds if the optional sndcdn grant already
+          // exists. It never prompts.
+          try {
+            rgb = await global.__scxCover.sampleUrlViaBackground(url);
+          } catch {
+            rgb = null;
+          }
+        }
+        if (closed || gen !== generation) {
+          return;
+        }
+        colorCache.set(cacheKey, rgb || null);
+        if (colorCache.size > COLOR_CACHE_LIMIT) {
+          colorCache.delete(colorCache.keys().next().value);
+        }
+        setColor(rgb, gen);
+      }
+
+      function setColor(rgb, gen) {
+        if (gen !== generation || closed) {
+          return;
+        }
+        visuals.setColor(rgb);
+        ui.setGlowColor(rgb);
+      }
+
+      // --- Native prompts ---------------------------------------------------------
+
+      function checkPrompt() {
+        if (!closed && adapter && adapter.blockingPromptVisible()) {
+          close("native-prompt");
+        }
+      }
+
+      function schedulePromptChecks() {
+        for (const delay of PROMPT_CHECK_DELAYS_MS) {
+          later(checkPrompt, delay);
+        }
+      }
+
+      // --- Intents ----------------------------------------------------------------
+
+      function dispatch(action, value) {
+        if (!adapter || closed) {
+          return;
+        }
+        const snap = adapter.readSnapshot();
+        const result = adapter.dispatch(action, value);
+        if (action === "seek" && result === "dispatched") {
+          pendingSeek = { target: value, identity: snap.identity };
+          later(() => {
+            if (pendingSeek && pendingSeek.target === value) {
+              pendingSeek = null;
+              ui.showNotice("SoundCloud didn't move to that position.");
+              adapter.refresh();
+            }
+          }, SEEK_CONFIRM_MS);
+        }
+        if (result === "unavailable") {
+          if (action === "volume") {
+            ui.showNotice("Volume can't be changed from here right now. SoundCloud's own volume control still works.");
+            adapter.refresh();
+          } else if (action === "seek") {
+            ui.showNotice("Seeking isn't available for this track.");
+          }
+        } else if (result === "failed") {
+          ui.showNotice("SoundCloud didn't accept that action.");
+        }
+        schedulePromptChecks();
+      }
+
+      // --- Visual settings ----------------------------------------------------------
+
+      function applyVisualLocal() {
+        ui.setVisualSettings(local, { imageAvailable: imageState.available !== false && imageState.loaded });
+        visuals.setSettings(local);
+      }
+
+      function onVisualChange(partial, commit) {
+        const next = S.sanitizePlayerSettings({ ...local, ...partial });
+        const changed = {};
+        for (const key of S.PLAYER_VISUAL_KEYS) {
+          if (next[key] !== local[key]) {
+            changed[key] = next[key];
+          }
+        }
+        local = next;
+        visuals.setSettings(local);
+        if (changed.playerBackground || changed.playerMotion) {
+          ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
+        }
+        if (changed.playerBackground === "image") {
+          loadImage();
+        }
+        Object.assign(pendingPatch, changed);
+        if (commit) {
+          flushWrites();
+        } else if (!flushTimer) {
+          flushTimer = later(() => {
+            flushTimer = null;
+            flushWrites();
+          }, WRITE_COALESCE_MS);
+        }
+      }
+
+      function onResetVisuals() {
+        const defaults = {};
+        for (const key of S.PLAYER_VISUAL_KEYS) {
+          defaults[key] = S.DEFAULTS[key];
+        }
+        onVisualChange(defaults, true);
+        ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
+      }
+
+      function flushWrites() {
+        if (flushTimer) {
+          cancel(flushTimer);
+          flushTimer = null;
+        }
+        const patch = pendingPatch;
+        pendingPatch = {};
+        if (!Object.keys(patch).length || typeof S.setSettings !== "function") {
+          return;
+        }
+        inflight += 1;
+        S.setSettings(patch)
+          .catch(() => {
+            if (!closed) {
+              ui.showNotice("Couldn't save visual settings. They apply until you close the player.");
+            }
+          })
+          .finally(() => {
+            inflight -= 1;
+          });
+      }
+
+      function applySettings(settings) {
+        syncThemeAttributes();
+        if (inflight > 0 || Object.keys(pendingPatch).length) {
+          // Our own write is on its way; its echo must not rewind the view.
+          return;
+        }
+        const incoming = pickVisual(settings);
+        if (sameVisual(incoming, local)) {
+          return;
+        }
+        const bgChanged = incoming.playerBackground !== local.playerBackground;
+        local = incoming;
+        applyVisualLocal();
+        if (bgChanged && local.playerBackground === "image") {
+          loadImage();
+        }
+      }
+
+      function syncThemeAttributes() {
+        const themed = root.classList.contains("scx-theme");
+        if (themed) {
+          host.removeAttribute("data-native");
+        } else {
+          const light = doc.body && doc.body.classList.contains("theme-light");
+          host.setAttribute("data-native", light ? "light" : "dark");
+        }
+      }
+
+      // --- Device-local image ---------------------------------------------------------
+
+      function onImageRecord(record) {
+        if (closed) {
+          return;
+        }
+        if (
+          !record ||
+          typeof record !== "object" ||
+          typeof record.data !== "string" ||
+          !/^image\/(jpeg|png|webp)$/.test(record.mime || "")
+        ) {
+          imageState = { loaded: true, loading: false, available: false };
+          visuals.setImage(null, null);
+          ui.setImagePreview(null);
+          applyVisualLocal();
+          return;
+        }
+        let blob;
+        try {
+          blob = new Blob([base64ToBytes(record.data)], { type: record.mime });
+        } catch {
+          onImageRecord(null);
+          return;
+        }
+        const token = generation;
+        view
+          .createImageBitmap(blob)
+          .then((bitmap) => {
+            if (closed || bitmap.width * bitmap.height > IMAGE_MAX_DECODED_PIXELS) {
+              bitmap.close();
+              if (!closed) {
+                onImageRecord(null);
+              }
+              return;
+            }
+            void token;
+            // Average colour (local, untainted) for legibility; small preview.
+            const probe = doc.createElement("canvas");
+            probe.width = 16;
+            probe.height = 16;
+            let rgb = null;
+            const pctx = probe.getContext("2d", { willReadFrequently: true });
+            if (pctx) {
+              pctx.drawImage(bitmap, 0, 0, 16, 16);
+              const data = pctx.getImageData(0, 0, 16, 16).data;
+              let r = 0;
+              let g = 0;
+              let b = 0;
+              for (let i = 0; i < data.length; i += 4) {
+                r += data[i];
+                g += data[i + 1];
+                b += data[i + 2];
+              }
+              const n = data.length / 4;
+              rgb = { r: r / n, g: g / n, b: b / n };
+            }
+            probe.width = 0;
+            const preview = doc.createElement("canvas");
+            preview.width = 160;
+            preview.height = 90;
+            const prev = preview.getContext("2d");
+            if (prev) {
+              const scale = Math.max(160 / bitmap.width, 90 / bitmap.height);
+              const w = bitmap.width * scale;
+              const h = bitmap.height * scale;
+              prev.drawImage(bitmap, (160 - w) / 2, (90 - h) / 2, w, h);
+            }
+            imageState = { loaded: true, loading: false, available: true };
+            visuals.setImage(bitmap, rgb);
+            ui.setImagePreview(preview);
+            applyVisualLocal();
+          })
+          .catch(() => {
+            if (!closed) {
+              onImageRecord(null);
+            }
+          });
+      }
+
+      function loadImage() {
+        if (imageState.loading || closed) {
+          return;
+        }
+        if (!hasChromeStorage()) {
+          onImageRecord(null);
+          return;
+        }
+        imageState.loading = true;
+        const key = S.PLAYER_IMAGE_KEY;
+        try {
+          chrome.storage.local.get(key, (result) => {
+            imageState.loading = false;
+            if (chrome.runtime.lastError) {
+              onImageRecord(null);
+              return;
+            }
+            onImageRecord(result && result[key]);
+          });
+        } catch {
+          imageState.loading = false;
+          onImageRecord(null);
+        }
+      }
+
+      function onStorageChanged(changes, area) {
+        if (area !== "local" || !changes[S.PLAYER_IMAGE_KEY] || closed) {
+          return;
+        }
+        if (imageState.loaded || local.playerBackground === "image" || ui.isEditorOpen()) {
+          imageState.loading = false;
+          onImageRecord(changes[S.PLAYER_IMAGE_KEY].newValue);
+        }
+      }
+      if (hasChromeStorage()) {
+        chrome.storage.onChanged.addListener(onStorageChanged);
+        listeners.push(() => {
+          try {
+            chrome.storage.onChanged.removeListener(onStorageChanged);
+          } catch {
+            /* context gone */
+          }
+        });
+      }
+
+      // Lazily read the image when the editor opens (for its preview card).
+      const visualsToggle = ui.root.querySelector('[aria-controls="scx-visuals"]');
+      if (visualsToggle) {
+        visualsToggle.addEventListener("click", () => {
+          if (ui.isEditorOpen() && !imageState.loaded) {
+            loadImage();
+          }
+        });
+      }
+
+      // --- Fullscreen -------------------------------------------------------------
+
+      function toggleFullscreen() {
+        // Runs synchronously inside the click handler (transient activation).
+        if (closed) {
+          return;
+        }
+        if (doc.fullscreenElement === host) {
+          doc.exitFullscreen().catch(() => {});
+          return;
+        }
+        if (!host.isConnected || !doc.fullscreenEnabled || typeof host.requestFullscreen !== "function") {
+          ui.showNotice("Fullscreen isn't available in this tab. The player still fills the tab.");
+          return;
+        }
+        let request;
+        try {
+          fsPending = true;
+          request = host.requestFullscreen({ navigationUI: "hide" });
+        } catch {
+          fsPending = false;
+          ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
+          return;
+        }
+        Promise.resolve(request).then(
+          () => {
+            fsPending = false;
+            if (closed && doc.fullscreenElement === host) {
+              // Closed while the request was in flight.
+              doc.exitFullscreen().catch(() => {});
+            }
+          },
+          () => {
+            fsPending = false;
+            if (!closed) {
+              ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
+            }
+          }
+        );
+      }
+
+      on(doc, "fullscreenchange", () => {
+        const active = doc.fullscreenElement === host;
+        ui.setFullscreen(active);
+        if (!active) {
+          lastFsExit = view.performance.now();
+          if (!closed && !ui.containsFocus()) {
+            ui.focusInitial();
+          }
+        }
+      });
+
+      // --- Keyboard (scoped to the open player) --------------------------------------
+
+      function handleEscape(event) {
+        event.preventDefault();
+        if (doc.fullscreenElement || view.performance.now() - lastFsExit < 250) {
+          // The browser owns this Escape (it exits fullscreen) — never twice.
+          return;
+        }
+        if (ui.isEditorOpen()) {
+          ui.setEditorOpen(false);
+          return;
+        }
+        close("escape");
+      }
+
+      function isPlainSpace(event) {
+        return (
+          (event.key === " " || event.code === "Space") &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.shiftKey
+        );
+      }
+
+      function onHostKey(event) {
+        // Every keystroke inside the player stops here: SoundCloud's own
+        // document/window shortcuts never see it.
+        event.stopPropagation();
+        if (event.type !== "keydown") {
+          if (event.type === "keyup" && isPlainSpace(event)) {
+            const target = event.composedPath()[0];
+            if (!ui.isInteractive(target)) {
+              event.preventDefault();
+            }
+          }
+          return;
+        }
+        if (event.isComposing || event.keyCode === 229) {
+          return;
+        }
+        ui.noteKeyboard();
+        if (event.key === "Tab") {
+          ui.trapTab(event);
+          return;
+        }
+        if (event.key === "Escape") {
+          handleEscape(event);
+          return;
+        }
+        if (isPlainSpace(event)) {
+          const target = event.composedPath()[0];
+          if (ui.isInteractive(target)) {
+            return; // native activation (button, radio, slider) handles it
+          }
+          event.preventDefault();
+          if (!event.repeat) {
+            dispatch("toggle");
+          }
+        }
+      }
+      for (const type of ["keydown", "keyup", "keypress"]) {
+        on(host, type, onHostKey);
+      }
+
+      // Backstop for keystrokes whose target is outside the player (focus lost
+      // to <body>): consume them while the player is open.
+      function onWindowKey(event) {
+        if (event.composedPath().includes(host)) {
+          return;
+        }
+        event.stopImmediatePropagation();
+        if (event.type !== "keydown") {
+          if (isPlainSpace(event)) {
+            event.preventDefault();
+          }
+          return;
+        }
+        if (event.key === "Escape") {
+          handleEscape(event);
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          ui.focusInitial();
+        } else if (isPlainSpace(event)) {
+          event.preventDefault();
+          if (!event.repeat && !event.isComposing) {
+            dispatch("toggle");
+          }
+        }
+      }
+      for (const type of ["keydown", "keyup"]) {
+        on(view, type, onWindowKey, true);
+      }
+
+      on(doc, "focusin", (event) => {
+        if (closed || event.target === host) {
+          return;
+        }
+        if (adapter && adapter.blockingPromptVisible()) {
+          close("native-prompt");
+          return;
+        }
+        ui.focusInitial();
+      }, true);
+
+      // --- Visibility, prompts ---------------------------------------------------------
+
+      on(doc, "visibilitychange", () => {
+        const visible = doc.visibilityState !== "hidden";
+        visuals.setVisible(visible);
+        ui.setIdleSuspended(!visible);
+        if (visible && adapter) {
+          adapter.refresh();
+        }
+      });
+
+      if (doc.body && typeof view.MutationObserver === "function") {
+        bodyObserver = new view.MutationObserver(() => {
+          if (!host.isConnected && !closed) {
+            (doc.body || root).appendChild(host);
+          }
+          checkPrompt();
+        });
+        bodyObserver.observe(doc.body, { childList: true });
+      }
+
+      const reducedQuery = view.matchMedia ? view.matchMedia("(prefers-reduced-motion: reduce)") : null;
+      if (reducedQuery && reducedQuery.addEventListener) {
+        on(reducedQuery, "change", (event) => ui.setReducedMotion(event.matches));
+      }
+
+      // --- Close ---------------------------------------------------------------------
+
+      function close(reason) {
+        if (closed) {
+          return;
+        }
+        flushWrites();
+        closed = true;
+        generation += 1;
+        if (doc.fullscreenElement === host) {
+          doc.exitFullscreen().catch(() => {});
+        }
+        for (const off of listeners) {
+          off();
+        }
+        listeners.length = 0;
+        for (const id of timers) {
+          view.clearTimeout(id);
+        }
+        timers.clear();
+        if (bodyObserver) {
+          bodyObserver.disconnect();
+          bodyObserver = null;
+        }
+        if (sampleCanvas) {
+          sampleCanvas.width = 0;
+          sampleCanvas = null;
+        }
+        colorCache.clear();
+        visuals.dispose();
+        ui.destroy();
+        if (restore.overflowValue) {
+          root.style.setProperty("overflow", restore.overflowValue, restore.overflowPriority);
+        } else {
+          root.style.removeProperty("overflow");
+        }
+        if (view.scrollX !== restore.scrollX || view.scrollY !== restore.scrollY) {
+          view.scrollTo(restore.scrollX, restore.scrollY);
+        }
+        if (session === api) {
+          session = null;
+        }
+        if (reason !== "navigate" && reason !== "native-prompt") {
+          const target =
+            restore.focus && restore.focus.isConnected && restore.focus !== doc.body
+              ? restore.focus
+              : launcher && launcher.isConnected
+                ? launcher
+                : null;
+          if (target && typeof target.focus === "function") {
+            target.focus({ preventScroll: true });
+          }
+        }
+        void fsPending;
+      }
+
+      const api = {
+        onSnapshot,
+        applySettings,
+        close,
+        /** Tests/diagnostics only. */
+        debug: () => ({
+          generation,
+          timers: timers.size,
+          listeners: listeners.length,
+          inflight,
+          pending: { ...pendingPatch },
+          local: { ...local },
+          view: ui.debug(),
+          visuals: visuals.debug(),
+          image: { ...imageState },
+        }),
+      };
+
+      onSnapshot(initialSnap);
+      ui.focusInitial();
+      return api;
+    }
+
+    // -------------------------------------------------------------------------
+    // Public
+
+    function sync(settings) {
+      if (destroyed || !settings) {
+        return;
+      }
+      latest = settings;
+      const want = Boolean(settings.enabled && settings.playerEnabled);
+      if (!want) {
+        disable();
+        return;
+      }
+      if (!doc.documentElement) {
+        return;
+      }
+      ensureAdapter();
+      if (session) {
+        session.applySettings(settings);
+      }
+    }
+
+    function disable() {
+      if (session) {
+        session.close("disabled");
+        session = null;
+      }
+      removeLauncher();
+      dropAdapter();
+    }
+
+    function destroy() {
+      disable();
+      destroyed = true;
+    }
+
+    return {
+      sync,
+      open: openPlayer,
+      close: () => session && session.close("api"),
+      destroy,
+      isOpen: () => Boolean(session),
+      /** Tests/diagnostics only. */
+      debug: () => ({
+        open: Boolean(session),
+        session: session ? session.debug() : null,
+        adapterObservers: adapter ? adapter.observerCount() : 0,
+        launcher: Boolean(launcher && launcher.isConnected),
+      }),
+    };
+  }
+
+  // Remove nodes an orphaned context may have left (no live controller).
+  if (global.document) {
+    for (const stray of global.document.querySelectorAll("[data-scx-player-launcher], #scx-player-host")) {
+      stray.remove();
+    }
+  }
+
+  const controller = createController();
+  NS.controller = controller;
+  NS.sync = (settings) => controller.sync(settings);
+})(typeof globalThis !== "undefined" ? globalThis : self);

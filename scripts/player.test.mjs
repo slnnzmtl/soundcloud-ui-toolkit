@@ -1,0 +1,387 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
+
+const PLAYER_FILES = [
+  "content/player/adapter.js",
+  "content/player/styles.js",
+  "content/player/view.js",
+  "content/player/visuals.js",
+  "content/player/controller.js",
+];
+
+/** Load the pure player modules into a bare top-level context. */
+function loadPlayerPure() {
+  const context = { URL };
+  context.globalThis = context;
+  context.window = context;
+  context.window.top = context;
+  for (const file of ["content/player/adapter.js", "content/player/visuals.js"]) {
+    vm.runInNewContext(read(file), context, { filename: file });
+  }
+  return context.__scxPlayer;
+}
+
+function loadSettings(store = {}) {
+  const writes = [];
+  const pageCache = { value: null };
+  const context = {
+    document: { documentElement: { classList: { add() {}, remove() {}, contains: () => false, toggle() {} } } },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    localStorage: {
+      getItem: () => pageCache.value,
+      setItem: (_key, value) => {
+        pageCache.value = value;
+      },
+    },
+    chrome: {
+      runtime: { lastError: undefined },
+      storage: {
+        sync: {
+          get(key, cb) {
+            cb({ [key]: store[key] == null ? undefined : JSON.parse(JSON.stringify(store[key])) });
+          },
+          set(obj, cb) {
+            writes.push(JSON.parse(JSON.stringify(obj)));
+            Object.assign(store, JSON.parse(JSON.stringify(obj)));
+            cb?.();
+          },
+        },
+        onChanged: { addListener() {} },
+      },
+    },
+  };
+  context.globalThis = context;
+  context.self = context;
+  for (const file of ["shared/settings/catalogs.js", "shared/settings/apply.js", "shared/settings.js"]) {
+    vm.runInNewContext(read(file), context, { filename: file });
+  }
+  return { S: context.ScxSettings, store, writes, pageCache };
+}
+
+/** A settings object as v1.5.4 stored it (no player keys) with custom presets. */
+function legacySettings() {
+  return {
+    enabled: true,
+    hideSidebar: true,
+    hideUpsells: true,
+    theme: "c_abc123",
+    radius: "large",
+    font: "default",
+    heroBackgroundStyle: "cover",
+    heroWaveformStyle: "accent",
+    customPresets: [
+      {
+        id: "c_abc123",
+        label: "Custom 1",
+        palette: { background: "#101820", surface: "#1a2530", accent: "#ff7a00", text: "#f0f0f0" },
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Adapter helpers
+
+test("parseClock reads M:SS, H:MM:SS and remaining time", () => {
+  const { util } = loadPlayerPure();
+  assert.equal(util.parseClock("0:00"), 0);
+  assert.equal(util.parseClock("2:14"), 134);
+  assert.equal(util.parseClock("2:13:40"), 8020);
+  assert.equal(util.parseClock("-0:42"), 42);
+  assert.equal(util.parseClock(" 10:05 "), 605);
+  assert.equal(util.parseClock("42"), null);
+  assert.equal(util.parseClock("live"), null);
+  assert.equal(util.parseClock(""), null);
+  assert.equal(util.parseClock(null), null);
+});
+
+test("formatClock switches to H:MM:SS and handles unknown values", () => {
+  const { util } = loadPlayerPure();
+  assert.equal(util.formatClock(0), "0:00");
+  assert.equal(util.formatClock(59.9), "0:59");
+  assert.equal(util.formatClock(134), "2:14");
+  assert.equal(util.formatClock(3600), "1:00:00");
+  assert.equal(util.formatClock(8020), "2:13:40");
+  assert.equal(util.formatClock(null), "--:--");
+  assert.equal(util.formatClock(-1), "--:--");
+  assert.equal(util.formatClock(Number.NaN), "--:--");
+  assert.equal(util.spokenClock(8020), "2 hours 13 minutes 40 seconds");
+  assert.equal(util.spokenClock(61), "1 minute 1 second");
+  assert.equal(util.spokenClock(0), "0 seconds");
+  assert.equal(util.spokenClock(undefined), "unknown");
+});
+
+test("normalizeSoundCloudUrl accepts only soundcloud.com https paths", () => {
+  const { util } = loadPlayerPure();
+  assert.equal(util.normalizeSoundCloudUrl("/artist/track"), "https://soundcloud.com/artist/track");
+  assert.equal(
+    util.normalizeSoundCloudUrl("https://soundcloud.com/artist/track/?in=x#t=1"),
+    "https://soundcloud.com/artist/track"
+  );
+  assert.equal(util.normalizeSoundCloudUrl("javascript:alert(1)"), null);
+  assert.equal(util.normalizeSoundCloudUrl("https://evil.example/artist"), null);
+  assert.equal(util.normalizeSoundCloudUrl("http://soundcloud.com/a"), null);
+  assert.equal(util.normalizeSoundCloudUrl("//evil.example/a"), null);
+  assert.equal(util.normalizeSoundCloudUrl("/"), null);
+  assert.equal(util.normalizeSoundCloudUrl(""), null);
+});
+
+test("artwork URLs are limited to sndcdn and upgraded to t500x500", () => {
+  const { util } = loadPlayerPure();
+  const thumb = "https://i1.sndcdn.com/artworks-abc-t50x50.png";
+  assert.equal(util.artworkUrlFromStyle(`url("${thumb}")`), thumb);
+  assert.equal(util.artworkUrlFromStyle("none"), null);
+  assert.equal(util.artworkUrlFromStyle('url("https://evil.example/a-t50x50.png")'), null);
+  assert.equal(util.trustedArtworkUrl("//i1.sndcdn.com/a-large.jpg"), "https://i1.sndcdn.com/a-large.jpg");
+  assert.equal(util.trustedArtworkUrl("data:image/png;base64,AAAA"), null);
+  assert.equal(util.largeArtworkUrl(thumb), "https://i1.sndcdn.com/artworks-abc-t500x500.png");
+  assert.equal(
+    util.largeArtworkUrl("https://i1.sndcdn.com/avatars-x-large.jpg"),
+    "https://i1.sndcdn.com/avatars-x-t500x500.jpg"
+  );
+  assert.equal(util.largeArtworkUrl("https://evil.example/a-t50x50.png"), null);
+});
+
+test("estimateElapsed interpolates at most 1.5 s and only while playing", () => {
+  const { util } = loadPlayerPure();
+  const base = { elapsedSec: 30, durationSec: 134, observedAt: 1000, playbackState: "playing" };
+  assert.equal(util.estimateElapsed(base, 1000), 30);
+  assert.equal(util.estimateElapsed(base, 1500), 30.5);
+  assert.equal(util.estimateElapsed(base, 60_000), 30 + util.MAX_INTERPOLATION_SEC);
+  assert.equal(util.estimateElapsed({ ...base, playbackState: "paused" }, 60_000), 30);
+  assert.equal(util.estimateElapsed({ ...base, elapsedSec: 133.8 }, 3000), 134);
+  assert.equal(util.estimateElapsed({ ...base, observedAt: 5000 }, 1000), 30);
+  assert.equal(util.estimateElapsed({ ...base, elapsedSec: null }, 1000), null);
+});
+
+test("snapshotsEqual ignores observedAt only", () => {
+  const { util } = loadPlayerPure();
+  const a = { identity: "x", elapsedSec: 3, observedAt: 1, capabilities: { seek: true } };
+  assert.equal(util.snapshotsEqual(a, { ...a, observedAt: 99 }), true);
+  assert.equal(util.snapshotsEqual(a, { ...a, elapsedSec: 4 }), false);
+  assert.equal(util.snapshotsEqual(a, { ...a, capabilities: { seek: false } }), false);
+});
+
+// ---------------------------------------------------------------------------
+// Colour helpers
+
+test("legibilityAlpha keeps #f5f5f7 text at 4.5:1 over bright and dark colours", () => {
+  const { color } = loadPlayerPure();
+  const text = color.luminance({ r: 245, g: 245, b: 247 });
+  for (const rgb of [
+    { r: 255, g: 255, b: 255 },
+    { r: 255, g: 220, b: 0 },
+    { r: 120, g: 200, b: 255 },
+    { r: 30, g: 30, b: 40 },
+  ]) {
+    const alpha = color.legibilityAlpha(rgb);
+    const shaded = { r: rgb.r * (1 - alpha), g: rgb.g * (1 - alpha), b: rgb.b * (1 - alpha) };
+    assert.ok(color.contrastRatio(text, color.luminance(shaded)) >= 4.5, JSON.stringify(rgb));
+  }
+  assert.equal(color.legibilityAlpha({ r: 0, g: 0, b: 0 }), 0);
+  assert.equal(color.legibilityAlpha(null), 0);
+});
+
+test("glowColor keeps hue but bounds lightness for dark and bright artwork", () => {
+  const { color } = loadPlayerPure();
+  for (const rgb of [
+    { r: 0, g: 0, b: 0 },
+    { r: 255, g: 255, b: 255 },
+    { r: 255, g: 40, b: 0 },
+  ]) {
+    const out = color.glowColor(rgb);
+    for (const channel of ["r", "g", "b"]) {
+      assert.ok(Number.isInteger(out[channel]) && out[channel] >= 0 && out[channel] <= 255);
+    }
+    assert.ok(color.luminance(out) < 0.5, `glow too bright for ${JSON.stringify(rgb)}`);
+  }
+  assert.equal(JSON.stringify(color.parseCssColor("rgb(1, 2, 3)")), JSON.stringify({ r: 1, g: 2, b: 3 }));
+  assert.equal(JSON.stringify(color.parseCssColor("#ff5500")), JSON.stringify({ r: 255, g: 85, b: 0 }));
+  assert.equal(color.parseCssColor("url(x)"), null);
+});
+
+// ---------------------------------------------------------------------------
+// Settings
+
+test("player settings have documented defaults and sanitize enums and ranges", () => {
+  const { S } = loadSettings();
+  const merged = S.mergeWithDefaults({
+    playerBackground: "shader",
+    playerMotion: "<script>",
+    playerSpeed: 99,
+    playerIntensity: -4,
+    playerDim: "50",
+  });
+  assert.equal(merged.playerEnabled, true);
+  assert.equal(merged.playerBackground, "glow");
+  assert.equal(merged.playerMotion, "drift");
+  assert.equal(merged.playerSpeed, 1.5);
+  assert.equal(merged.playerIntensity, 0);
+  assert.equal(merged.playerDim, 45);
+  assert.equal(S.sanitizePlayerNumber("playerSpeed", 0.123), 0.5);
+  assert.equal(S.sanitizePlayerNumber("playerSpeed", 1.234), 1.23);
+  assert.equal(S.sanitizePlayerNumber("playerDim", 33.6), 34);
+  assert.equal(S.sanitizePlayerNumber("playerDim", Number.POSITIVE_INFINITY), 45);
+  assert.equal(S.sanitizePlayerNumber("playerIntensity", Number.NaN), 35);
+  for (const id of S.PLAYER_BACKGROUNDS) {
+    assert.equal(S.sanitizePlayerBackground(id), id);
+    assert.ok(S.PLAYER_BACKGROUND_LABELS[id]);
+  }
+  for (const id of S.PLAYER_MOTIONS) {
+    assert.equal(S.sanitizePlayerMotion(id), id);
+    assert.ok(S.PLAYER_MOTION_LABELS[id]);
+  }
+});
+
+test("a 1.5.4 settings object with custom presets migrates once, then rereads clean", async () => {
+  const store = { scxSettings: legacySettings() };
+  const { S, writes } = loadSettings(store);
+  const first = await S.getSettings();
+  assert.equal(writes.length, 1);
+  assert.equal(first.theme, "c_abc123");
+  assert.equal(first.customPresets.length, 1);
+  assert.equal(first.playerEnabled, true);
+  assert.equal(store.scxSettings.playerMotion, "drift");
+  assert.equal(store.scxSettings.heroBackgroundStyle, "cover");
+  await S.getSettings();
+  assert.equal(writes.length, 1, "second read must not write");
+});
+
+test("disabled player stays disabled across reads and master switch off keeps it", async () => {
+  const store = { scxSettings: { ...legacySettings(), enabled: false, playerEnabled: false } };
+  const { S } = loadSettings(store);
+  const settings = await S.getSettings();
+  assert.equal(settings.playerEnabled, false);
+  assert.equal(settings.enabled, false);
+  const again = await S.getSettings();
+  assert.equal(again.playerEnabled, false);
+});
+
+test("partial player writes preserve theme, presets and hero keys", async () => {
+  const store = { scxSettings: legacySettings() };
+  const { S, writes } = loadSettings(store);
+  await S.getSettings();
+  const count = writes.length;
+  await S.setSettings({ playerMotion: "contours", playerDim: 70 });
+  assert.equal(writes.length, count + 1);
+  const saved = store.scxSettings;
+  assert.equal(saved.playerMotion, "contours");
+  assert.equal(saved.playerDim, 70);
+  assert.equal(saved.theme, "c_abc123");
+  assert.equal(saved.customPresets[0].palette.accent, "#ff7a00");
+  assert.equal(saved.heroBackgroundStyle, "cover");
+  assert.equal(saved.heroWaveformStyle, "accent");
+  assert.equal(saved.radius, "large");
+  await S.setSettings({ playerSpeed: "fast" });
+  assert.equal(store.scxSettings.playerSpeed, 1);
+});
+
+test("stored settings never contain image data or unknown player keys", async () => {
+  const store = {
+    scxSettings: { ...legacySettings(), scxPlayerImage: { data: "AAAA" }, playerImageName: "me.jpg" },
+  };
+  const { S } = loadSettings(store);
+  await S.getSettings();
+  await S.setSettings({ playerBackground: "image", scxPlayerImage: { data: "BBBB" } });
+  const json = JSON.stringify(store.scxSettings);
+  assert.equal(store.scxSettings.playerBackground, "image");
+  assert.ok(!json.includes("AAAA") && !json.includes("BBBB") && !json.includes("me.jpg"), json);
+  assert.equal(S.PLAYER_IMAGE_KEY, "scxPlayerImage");
+});
+
+test("maximum-size settings fit the 8 KB sync item quota", () => {
+  const { S } = loadSettings();
+  const presets = [];
+  for (let i = 0; i < S.MAX_CUSTOM_PRESETS; i += 1) {
+    presets.push({
+      id: `c_${"x".repeat(10)}${i}`,
+      label: `Custom ${i + 1}`,
+      palette: { background: "#101820", surface: "#1a2530", accent: "#ff7a00", text: "#f0f0f0" },
+    });
+  }
+  const merged = S.mergeWithDefaults({
+    theme: "custom",
+    customPresets: presets,
+    playerSpeed: 1.23,
+    playerBackground: "image",
+    playerMotion: "contours",
+  });
+  const value = S.persistableSettings(merged);
+  const bytes = Buffer.byteLength("scxSettings") + Buffer.byteLength(JSON.stringify(value));
+  assert.ok(bytes < 8192 * 0.5, `sync item is ${bytes} bytes`);
+});
+
+// ---------------------------------------------------------------------------
+// Static wiring
+
+test("player scripts load in the same order in the manifest and the worker", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  const js = manifest.content_scripts[0].js;
+  const background = read("background.js");
+  const list = background.match(/const PLAYER_FRAME_JS = \[([\s\S]*?)\];/)[1];
+  const worker = [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(worker, js);
+  const start = js.indexOf(PLAYER_FILES[0]);
+  assert.deepEqual(js.slice(start, start + PLAYER_FILES.length), PLAYER_FILES);
+  assert.ok(js.indexOf("content/hero-cover.js") < start);
+  assert.ok(js.indexOf("content.js") > start + PLAYER_FILES.length - 1);
+});
+
+test("the player adds no manifest permissions and keeps sndcdn optional", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  assert.ok(!(manifest.host_permissions || []).some((h) => h.includes("sndcdn")));
+  assert.ok((manifest.optional_host_permissions || []).includes("https://*.sndcdn.com/*"));
+  for (const file of PLAYER_FILES) {
+    const source = read(file);
+    assert.ok(!/permissions\.request/.test(source), `${file} must not prompt`);
+  }
+});
+
+test("only the adapter knows SoundCloud selectors", () => {
+  for (const file of PLAYER_FILES.filter((f) => !f.endsWith("adapter.js"))) {
+    const source = read(file);
+    assert.ok(!/playControls|playbackSoundBadge|playbackTimeline|sc-button-/.test(source.replace(/sc-button sc-button-secondary sc-button-small sc-button-icon/, "")), file);
+  }
+});
+
+test("player modules never write page text through HTML sinks", () => {
+  for (const file of PLAYER_FILES) {
+    const source = read(file);
+    assert.ok(!/\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write/.test(source), file);
+    assert.ok(!/\beval\(|new Function\(/.test(source), file);
+  }
+});
+
+test("player modules keep no listening history and log nothing", () => {
+  for (const file of PLAYER_FILES) {
+    const source = read(file);
+    assert.ok(!/console\.(log|info|debug)/.test(source), file);
+    assert.ok(!/localStorage|sessionStorage|indexedDB/.test(source), file);
+  }
+  const controller = read("content/player/controller.js");
+  assert.ok(!/storage\.local\.set/.test(controller), "content script must not write local storage");
+});
+
+test("each player module is a guarded IIFE that is inert in child frames", () => {
+  for (const file of PLAYER_FILES) {
+    const context = {};
+    context.globalThis = context;
+    context.window = context;
+    context.window.top = {};
+    vm.runInNewContext(read(file), context, { filename: file });
+    assert.equal(context.__scxPlayer, undefined, file);
+  }
+});
+
+test("pack.sh ships content/player and leaves fixtures and tests out", () => {
+  const pack = read("scripts/pack.sh");
+  assert.match(pack, /^\s+content \\$/m);
+  assert.ok(!/scripts|fixtures|snapshots/.test(pack.split("zip -r")[1].split("-x")[0]));
+});
