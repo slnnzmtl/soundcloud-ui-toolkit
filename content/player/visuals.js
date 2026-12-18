@@ -117,6 +117,15 @@
     return rgbFromHsl({ h: (c.h + 0.08) % 1, s: Math.min(0.75, Math.max(0.3, c.s * 0.9)), l: Math.min(0.32, Math.max(0.16, c.l * 0.55)) });
   }
 
+  /** Haze above the horizon: the glow colour's hue pulled towards violet. */
+  function hazeColor(rgb) {
+    const c = hsl(glowColor(rgb));
+    // Shortest way round the hue circle, at most 0.36 of a turn.
+    const turn = ((0.69 - c.h + 1.5) % 1) - 0.5;
+    const shift = Math.max(-0.36, Math.min(0.36, turn));
+    return rgbFromHsl({ h: (c.h + shift + 1) % 1, s: Math.min(0.75, c.s), l: 0.6 });
+  }
+
   function triplet(rgb) {
     return `${rgb.r} ${rgb.g} ${rgb.b}`;
   }
@@ -230,13 +239,20 @@
       return state.background;
     }
 
+    /** Backgrounds drawn as CSS light in the cover's colour. */
+    function isLight(id) {
+      return id === "glow" || id === "horizon";
+    }
+
     function paintLight(rgb, instant) {
+      const horizon = effectiveBackground() === "horizon";
       const glow = glowColor(rgb);
-      const companion = companionColor(rgb);
+      const second = horizon ? hazeColor(rgb) : companionColor(rgb);
       const next = lightSlots[1 - lightIndex];
       const current = lightSlots[lightIndex];
+      next.classList.toggle("horizon", horizon);
       next.style.setProperty("--c", triplet(glow));
-      next.style.setProperty("--c2", triplet(companion));
+      next.style.setProperty("--c2", triplet(second));
       if (instant) {
         next.style.transition = "none";
         current.style.transition = "none";
@@ -371,8 +387,8 @@
         reference = state.rgb;
       } else if (bgId === "image") {
         reference = state.imageRgb;
-      } else if (bgId === "glow") {
-        // Glow peaks around ~46% of the glow colour over near-black.
+      } else if (isLight(bgId)) {
+        // Both peak around ~46% of the glow colour over near-black.
         const g = glowColor(sampleColor());
         reference = { r: g.r * 0.5, g: g.g * 0.5, b: g.b * 0.5 };
       }
@@ -685,7 +701,7 @@
     function applyBackground(instant) {
       const id = effectiveBackground();
       env.player.setAttribute("data-bg", id);
-      if (id === "glow") {
+      if (isLight(id)) {
         paintLight(sampleColor(), instant);
       } else {
         hideLight();
@@ -735,7 +751,7 @@
 
     function setColor(rgb) {
       state.rgb = rgb || null;
-      if (effectiveBackground() === "glow") {
+      if (isLight(effectiveBackground())) {
         paintLight(sampleColor(), false);
       }
       applyContrast();
@@ -876,6 +892,7 @@
     legibilityAlpha,
     glowColor,
     companionColor,
+    hazeColor,
     parseCssColor,
   });
 })(typeof globalThis !== "undefined" ? globalThis : self);

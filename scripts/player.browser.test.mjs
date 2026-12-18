@@ -579,7 +579,7 @@ test("unknown duration, long duration and a disabled next button are shown hones
 test("all background × motion combinations render without errors", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
-  for (const bg of ["glow", "blur", "theme", "image"]) {
+  for (const bg of ["glow", "horizon", "blur", "theme", "image"]) {
     for (const motion of ["still", "drift", "contours", "spectrum", "scope", "warp"]) {
       await page.evaluate(
         ([b, m]) => {

@@ -479,9 +479,10 @@
   });
 
   /** Standalone player: stable ids (stored in sync settings). */
-  const PLAYER_BACKGROUNDS = Object.freeze(["glow", "blur", "theme", "image"]);
+  const PLAYER_BACKGROUNDS = Object.freeze(["glow", "horizon", "blur", "theme", "image"]);
   const PLAYER_BACKGROUND_LABELS = Object.freeze({
     glow: "Cover glow",
+    horizon: "Horizon",
     blur: "Blurred artwork",
     theme: "Toolkit theme",
     image: "My image",

@@ -106,6 +106,17 @@
     radial-gradient(46vmax 40vmax at 34% 30%, rgb(var(--c) / 78%), rgb(var(--c) / 30%) 42%, rgb(var(--c) / 8%) 68%, transparent 82%),
     radial-gradient(54vmax 44vmax at 76% 84%, rgb(var(--c2) / 70%), rgb(var(--c2) / 18%) 55%, transparent 78%);
 }
+/* Horizon: a low band of artwork colour with a warm edge, a cool haze above and
+   pure black between. Tuned to look right under the default 45% dimming. The
+   grain hides banding in the ramps; it is black, so it never greys the black. */
+.light.horizon {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0 0 0 -.18'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E"),
+    radial-gradient(70% 15% at 50% 102%, rgb(255 236 220 / 34%), rgb(255 236 220 / 10%) 45%, transparent 80%),
+    radial-gradient(100% 42% at 50% 106%, rgb(var(--c)), rgb(var(--c) / 46%) 34%, rgb(var(--c) / 14%) 64%, transparent 92%),
+    radial-gradient(70% 34% at 50% -14%, rgb(var(--c2) / 34%), transparent 76%),
+    #000;
+}
 .motion-layer { opacity: var(--intensity, .35); }
 .contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Quieter behind the artwork, title and waveform so they stay readable. */
@@ -128,6 +139,8 @@
 }
 .pool.a { background: radial-gradient(closest-side, rgb(var(--pa, 255 255 255) / 55%), rgb(var(--pa, 255 255 255) / 18%) 55%, transparent); }
 .pool.b { background: radial-gradient(closest-side, rgb(var(--pb, 255 255 255) / 45%), rgb(var(--pb, 255 255 255) / 12%) 55%, transparent); }
+/* Drift moves along the horizon instead of across the clear space above it. */
+.player[data-bg="horizon"] .pool { top: calc(100% - 22vmax); }
 .contours {
   width: 100%;
   height: 100%;
@@ -713,6 +726,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 .editor legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--ink-muted); text-transform: uppercase; letter-spacing: .06em; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .choices.motion { grid-template-columns: repeat(3, 1fr); }
+.choices:not(.motion) .choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .choice { position: relative; display: block; cursor: pointer; }
 .choice input {
   position: absolute;
@@ -745,6 +759,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 }
 .thumbnail canvas, .thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .thumb-glow { background: radial-gradient(70% 90% at 30% 35%, rgb(var(--c, 255 85 0) / 70%), transparent 70%), #08080a; }
+.thumb-horizon { background: radial-gradient(90% 70% at 50% 110%, rgb(var(--c, 255 85 0) / 80%), transparent 80%), #000; }
 .thumb-blur img { filter: blur(6px) brightness(.7); transform: scale(1.25); }
 .thumb-theme { background: radial-gradient(90% 90% at 20% 10%, var(--p-surface), transparent 65%), var(--p-bg); }
 .thumb-theme::after {

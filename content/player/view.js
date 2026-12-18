@@ -419,7 +419,7 @@
       const bgInputs = new Map();
       const bgThumbs = {};
       const bgChoices = el(doc, "div", { className: "choices" });
-      for (const id of ["glow", "blur", "theme", "image"]) {
+      for (const id of ["glow", "horizon", "blur", "theme", "image"]) {
         const input = el(doc, "input", { type: "radio", name: "scx-bg", value: id });
         const thumbNode = el(doc, "div", { className: `thumbnail thumb-${id}` });
         bgThumbs[id] = thumbNode;
@@ -794,7 +794,9 @@
     }
 
     function setGlowColor(rgb) {
-      editor.bgThumbs.glow.style.setProperty("--c", rgb ? `${rgb.r} ${rgb.g} ${rgb.b}` : "255 85 0");
+      for (const id of ["glow", "horizon"]) {
+        editor.bgThumbs[id].style.setProperty("--c", rgb ? `${rgb.r} ${rgb.g} ${rgb.b}` : "255 85 0");
+      }
     }
 
     function emitVisual(partial, commit) {
