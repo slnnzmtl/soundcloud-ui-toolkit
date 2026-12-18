@@ -249,7 +249,7 @@ test("LRC is parsed into sorted lines and the sung line is found by time", () =>
       { timeSec: 12.5, text: "second" },
       { timeSec: 20, text: "" },
       { timeSec: 30, text: "twice" },
-      { timeSec: 40, text: "word by word" },
+      { timeSec: 40, text: "word by word", parts: [{ timeSec: 40.1, text: "word" }, { timeSec: 41, text: "by word" }] },
       { timeSec: 62.345, text: "twice" },
     ]
   );
@@ -259,6 +259,27 @@ test("LRC is parsed into sorted lines and the sung line is found by time", () =>
   assert.equal(lyricsUtil.lineAt(lines, 999), 5);
   assert.equal(lyricsUtil.lineAt([], 5), -1);
   assert.deepEqual(JSON.parse(JSON.stringify(lyricsUtil.parseLrc(null))), []);
+});
+
+test("word starts come from word stamps, or are spread over the line by length", () => {
+  const { lyricsUtil } = loadPlayerPure();
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const [stamped] = lyricsUtil.parseLrc("[00:40.00] <00:40.10>word <00:41.00>by word <00:43.00>");
+  assert.equal(stamped.endSec, 43);
+  assert.deepEqual(plain(lyricsUtil.wordTimes(stamped, 50)), [
+    { text: "word", timeSec: 40.1, endSec: 41 },
+    { text: "by", timeSec: 41, endSec: 41.75 },
+    { text: "word", timeSec: 41.75, endSec: 43 },
+  ]);
+  // No stamps: "aa bbbb" takes 8 x 0.12s, or only until the next line if that is sooner.
+  const times = (next) => lyricsUtil.wordTimes({ timeSec: 10, text: "aa bbbb" }, next).map((w) => Number(w.timeSec.toFixed(3)));
+  assert.deepEqual(plain(times(null)), [10, 10.36]);
+  assert.equal(Number(lyricsUtil.wordTimes({ timeSec: 10, text: "aa bbbb" }, null)[1].endSec.toFixed(3)), 10.96);
+  assert.deepEqual(plain(times(10.4)), [10, 10.15]);
+  // Stamps that fall outside the line (a repeated line) are not trusted.
+  assert.deepEqual(plain(lyricsUtil.wordTimes({ ...stamped, timeSec: 90 }, 100).map((w) => w.text)), ["word", "by", "word"]);
+  assert.equal(lyricsUtil.wordTimes({ ...stamped, timeSec: 90 }, 100)[0].timeSec, 90);
+  assert.deepEqual(plain(lyricsUtil.wordTimes({ timeSec: 5, text: "" }, 9)), []);
 });
 
 test("lyrics searches clean SoundCloud titles and try the artist in the title first", () => {
@@ -339,6 +360,7 @@ test("player settings have documented defaults and sanitize enums and ranges", (
     playerSpeed: 99,
     playerIntensity: -4,
     playerDim: "50",
+    playerScale: 900,
   });
   assert.equal(merged.playerEnabled, true);
   assert.equal(merged.playerBackground, "glow");
@@ -346,6 +368,8 @@ test("player settings have documented defaults and sanitize enums and ranges", (
   assert.equal(merged.playerSpeed, 1.5);
   assert.equal(merged.playerIntensity, 0);
   assert.equal(merged.playerDim, 45);
+  assert.equal(merged.playerScale, 200);
+  assert.equal(S.sanitizePlayerNumber("playerScale", undefined), 100);
   assert.equal(S.sanitizePlayerNumber("playerSpeed", 0.123), 0.5);
   assert.equal(S.sanitizePlayerNumber("playerSpeed", 1.234), 1.23);
   assert.equal(S.sanitizePlayerNumber("playerDim", 33.6), 34);

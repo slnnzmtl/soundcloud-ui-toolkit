@@ -105,10 +105,14 @@ playlist, station, remove. Each action presses SoundCloud's own control; when
 that needs a SoundCloud dialog or page, the player closes to show it.
 
 **Lyrics** (microphone icon, next to the queue button) shows the song's words
-below the player, a few lines at a time: the line being sung is large, the one
-before and up to three after are dimmed. Click a line to jump there. Lyrics come
-from [LRCLIB](https://lrclib.net); when it only has unsynced text, the first
-lines are shown without highlighting. Lyrics and the queue take each other's
+below the player, four lines at a time: the line being sung is large with its
+current word lit, the one before and the two after are dimmed. The list glides
+along with the song; scroll it yourself to read ahead and it follows again a few
+seconds later. Click a line to jump there. Lyrics come from
+[LRCLIB](https://lrclib.net). Word timing uses the lyrics' own word stamps when
+they have them and is otherwise estimated from each line's length. When LRCLIB
+only has unsynced text, it is shown as a plain scrolling list without
+highlighting. Lyrics and the queue take each other's
 place; the choice is remembered and starts off. While lyrics are on, the track's
 title, artist and length are sent to LRCLIB (see PRIVACY.md).
 
@@ -122,8 +126,10 @@ title, artist and length are sent to LRCLIB (see PRIVACY.md).
 | Tab | Moves between player controls only |
 
 **Visuals** (sliders icon): background (Cover glow, Blurred artwork, Toolkit
-theme, My image), motion (Still, Drift, Contours, Spectrum, Scope, Warp), speed, intensity
-and background dimming. Spectrum, Scope and Warp are Winamp-style visuals that
+theme, My image), motion (Still, Drift, Contours, Spectrum, Scope, Warp), speed, intensity,
+background dimming and player size (75–200%). The size applies to the artwork, details,
+lyrics and queue together, and stops growing where the player with its lyrics
+would no longer fit the window (needs Chrome 128 or newer). Spectrum, Scope and Warp are Winamp-style visuals that
 follow the playing sound; if it can't be read (protected tracks, or a tab
 opened before the extension was installed or updated) a simulated beat stands
 in. Motion pauses while playback is paused, while the tab is hidden and when

@@ -111,6 +111,23 @@
     return svg;
   }
 
+  /**
+   * The player is sized with CSS zoom. Chrome 128 is the first to measure
+   * zoomed boxes in viewport pixels, and the first with currentCSSZoom; before
+   * it the player keeps its normal size.
+   */
+  const CAN_SCALE = Boolean(global.Element && "currentCSSZoom" in global.Element.prototype);
+  /** Viewport pixels per CSS pixel inside `node`. */
+  NS.zoomOf = (node) => node.currentCSSZoom || 1;
+  /** A little longer than the size transition in styles.js. */
+  const SIZING_MS = 450;
+  /** Space the player with open lyrics takes at 100%, beside or above its details, below the top bar. */
+  const FIT = Object.freeze({
+    top: 66,
+    wide: Object.freeze({ width: 676, height: 520 }),
+    stacked: Object.freeze({ width: 340, height: 756 }),
+  });
+
   function el(doc, tag, attrs, children) {
     const node = doc.createElement(tag);
     if (attrs) {
@@ -379,7 +396,7 @@
       if (animate && !player.classList.contains("reduced")) {
         const shift = from - artWrap.getBoundingClientRect().top;
         if (Math.abs(shift) >= 1) {
-          stageGlide = stage.animate([{ transform: `translateY(${shift}px)` }, { transform: "none" }], GLIDE);
+          stageGlide = stage.animate([{ transform: `translateY(${shift / NS.zoomOf(stage)}px)` }, { transform: "none" }], GLIDE);
           panel.travel(shift);
         }
       }
@@ -453,6 +470,9 @@
       const speed = slider("playerSpeed", "Speed", "50", "150", "5", (v) => `${Number((v / 100).toFixed(2))}×`);
       const intensity = slider("playerIntensity", "Intensity", "0", "100", "1", (v) => `${v}%`);
       const dim = slider("playerDim", "Background dimming", "0", "100", "1", (v) => `${v}%`);
+      const size = slider("playerScale", "Player size", "75", "200", "5", (v) => `${v}%`);
+      size.field.hidden = !CAN_SCALE;
+      const sizeHint = el(doc, "p", { className: "hint", hidden: true });
       const reset = el(doc, "button", { type: "button", className: "reset", text: "Reset visuals" });
 
       const node = el(
@@ -467,6 +487,8 @@
           speed.field,
           intensity.field,
           dim.field,
+          size.field,
+          sizeHint,
           reset,
         ]
       );
@@ -478,7 +500,8 @@
         bgThumbs,
         motionInputs,
         imageHint,
-        sliders: [speed, intensity, dim],
+        sliders: [speed, intensity, dim, size],
+        sizeHint,
         speed,
         intensity,
         dim,
@@ -691,8 +714,42 @@
 
     // --- Visual settings ---------------------------------------------------------
 
+    /**
+     * Size the stage and the panel below it together. Enlarging stops where
+     * the player with its lyrics still fits the window; the same limit holds
+     * with the panels closed, so opening one never changes the size.
+     * @param {boolean} [smooth] ease to the new size; a window resize does not
+     */
+    let sizingTimer = null;
+    function applyScale(smooth) {
+      const wanted = CAN_SCALE && visual ? (visual.playerScale || 100) / 100 : 1;
+      const width = player.clientWidth;
+      const height = player.clientHeight;
+      if (!width || !height) {
+        return; // not laid out yet; the observer calls again
+      }
+      const wide = width >= FIT.wide.width;
+      const fit = wide ? FIT.wide : FIT.stacked;
+      const limit = Math.max(1, Math.min(width / fit.width, (height - FIT.top) / fit.height));
+      const scale = Math.min(wanted, limit);
+      const before = player.style.getPropertyValue("--scale");
+      if (smooth && before && before !== scale.toFixed(3) && !player.classList.contains("reduced")) {
+        player.classList.add("sizing");
+        clearLater(sizingTimer);
+        sizingTimer = later(() => player.classList.remove("sizing"), SIZING_MS);
+      }
+      player.style.setProperty("--scale", scale.toFixed(3));
+      player.classList.toggle("stacked", width / scale < FIT.wide.width);
+      const capped = wanted > scale + 0.005;
+      editor.sizeHint.hidden = !capped;
+      editor.sizeHint.textContent = capped ? `This window has room for ${Math.floor(scale * 100)}%.` : "";
+    }
+    const sizeObserver = new view.ResizeObserver(() => applyScale(false));
+    sizeObserver.observe(player);
+
     function setVisualSettings(next, extra) {
       visual = { ...next };
+      applyScale(true);
       imageAvailable = Boolean(extra && extra.imageAvailable);
       for (const [id, input] of editor.bgInputs) {
         input.checked = id === next.playerBackground;
@@ -742,6 +799,9 @@
 
     function emitVisual(partial, commit) {
       visual = { ...visual, ...partial };
+      if ("playerScale" in partial) {
+        applyScale(true);
+      }
       options.onVisualChange(partial, commit);
     }
 
@@ -1200,6 +1260,7 @@
         img.removeAttribute("src");
       }
       artImages = [];
+      sizeObserver.disconnect();
       queue.destroy();
       host.remove();
     }

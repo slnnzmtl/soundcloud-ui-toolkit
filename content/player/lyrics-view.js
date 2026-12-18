@@ -1,6 +1,8 @@
 /**
- * Standalone player — lyrics below the player: a few bare lines around the
- * one being sung, no card and no scrolling.
+ * Standalone player — lyrics below the player: a short scrolling list, four
+ * bare lines in view, that glides to the line being sung and lights its
+ * current word. It can be scrolled by hand; it then waits a moment before
+ * following the song again.
  *
  * Renders the plain state lyrics.js reports. Lyric text is only ever written
  * with textContent.
@@ -11,9 +13,14 @@
   }
   const NS = (global.__scxPlayer = global.__scxPlayer || {});
 
-  /** Lines kept in view: this many already sung, the current one, and these upcoming. */
+  /** Lines in view: this many already sung, the current one, and two upcoming (styles.js sizes the box). */
   const BEFORE = 1;
-  const AFTER = 3;
+  /** A line's row plus the gap below it, in px. Must match .lyrics-line / .lyrics-lines in styles.js. */
+  const PITCH = 36;
+  /** After the listener scrolls, leave the list alone this long. */
+  const HOLD_MS = 3000;
+  /** A line takes its place this early: the glide and the growth take a moment to read. */
+  const LEAD_SEC = 0.15;
   const GAP_MARK = "\u266A";
 
   const MESSAGES = Object.freeze({
@@ -34,14 +41,21 @@
   function createLyricsPanel(options) {
     const { document: doc, player } = options;
     const { el } = NS.dom;
-    const { lineAt } = NS.lyricsUtil;
-
-    /** @type {Map<number, HTMLLIElement>} line index → node */
-    const shown = new Map();
+    const view = doc.defaultView;
+    const { lineAt, wordTimes } = NS.lyricsUtil;
+    /** @type {HTMLLIElement[]} one per line */
+    let items = [];
     let state = { status: "idle", lines: [] };
     let open = false;
     let active = -2;
     let time = 0;
+    /** Word starts of the current line, and its word nodes. */
+    let words = [];
+    let wordNodes = [];
+    let word = -2;
+    /** The listener scrolled: when the list may follow again, and whether it has fallen behind. */
+    let holdUntil = 0;
+    let behind = false;
 
     const list = el(doc, "ol", { className: "lyrics-lines" });
     const message = el(doc, "p", { className: "lyrics-message", role: "status", hidden: true });
@@ -59,58 +73,105 @@
 
     retry.addEventListener("click", () => options.onRetry());
 
-    function createLine(index) {
-      const line = state.lines[index];
-      const button = el(doc, "button", { type: "button", className: "lyrics-line", text: line.text || GAP_MARK });
+    const hold = () => {
+      holdUntil = view.performance.now() + HOLD_MS;
+    };
+    list.addEventListener("wheel", hold, { passive: true });
+    list.addEventListener("touchmove", hold, { passive: true });
+    list.addEventListener("keydown", (event) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (!step) {
+        return;
+      }
+      // One line is in the tab order; the arrows walk the rest.
+      const buttons = [...list.querySelectorAll(".lyrics-line:not(:disabled)")];
+      const next = buttons[buttons.indexOf(panel.getRootNode().activeElement) + step];
+      if (next) {
+        event.preventDefault();
+        hold();
+        next.focus();
+      }
+    });
+
+    const textOf = (item) => item.firstChild.firstChild;
+
+    function createLine(line) {
+      const button = el(doc, "button", { type: "button", className: "lyrics-line", tabindex: -1 }, [
+        el(doc, "span", { className: "lyrics-text", text: line.text || GAP_MARK }),
+      ]);
       if (typeof line.timeSec === "number") {
-        button.addEventListener("click", () => options.onSeek(line.timeSec));
+        button.addEventListener("click", () => {
+          holdUntil = 0;
+          options.onSeek(line.timeSec);
+        });
       } else {
         button.disabled = true;
       }
       return el(doc, "li", {}, [button]);
     }
 
-    /** Show lines first..last, keeping the nodes that stay so they can ease. */
-    function draw(first, last) {
-      const hadFocus = panel.contains(panel.getRootNode().activeElement);
-      for (const [index, item] of shown) {
-        if (index < first || index > last) {
-          item.remove();
-          shown.delete(index);
-        }
+    /** Bring the current line to its place: second from the top. */
+    function follow(smooth) {
+      if (view.performance.now() < holdUntil) {
+        behind = true;
+        return;
       }
-      for (let index = first; index <= last; index += 1) {
-        let item = shown.get(index);
-        if (!item) {
-          item = createLine(index);
-          shown.set(index, item);
-        }
-        const button = item.firstChild;
-        const current = index === active;
-        item.classList.toggle("sung", active >= 0 && index < active);
-        item.classList.toggle("current", current);
-        if (current) {
-          button.setAttribute("aria-current", "true");
-        } else {
-          button.removeAttribute("aria-current");
-        }
-        if (list.children[index - first] !== item) {
-          list.insertBefore(item, list.children[index - first] || null);
-        }
+      behind = false;
+      const still = player.classList.contains("reduced") || view.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Counted, not measured: rows above the current line all have the same
+      // height, while measured positions shift as the last line shrinks.
+      list.scrollTo({ top: Math.max(0, active - BEFORE) * PITCH, behavior: smooth && !still ? "smooth" : "instant" });
+    }
+
+    function setActive(index) {
+      const old = items[active];
+      if (old) {
+        old.classList.remove("current");
+        old.firstChild.removeAttribute("aria-current");
+        textOf(old).textContent = state.lines[active].text || GAP_MARK;
       }
-      if (hadFocus && !panel.contains(panel.getRootNode().activeElement)) {
-        const target = shown.get(active) || shown.get(first);
-        if (target) {
-          target.firstChild.focus({ preventScroll: true });
-        }
+      const tabStop = () => items[Math.max(active, 0)] || items[0];
+      if (!tabStop()) {
+        active = index;
+        return;
+      }
+      tabStop().firstChild.tabIndex = -1;
+      active = index;
+      words = [];
+      wordNodes = [];
+      word = -2;
+      items.forEach((item, i) => item.classList.toggle("sung", i < active));
+      tabStop().firstChild.tabIndex = 0;
+      const item = items[active];
+      if (!item) {
+        return;
+      }
+      item.classList.add("current");
+      item.firstChild.setAttribute("aria-current", "true");
+      const line = state.lines[active];
+      const next = state.lines[active + 1];
+      words = line.text ? wordTimes(line, next ? next.timeSec : null) : [];
+      if (words.length) {
+        // The same text, one node per word.
+        wordNodes = words.map((entry) => el(doc, "span", { className: "lyrics-word", text: entry.text }));
+        textOf(item).replaceChildren(...wordNodes.flatMap((span, i) => (i ? [doc.createTextNode(" "), span] : [span])));
       }
     }
 
-    function follow() {
-      const count = state.lines.length;
-      const first = Math.max(0, active - BEFORE);
-      // Before the first line there is no sung line to show.
-      draw(first, Math.min(count - 1, Math.max(active, 0) + AFTER));
+    /** Light the word being sung; the ones before it settle a little dimmer. */
+    function markWord() {
+      let index = -1;
+      while (index + 1 < words.length && words[index + 1].timeSec <= time) {
+        index += 1;
+      }
+      if (index === word) {
+        return;
+      }
+      word = index;
+      wordNodes.forEach((span, i) => {
+        span.classList.toggle("past", i < index);
+        span.classList.toggle("now", i === index);
+      });
     }
 
     /** @param {number} seconds playback position */
@@ -119,23 +180,25 @@
       if (!open || state.status !== "synced") {
         return;
       }
-      const index = lineAt(state.lines, seconds);
+      const index = lineAt(state.lines, seconds + LEAD_SEC);
       if (index !== active) {
-        active = index;
-        follow();
+        const first = active === -2;
+        setActive(index);
+        follow(!first);
+      } else if (behind) {
+        follow(true);
       }
-    }
-
-    function clearLines() {
-      shown.clear();
-      list.replaceChildren();
-      active = -2;
+      markWord();
     }
 
     /** @param {{ status: string, lines: { timeSec: number | null, text: string }[] }} next */
     function render(next) {
       state = next;
-      clearLines();
+      active = -2;
+      words = [];
+      wordNodes = [];
+      holdUntil = 0;
+      behind = false;
       const text = MESSAGES[state.status] || "";
       message.textContent = text;
       message.hidden = !text;
@@ -143,10 +206,11 @@
       list.hidden = Boolean(text);
       note.textContent = state.status === "plain" ? " \u00B7 not time-synced" : "";
       panel.dataset.status = state.status;
+      items = state.lines.map(createLine);
+      list.replaceChildren(...items);
+      list.scrollTop = 0;
       if (state.status === "synced") {
         setTime(time);
-      } else if (state.status === "plain") {
-        draw(0, Math.min(state.lines.length - 1, BEFORE + AFTER));
       }
     }
 

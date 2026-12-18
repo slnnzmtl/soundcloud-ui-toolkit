@@ -20,9 +20,48 @@
   const NOISE =
     /(?<!\p{L})(prod(uced)?\.?( by)?|free\s?(dl|download)|official|video|audio|lyrics?|premiere|out now|hq|hd|visuali[sz]er|explicit|f(ea)?t\.?|клип|премьера|текст)(?!\p{L})/iu;
 
+  const WORD_STAMP = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/g;
+  /** Seconds a sung character takes when nothing better is known. */
+  const SEC_PER_CHAR = 0.12;
+
+  const stampSec = (match) => Number(match[1]) * 60 + Number(match[2]) + (match[3] ? Number(`0.${match[3]}`) : 0);
+
+  /**
+   * Word-level stamps of an enhanced LRC line: "<00:12.3>two words <00:13.1>more <00:14>".
+   * @returns {{ parts: { timeSec: number | null, text: string }[], endSec: number | null } | null}
+   */
+  function wordParts(body) {
+    const parts = [];
+    let at = null;
+    let last = 0;
+    let endSec = null;
+    let stamp;
+    const take = (until) => {
+      const text = body.slice(last, until).replace(/\s+/g, " ").trim();
+      if (text) {
+        parts.push({ timeSec: at, text });
+      }
+      return Boolean(text);
+    };
+    WORD_STAMP.lastIndex = 0;
+    while ((stamp = WORD_STAMP.exec(body))) {
+      take(stamp.index);
+      at = stampSec(stamp);
+      last = WORD_STAMP.lastIndex;
+    }
+    if (at === null) {
+      return null;
+    }
+    if (!take(body.length)) {
+      endSec = at; // a closing stamp marks where the line ends
+    }
+    return parts.length ? { parts, endSec } : null;
+  }
+
   /**
    * @param {string} text LRC
-   * @returns {{ timeSec: number, text: string }[]} sorted by time
+   * @returns {{ timeSec: number, text: string, parts?: { timeSec: number, text: string }[], endSec?: number }[]}
+   *   sorted by time; `parts` and `endSec` only where the line carries word stamps
    */
   function parseLrc(text) {
     const lines = [];
@@ -31,16 +70,63 @@
       if (!match) {
         continue;
       }
-      // Word-level stamps (<00:12.34>) are not used: timing is per line.
-      const words = match[2].replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, "").replace(/\s+/g, " ").trim();
+      const timed = wordParts(match[2]);
+      const words = match[2].replace(WORD_STAMP, "").replace(/\s+/g, " ").trim();
       STAMP.lastIndex = 0;
       let stamp;
       while ((stamp = STAMP.exec(match[1]))) {
-        const fraction = stamp[3] ? Number(`0.${stamp[3]}`) : 0;
-        lines.push({ timeSec: Number(stamp[1]) * 60 + Number(stamp[2]) + fraction, text: words });
+        const timeSec = stampSec(stamp);
+        const line = { timeSec, text: words };
+        if (timed) {
+          line.parts = timed.parts.map((part) => ({ timeSec: part.timeSec === null ? timeSec : part.timeSec, text: part.text }));
+          if (timed.endSec !== null) {
+            line.endSec = timed.endSec;
+          }
+        }
+        lines.push(line);
       }
     }
     return lines.map((line, order) => ({ line, order })).sort((a, b) => a.line.timeSec - b.line.timeSec || a.order - b.order).map((entry) => entry.line);
+  }
+
+  /**
+   * When each word of a line starts and ends. Word stamps are used where the line has
+   * them; otherwise the words are spread over the line by their length, which
+   * is an estimate.
+   * @param {{ timeSec: number, text: string, parts?: object[], endSec?: number }} line
+   * @param {number | null} nextSec when the following line starts
+   * @returns {{ text: string, timeSec: number, endSec: number }[]}
+   */
+  function wordTimes(line, nextSec) {
+    const limit = typeof nextSec === "number" ? nextSec : Infinity;
+    const stamped =
+      Array.isArray(line.parts) &&
+      line.parts.every(
+        (part, i) => part.timeSec >= line.timeSec - 0.05 && part.timeSec <= limit + 0.05 && (i === 0 || part.timeSec >= line.parts[i - 1].timeSec)
+      );
+    const parts = stamped ? line.parts : [{ timeSec: line.timeSec, text: line.text }];
+    const weight = (word) => word.length + 1;
+    const out = [];
+    parts.forEach((part, i) => {
+      const words = part.text.split(" ").filter(Boolean);
+      const total = words.reduce((sum, word) => sum + weight(word), 0);
+      let end;
+      if (i + 1 < parts.length) {
+        end = parts[i + 1].timeSec;
+      } else if (stamped && typeof line.endSec === "number") {
+        end = line.endSec;
+      } else {
+        end = Math.min(part.timeSec + total * SEC_PER_CHAR, limit);
+      }
+      const span = Math.max(0, end - part.timeSec);
+      let at = part.timeSec;
+      for (const word of words) {
+        const until = at + (span * weight(word)) / total;
+        out.push({ text: word, timeSec: at, endSec: until });
+        at = until;
+      }
+    });
+    return out;
   }
 
   /** Index of the line being sung at `sec`; -1 before the first line. */
@@ -199,6 +285,6 @@
   }
 
   NS.LYRICS_FETCH_MESSAGE = FETCH_MESSAGE;
-  NS.lyricsUtil = Object.freeze({ parseLrc, lineAt, queries, cleanName });
+  NS.lyricsUtil = Object.freeze({ parseLrc, lineAt, wordTimes, queries, cleanName });
   NS.createLyrics = createLyrics;
 })(typeof globalThis !== "undefined" ? globalThis : self);

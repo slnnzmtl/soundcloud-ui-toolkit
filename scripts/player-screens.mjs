@@ -27,7 +27,8 @@ const LYRICS = [
   "Another upcoming line",
   "The last line of the sample",
 ]
-  .map((line, i) => `[0${Math.floor(i / 3)}:${String((i % 3) * 20).padStart(2, "0")}.00] ${line}`)
+  // 24s apart: the screenshot (at 0:50) catches the third line partly sung.
+  .map((line, i) => `[0${Math.floor((i * 24) / 60)}:${String((i * 24) % 60).padStart(2, "0")}.00] ${line}`)
   .join("\n");
 
 const SHOTS = [
@@ -46,6 +47,8 @@ const SHOTS = [
   { name: "narrow-390x844", viewport: [390, 844], settings: { playerBackground: "blur", playerMotion: "drift" } },
   { name: "narrow-editor-390x844", viewport: [390, 844], editor: true, settings: { playerBackground: "glow", playerMotion: "still" } },
   { name: "lyrics-1440", viewport: [1440, 900], track: 1, lyrics: true, settings: { playerBackground: "glow", playerMotion: "scope", playerLyrics: true } },
+  { name: "lyrics-scaled-1440", viewport: [1440, 900], track: 1, lyrics: true, editor: true, settings: { playerBackground: "glow", playerMotion: "scope", playerLyrics: true, playerScale: 150 } },
+  { name: "queue-scaled-1440", viewport: [1440, 900], settings: { playerBackground: "glow", playerQueue: true, playerScale: 150 } },
   { name: "lyrics-390x844", viewport: [390, 844], track: 1, lyrics: true, settings: { playerBackground: "glow", playerMotion: "drift", playerLyrics: true } },
   { name: "zoom-200-720x450", viewport: [720, 450], settings: { playerBackground: "glow", playerMotion: "still" } },
 ];

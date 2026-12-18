@@ -500,6 +500,7 @@
     playerSpeed: Object.freeze([0.5, 1.5]),
     playerIntensity: Object.freeze([0, 100]),
     playerDim: Object.freeze([0, 100]),
+    playerScale: Object.freeze([75, 200]),
   });
   /** Local-only key for the user's imported still (never in sync/page cache). */
   const PLAYER_IMAGE_KEY = "scxPlayerImage";
@@ -525,6 +526,7 @@
     playerSpeed: 1,
     playerIntensity: 35,
     playerDim: 45,
+    playerScale: 100,
   });
 
   /** Visual player keys restored by "Reset visuals" (excludes playerEnabled). */
@@ -534,6 +536,7 @@
     "playerSpeed",
     "playerIntensity",
     "playerDim",
+    "playerScale",
   ]);
 
   /** Setting key → layout class. Boolean coerce/persist/dirty-check and content toggles share this. */

@@ -322,7 +322,7 @@
   }
 
   /**
-   * Clamp a numeric player setting (playerSpeed / playerIntensity / playerDim).
+   * Clamp a numeric player setting (playerSpeed / playerIntensity / playerDim / playerScale).
    * Non-numbers and non-finite values fall back to the default.
    */
   function sanitizePlayerNumber(key, value) {

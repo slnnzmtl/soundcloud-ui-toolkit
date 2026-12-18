@@ -49,8 +49,9 @@
     /** Fade the panel out where it stands; the layout closes up at once. */
     function leave() {
       const box = node.getBoundingClientRect();
+      const zoom = NS.zoomOf(node);
       for (const side of ["top", "left", "width", "height"]) {
-        node.style[side] = `${box[side]}px`;
+        node.style[side] = `${box[side] / zoom}px`;
       }
       node.classList.add("leaving");
       node.inert = true;
@@ -60,10 +61,11 @@
 
     /**
      * Move along with the stage, so the two never cross.
-     * @param {number} shift the stage's old place relative to its new one, px
+     * @param {number} distance the stage's old place relative to its new one, viewport px
      * @param {boolean} open whether the panel is arriving
      */
-    function travel(shift, open) {
+    function travel(distance, open) {
+      const shift = distance / NS.zoomOf(panel);
       const at = new view.DOMMatrix(view.getComputedStyle(panel).transform).m42;
       if (travelling) {
         travelling.cancel();
@@ -399,7 +401,8 @@
     // --- Reordering --------------------------------------------------------------
 
     function dragTop() {
-      const top = drag.y - list.getBoundingClientRect().top + list.scrollTop - drag.grab;
+      // Pointer distances are viewport pixels; rows and scrolling are not.
+      const top = (drag.y - list.getBoundingClientRect().top - drag.grab) / NS.zoomOf(list) + list.scrollTop;
       return Math.max(0, Math.min(top, (state.total - 1) * ROW));
     }
 

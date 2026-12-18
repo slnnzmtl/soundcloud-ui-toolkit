@@ -381,6 +381,8 @@
       /** The track the shown lyrics belong to. */
       let lyricsTrack = null;
       let lyricsFrame = 0;
+      /** How far the audio's position may sit from the bar's and still be believed. */
+      const LYRICS_CLOCK_SLACK_SEC = 1.5;
       let lastSnap = initialSnap;
 
       function setLyrics(open, animate = true) {
@@ -429,11 +431,33 @@
         }
       }
 
+      /** The playing audio's own position (audio-tap.js), or null when the page gives none. */
+      function audioClock() {
+        let seconds = null;
+        const onTime = (event) => {
+          seconds = typeof event.detail === "number" && Number.isFinite(event.detail) ? event.detail : null;
+        };
+        doc.addEventListener("scx-audio-time", onTime);
+        doc.dispatchEvent(new CustomEvent("scx-audio-clock"));
+        doc.removeEventListener("scx-audio-time", onTime);
+        return seconds;
+      }
+
       function lyricsPosition() {
         if (pendingSeek && pendingSeek.identity === lastSnap.identity) {
           return pendingSeek.target;
         }
-        return NS.util.estimateElapsed(lastSnap, view.performance.now()) || 0;
+        // The bar counts whole seconds and its updates arrive late, so on its
+        // own it runs up to a second behind the music. The audio's position is
+        // exact; it is used wherever the two roughly agree.
+        const fromBar = NS.util.estimateElapsed(lastSnap, view.performance.now()) || 0;
+        if (lastSnap.playbackState === "playing") {
+          const exact = audioClock();
+          if (exact !== null && Math.abs(exact - fromBar) <= LYRICS_CLOCK_SLACK_SEC) {
+            return exact;
+          }
+        }
+        return fromBar;
       }
 
       function lyricsTick() {

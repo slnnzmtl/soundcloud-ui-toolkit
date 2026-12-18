@@ -110,7 +110,7 @@
 .contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Quieter behind the artwork, title and waveform so they stay readable. */
 .winamp {
-  --quiet: linear-gradient(90deg, #000 calc(50% - 600px), rgb(0 0 0 / 40%) calc(50% - 400px), rgb(0 0 0 / 40%) calc(50% + 400px), #000 calc(50% + 600px));
+  --quiet: linear-gradient(90deg, #000 calc(50% - 600px * var(--scale, 1)), rgb(0 0 0 / 40%) calc(50% - 400px * var(--scale, 1)), rgb(0 0 0 / 40%) calc(50% + 400px * var(--scale, 1)), #000 calc(50% + 600px * var(--scale, 1)));
   -webkit-mask-image: var(--quiet);
   mask-image: var(--quiet);
 }
@@ -354,14 +354,22 @@ button, .btn {
 .btn.queue-toggle[aria-expanded="true"],
 .btn.queue-toggle[aria-expanded="true"]:hover { background: var(--ink); color: var(--paper); box-shadow: none; }
 
+/* Player size: the stage and the panel below it grow and shrink as one.
+   --scale is set by view.js from the Player size setting and the window. */
+.stage, .queue-zone, .lyrics-zone { zoom: var(--scale, 1); }
+/* Only while the setting changes: opening and window resizes are immediate. */
+.player.sizing .stage, .player.sizing .queue-zone, .player.sizing .lyrics-zone { transition: zoom .38s var(--enter); }
+.player.sizing .top { transition: margin-bottom .38s var(--enter); }
+
 /* Queue: the player moves up and the panel follows below it, centred together.
    --block is their height with a full panel (artwork 220, gap 28, panel 460),
-   so the player does not move again when the rows arrive. 64px is the top bar. */
+   so the player does not move again when the rows arrive. 64px is the top bar.
+   The space sits on the top bar, outside the scaled stage. */
 .player.queue-on .fg { display: grid; grid-template-rows: auto auto minmax(280px, 1fr); }
-.player.queue-on .top { align-self: start; }
-.player.queue-on .stage { --block: 708px; padding: max(8px, calc((100vh - var(--block)) / 2 - 64px)) 24px 0; }
+.player.queue-on .top { --block: 708px; align-self: start; margin-bottom: max(8px, calc((100vh - var(--block) * var(--scale, 1)) / 2 - 64px)); }
+.player.queue-on .stage { padding: 0 24px; }
 /* The details wrap below the artwork here. */
-@media (max-width: 675px) { .player.queue-on .stage { --block: 940px; } }
+.player.stacked.queue-on .top { --block: 940px; }
 .queue-zone {
   min-height: 0;
   width: 100%;
@@ -374,9 +382,10 @@ button, .btn {
    neither takes space nor extends the scroll area. */
 .queue-zone.leaving, .lyrics-zone.leaving { position: fixed; max-width: none; margin: 0; overflow: visible; }
 
-/* Lyrics: a few bare lines under the player, the two centred together on the
-   screen. The lines' box has a fixed height, so the player stays put while
-   they change. 64px below balances the top bar. */
+/* Lyrics: a short scrolling list under the player, the two centred together
+   on the screen. The list's box has a fixed height (four lines: three rows
+   and the taller current one), so the player stays put while it scrolls.
+   64px below balances the top bar. */
 .player.lyrics-on .stage { flex: 0 0 auto; margin-top: auto; padding-bottom: 0; }
 .lyrics-zone {
   flex: 0 0 auto;
@@ -392,44 +401,58 @@ button, .btn {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  height: 284px;
+  gap: 2px;
+  height: 166px;
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   list-style: none;
+  -webkit-mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 6px), transparent);
+  mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 6px), transparent);
 }
-.lyrics-lines li { max-width: 100%; animation: fade-in .3s ease-out; }
+/* Room for the last line to reach its place, second from the top. */
+.lyrics-lines::after { content: ""; flex: 0 0 70px; }
+.lyrics-lines li { flex: 0 0 auto; max-width: 100%; }
+/* Row heights are fixed: lyrics-view.js counts rows to place the scroll. */
 .lyrics-line {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   max-width: 100%;
-  min-height: 44px;
-  padding: 2px 16px;
+  height: 34px;
+  padding: 0 16px;
   border-radius: var(--radius-sm);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: 18px;
   font-weight: 500;
   line-height: 1.25;
   color: var(--ink-muted);
-  transition: color .3s ease, font-size .3s var(--enter);
+  transition: color .3s ease, height .3s var(--enter), font-size .3s var(--enter);
 }
+.lyrics-text { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lyrics-line:disabled { cursor: default; }
 .lyrics-line:hover:not(:disabled) { color: var(--ink); }
-.sung .lyrics-line { color: color-mix(in srgb, var(--ink) 52%, transparent); }
+.sung .lyrics-line { color: color-mix(in srgb, var(--ink) 30%, transparent); }
 .current .lyrics-line {
+  height: 58px;
+  font-size: clamp(20px, 1.7vw, 22px);
+  font-weight: 700;
+  color: var(--ink);
+}
+.current .lyrics-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
   text-wrap: balance;
-  font-size: clamp(22px, 2.4vw, 30px);
-  font-weight: 700;
-  color: var(--ink);
 }
-.lyrics-message { height: 284px; margin: 0; display: grid; place-items: center; font-size: 14px; color: var(--ink-muted); }
-.lyrics[data-status="error"] .lyrics-message { height: 232px; }
+/* The current line's words: the one being sung is lit, sung ones settle. */
+.lyrics-word { color: color-mix(in srgb, var(--ink) 46%, transparent); transition: color .18s ease; }
+.lyrics-word.past { color: color-mix(in srgb, var(--ink) 80%, transparent); }
+.lyrics-word.now { color: var(--ink); }
+.lyrics-message { height: 166px; margin: 0; display: grid; place-items: center; font-size: 14px; color: var(--ink-muted); }
+.lyrics[data-status="error"] .lyrics-message { height: 114px; }
 .lyrics-retry {
   height: 44px;
   margin-bottom: 8px;

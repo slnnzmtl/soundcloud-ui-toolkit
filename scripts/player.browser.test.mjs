@@ -1437,10 +1437,30 @@ const lyricsStub = (page, response, delay = 0) =>
   page.evaluate(([r, d]) => Object.assign(window.__stub, { lyricsResponse: r, lyricsDelay: d }), [response, delay]);
 const lyricsMessages = (page) =>
   page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-lyrics-fetch"));
+/** The lines in view (the list scrolls), the current one marked ">". */
 const lyricLines = (page) =>
-  inPlayer(page, (root) =>
-    [...root.querySelectorAll(".lyrics-line")].map((b) => (b.getAttribute("aria-current") ? `>${b.textContent}` : b.textContent))
-  );
+  inPlayer(page, (root) => {
+    const box = root.querySelector(".lyrics-lines").getBoundingClientRect();
+    return [...root.querySelectorAll(".lyrics-line")]
+      .filter((b) => {
+        const r = b.getBoundingClientRect();
+        const mid = (r.top + r.bottom) / 2;
+        return mid > box.top && mid < box.bottom;
+      })
+      .map((b) => (b.getAttribute("aria-current") ? `>${b.textContent}` : b.textContent));
+  });
+/** Waits for the scroll to bring exactly these lines into view. */
+async function linesInView(page, expected) {
+  let seen;
+  for (let i = 0; i < 60; i += 1) {
+    seen = await lyricLines(page);
+    if (JSON.stringify(seen) === JSON.stringify(expected)) {
+      break;
+    }
+    await page.waitForTimeout(50);
+  }
+  assert.deepEqual(seen, expected);
+}
 const lyricsSettled = (root) =>
   [".player", ".fg", ".stage", ".art-wrap", ".lyrics"].every((sel) => root.querySelector(sel).getAnimations().every((a) => a instanceof CSSTransition));
 
@@ -1450,7 +1470,7 @@ async function openLyrics(page, index = 1, response = { ok: true, synced: LRC, p
   await page.locator(".lyrics-toggle").click();
 }
 
-test("the lyrics toggle asks once, follows the song with at most five lines and is remembered", async (t) => {
+test("the lyrics toggle asks once, follows the song four lines at a time and is remembered", async (t) => {
   const { page, errors } = await setup(t);
   await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
   await openPlayer(page, 1);
@@ -1461,13 +1481,13 @@ test("the lyrics toggle asks once, follows the song with at most five lines and 
   assert.deepEqual(await lyricsMessages(page), [
     { type: "scx-lyrics-fetch", title: "Short Track", artist: await text(page, ".artist"), durationSec: 134 },
   ]);
-  assert.deepEqual(await lyricLines(page), [">Line 0", "Line 1", "Line 2", "Line 3"]);
+  await linesInView(page, [">Line 0", "Line 1", "Line 2", "Line 3"]);
   await page.evaluate(() => window.sim.advance(25));
   await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 2");
-  assert.deepEqual(await lyricLines(page), ["Line 1", ">Line 2", "Line 3", "Line 4", "Line 5"]);
+  await linesInView(page, ["Line 1", ">Line 2", "Line 3", "Line 4"]);
   await page.evaluate(() => window.sim.advance(40));
   await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 6");
-  assert.deepEqual(await lyricLines(page), ["Line 5", ">Line 6"]);
+  await linesInView(page, ["Line 5", ">Line 6"]);
   assert.equal(await page.locator(".lyrics-toggle").getAttribute("aria-expanded"), "true");
   assert.equal(await text(page, ".lyrics-foot"), "Lyrics from LRCLIB");
   // The player and the lines are centred on the screen together.
@@ -1492,14 +1512,14 @@ test("the lyrics toggle asks once, follows the song with at most five lines and 
 test("clicking a lyric line seeks there once", async (t) => {
   const { page, errors } = await setup(t);
   await openLyrics(page);
-  await until(page, (root) => root.querySelectorAll(".lyrics-line").length === 4);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   await inPlayer(page, (root) => root.querySelectorAll(".lyrics-line")[3].click());
   await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 3");
   await page.waitForTimeout(150);
   const s = await sim(page);
   assert.equal((await counts(page)).seek, 1);
   assert.ok(Math.abs(s.elapsed - 30) <= 2, `elapsed ${s.elapsed}`);
-  assert.deepEqual(await lyricLines(page), ["Line 2", ">Line 3", "Line 4", "Line 5", "Line 6"]);
+  await linesInView(page, ["Line 2", ">Line 3", "Line 4", "Line 5"]);
   noErrors(errors);
 });
 
@@ -1565,6 +1585,145 @@ test("missing lyrics, instrumentals and failures are said plainly; a failure can
   await inPlayer(page, (root) => root.querySelector(".lyrics-retry").click());
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-retry").hidden), true);
+  noErrors(errors);
+});
+
+test("the current word is lit, and a hand scroll is left alone for a moment", async (t) => {
+  const { page, errors } = await setup(t);
+  const synced = "[00:00.00] Zero\n[00:10.00] <00:10.00>One <00:12.00>two <00:14.00>three <00:16.00>\n" + LRC.split("\n").slice(2).join("\n");
+  await openLyrics(page, 1, { ok: true, synced, plain: null, instrumental: false });
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.evaluate(() => window.sim.advance(13));
+  await until(page, (root) => root.querySelector(".lyrics-word.now")?.textContent === "two");
+  assert.deepEqual(
+    await inPlayer(page, (root) => [...root.querySelectorAll(".lyrics-word")].map((w) => `${w.className.replace("lyrics-word", "").trim()}:${w.textContent}`)),
+    ["past:One", "now:two", ":three"]
+  );
+  assert.equal(await inPlayer(page, (root) => root.querySelector("[aria-current]").textContent), "One two three");
+  await linesInView(page, ["Zero", ">One two three", "Line 2", "Line 3"]);
+  // Scrolled by hand to the end: the next line does not pull the list back at once.
+  await page.locator(".lyrics-lines").hover();
+  await page.mouse.wheel(0, 600);
+  await until(page, (root) => root.querySelector(".lyrics-lines").scrollTop > 150);
+  await page.evaluate(() => window.sim.advance(10));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 2");
+  assert.ok(await inPlayer(page, (root) => root.querySelector(".lyrics-lines").scrollTop > 150));
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".lyrics-word").length), 2, "only the current line is split into words");
+  await page.waitForTimeout(3000);
+  await linesInView(page, ["One two three", ">Line 2", "Line 3", "Line 4"]);
+  noErrors(errors);
+});
+
+test("lyrics follow the audio's own position where it agrees with the bar", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => {
+    window.__audioTime = 9.2;
+    document.addEventListener("scx-audio-clock", () =>
+      document.dispatchEvent(new CustomEvent("scx-audio-time", { detail: window.__audioTime }))
+    );
+  });
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.evaluate(() => window.sim.advance(9));
+  // The bar says 0:09 and its guess would pass 0:10 within a second; the audio says 9.2s.
+  await page.waitForTimeout(1300);
+  assert.equal(await inPlayer(page, (root) => root.querySelector("[aria-current]").textContent), "Line 0");
+  // An audio position far from the bar is not believed.
+  await page.evaluate(() => (window.__audioTime = 80));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 1");
+  noErrors(errors);
+});
+
+const scaleOf = (page) => inPlayer(page, (root) => Number(root.querySelector(".player").style.getPropertyValue("--scale")));
+
+test("the player size scales the player and its lyrics together and is saved", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await until(page, lyricsSettled);
+  const sizes = () =>
+    inPlayer(page, (root) =>
+      [".art-wrap", ".rail", ".lyrics-lines", ".lyrics-toggle"].map((sel) => root.querySelector(sel).getBoundingClientRect().height)
+    );
+  const before = await sizes();
+  await inPlayer(page, (root) => {
+    const size = root.querySelector("#scx-playerScale");
+    size.value = "140";
+    size.dispatchEvent(new Event("input", { bubbles: true }));
+    size.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  // It eases there rather than jumping, and the stage and lyrics stay in step.
+  const steps = await inPlayer(page, async (root) => {
+    const seen = [];
+    for (let i = 0; i < 60; i += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      seen.push([root.querySelector(".stage"), root.querySelector(".lyrics-zone")].map((node) => node.currentCSSZoom));
+    }
+    return seen;
+  });
+  assert.ok(steps.filter(([stage]) => stage > 1.01 && stage < 1.39).length >= 3, JSON.stringify(steps));
+  assert.ok(steps.every(([stage, zone]) => Math.abs(stage - zone) < 0.01), JSON.stringify(steps));
+  await until(page, (root) => !root.querySelector(".player").classList.contains("sizing"));
+  (await sizes()).forEach((size, i) => assert.ok(Math.abs(size / before[i] - 1.4) < 0.02, `${i}: ${before[i]} -> ${size}`));
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerScale === 140);
+  // The lyrics still scroll to the right place.
+  await page.evaluate(() => window.sim.advance(35));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 3");
+  await linesInView(page, ["Line 2", ">Line 3", "Line 4", "Line 5"]);
+  await inPlayer(page, (root) => root.querySelector(".reset").click());
+  assert.equal(await scaleOf(page), 1);
+  noErrors(errors);
+});
+
+test("an enlarged player never outgrows the window", async (t) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, { width: 600, height: 900 }, { width: 390, height: 844 }]) {
+    const { page, errors } = await setup(t, { viewport, reducedMotion: "reduce", settings: { enabled: true, playerScale: 200 } });
+    await openLyrics(page);
+    await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+    await until(page, (root) => getComputedStyle(root.querySelector(".stage")).flexGrow === "0");
+    const box = await inPlayer(page, (root) => {
+      const fg = root.querySelector(".fg");
+      return {
+        scrollW: fg.scrollWidth,
+        clientW: fg.clientWidth,
+        scrollH: fg.scrollHeight,
+        clientH: fg.clientHeight,
+        hint: root.querySelector(".hint:not([hidden])")?.textContent,
+      };
+    });
+    const scale = await scaleOf(page);
+    const tag = JSON.stringify({ viewport, scale, box });
+    assert.ok(scale >= 1 && scale < 2, tag);
+    assert.ok(box.scrollW <= box.clientW, tag);
+    assert.ok(scale === 1 || box.scrollH <= box.clientH, tag);
+    assert.equal(box.hint, `This window has room for ${Math.floor(scale * 100)}%.`, tag);
+    noErrors(errors);
+  }
+  // Follows the window when it is resized.
+  const { page } = await setup(t, { settings: { enabled: true, playerScale: 150 } });
+  await openPlayer(page, 1);
+  assert.equal(await scaleOf(page), 1.5);
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await until(page, (root) => Number(root.querySelector(".player").style.getPropertyValue("--scale")) < 1.2);
+});
+
+test("a queue row lands where it is dropped in an enlarged player", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerScale: 140 } });
+  await openQueue(page, 8, 3);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  await inPlayer(page, (root) => (root.querySelector(".queue-list").scrollTop = 0));
+  await until(page, queueFilled);
+  assert.equal(await scaleOf(page), 1.4);
+  await dragRow(page, 2, 4);
+  // The held row stays under the pointer.
+  const target = await inPlayer(page, (root) => {
+    const list = root.querySelector(".queue-list").getBoundingClientRect();
+    const row = root.querySelector(".queue-row.dragging").getBoundingClientRect();
+    return (row.top - list.top) / row.height;
+  });
+  assert.ok(Math.abs(target - 3) < 0.1, `row offset ${target}`);
+  await page.mouse.up();
+  assert.deepEqual(await nativeOrder(page), [1, 3, 4, 2, 5, 6, 7, 8]);
   noErrors(errors);
 });
 

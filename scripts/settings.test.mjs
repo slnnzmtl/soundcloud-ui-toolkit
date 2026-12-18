@@ -144,6 +144,7 @@ const PLAYER_CANONICAL = Object.freeze({
   playerSpeed: 1,
   playerIntensity: 35,
   playerDim: 45,
+  playerScale: 100,
 });
 
 test("getSettings migrates legacy theme aliases into sync storage", async () => {
@@ -1395,6 +1396,21 @@ test("content paintRoot applies and clears custom variables", () => {
   assert.match(content, /applyDocumentHero\(root, settings\)/);
   assert.match(content, /paintDocumentFont\(root, settings/);
   assert.match(content, /isCustomThemeId\(theme\)/);
+});
+
+// Chrome disables an extension on update, until the user accepts again, when
+// the new version asks for more at install time. Anything new must be optional.
+test("install-time permissions are the ones 1.5.1 shipped with", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.deepEqual(manifest.permissions, ["storage", "scripting", "webNavigation"]);
+  assert.deepEqual(manifest.host_permissions, [
+    "https://soundcloud.com/*",
+    "https://fonts.googleapis.com/*",
+    "https://fonts.gstatic.com/*",
+  ]);
+  for (const entry of manifest.content_scripts) {
+    assert.deepEqual(entry.matches, ["https://soundcloud.com/*"]);
+  }
 });
 
 test("manifest allows Google Fonts host permissions", () => {
