@@ -3,6 +3,8 @@
     THEME_GROUPS,
     RADII,
     RADIUS_LABELS,
+    HERO_BACKGROUND_STYLES,
+    HERO_WAVEFORM_STYLES,
     FONTS,
     FONT_CATEGORIES,
     CUSTOM_PALETTE_KEYS,
@@ -36,6 +38,7 @@
     sanitizeFont,
     onSettingsChanged,
   } = ScxSettings;
+  const LivePreview = globalThis.ScxLivePreview;
 
   const COVER_PERMISSION_PENDING_KEY = "scxCoverPermissionPending";
   const COVER_HOST_DECLINED_KEY = "scxCoverHostDeclined";
@@ -73,6 +76,23 @@
     },
   ];
 
+  const HERO_STYLE_LABELS = {
+    default: "Default",
+    accent: "Accent",
+    text: "Text",
+    transparent: "Transparent",
+    cover: "Cover",
+  };
+
+  /** Exaggerated so neighbouring steps read as different 10px corner icons. */
+  const RADIUS_ICON_PX = { none: 0, small: 3, medium: 5, large: 7.5, xlarge: 10 };
+
+  /** Panel chrome colors the theme accent must stay readable against. */
+  const CHROME_CARD = "#131519";
+  const CHROME_TEXT = "#f1f3f5";
+  const CHROME_INK = "#0d0e11";
+  const MIN_ACCENT_CONTRAST = 3;
+
   const COLOR_FIELD_LABELS = {
     background: "Background",
     surface: "Surface",
@@ -84,11 +104,14 @@
   const enabledInput = document.getElementById("extension-enabled");
   const themeList = document.getElementById("theme-list");
   const customPanel = document.getElementById("custom-theme-panel");
-  const customPreview = document.getElementById("custom-theme-preview");
   const customReset = document.getElementById("custom-reset");
   const customSave = document.getElementById("custom-save");
-  const customFieldsMount = document.getElementById("custom-theme-fields");
-  const customPresetList = document.getElementById("custom-preset-list");
+  const customActions = document.getElementById("custom-actions");
+  const presetActions = document.getElementById("preset-actions");
+  const presetName = document.getElementById("preset-name");
+  const presetDelete = document.getElementById("preset-delete");
+  const themeName = document.getElementById("theme-name");
+  const fontSelect = document.getElementById("ui-font");
 
   const CUSTOM_PALETTE_PERSIST_MS = 220;
   const LIVE_SETTINGS_MESSAGE = "scx-settings-live";
@@ -96,21 +119,9 @@
   let nativeScheme = "light";
   let currentSettings = null;
   let lastPresetTheme = "midnight";
-  /** @type {"presets" | "custom" | null} */
-  let colorsPanelOverride = null;
   let customPaletteDraft = null;
   let customPalettePersistTimer = null;
   let customPaletteSaveInFlight = false;
-  /** @type {HTMLElement | null} */
-  let themeSelectRoot = null;
-  /** @type {HTMLButtonElement | null} */
-  let themeSelectTrigger = null;
-  /** @type {HTMLElement | null} */
-  let themeSelectPanel = null;
-  /** @type {HTMLElement | null} */
-  let themeSelectTriggerSwatches = null;
-  /** @type {HTMLElement | null} */
-  let themeSelectTriggerLabel = null;
   let initialHeroBackgroundStyle = "default";
   let initialHeroWaveformStyle = "default";
 
@@ -136,13 +147,45 @@
     return false;
   }
 
+  function luminance(hex) {
+    const channel = (offset) => {
+      const v = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  }
+
+  function contrast(a, b) {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  /** Borrow the theme accent for "on" states; too-dark accents fall back to text. */
+  function applyChromeAccent() {
+    const root = document.documentElement;
+    const themed = normalizeHexColor(
+      getComputedStyle(root).getPropertyValue("--scx-accent")
+    );
+    const accent =
+      themed && contrast(themed, CHROME_CARD) >= MIN_ACCENT_CONTRAST
+        ? themed
+        : CHROME_TEXT;
+    const ink =
+      contrast(accent, CHROME_INK) >= contrast(accent, "#ffffff")
+        ? CHROME_INK
+        : "#ffffff";
+    root.style.setProperty("--cp-accent", accent);
+    root.style.setProperty("--cp-on-accent", ink);
+  }
+
+  /** Theme tokens on <html> drive the live preview; the chrome stays neutral. */
   function applyPopupChrome(settings) {
     const next = settings || currentSettings;
     if (!next) {
       return;
     }
     currentSettings = next;
-    const theme = next.theme;
+    const theme = next.enabled ? next.theme : "default";
     applyDocumentTheme(theme, {
       includeDefault: true,
       nativeScheme,
@@ -153,11 +196,20 @@
       clearCustomThemeVariables(document.documentElement);
     }
     applyDocumentRadius(next.radius, { active: true });
+    // Loads the face only: <html> has no scx-enabled, so the override rule
+    // never matches and just the font select is set in the chosen font.
     paintDocumentFont(document.documentElement, next, {
       preview: true,
       getSettings: () => currentSettings,
     });
-    updateCustomPreview(resolveCustomPalette(next));
+    const font = FONTS.find((entry) => entry.id === sanitizeFont(next.font));
+    if (font && font.family) {
+      fontSelect.style.setProperty("--cp-font-sample", `"${font.family}"`);
+    } else {
+      fontSelect.style.removeProperty("--cp-font-sample");
+    }
+    applyChromeAccent();
+    LivePreview.paint(next);
   }
 
   function setBodyActive(active) {
@@ -166,6 +218,9 @@
     body.querySelectorAll("input, button, select").forEach((el) => {
       el.disabled = !active;
     });
+    document.getElementById("extension-enabled-label").textContent = active
+      ? "Enabled"
+      : "Disabled";
     syncSavePresetButton(currentSettings);
   }
 
@@ -174,9 +229,10 @@
     input.setAttribute("aria-checked", enabled ? "true" : "false");
   }
 
-  function rememberCatalogTheme(themeId) {
-    if (!isSavedCustomThemeId(themeId) && themeId !== "custom") {
-      lastPresetTheme = sanitizeTheme(themeId);
+  /** Last catalog or saved theme: the starting point when Custom is picked. */
+  function rememberPresetTheme(themeId) {
+    if (themeId !== "custom") {
+      lastPresetTheme = sanitizeTheme(themeId, currentPresets());
     }
   }
 
@@ -184,32 +240,34 @@
     return (currentSettings && currentSettings.customPresets) || [];
   }
 
-  function syncAppearanceSelects(settings) {
-    appearanceSelects.forEach(({ id, key, sanitize }) => {
-      const select = document.getElementById(id);
-      if (select) {
-        select.value = sanitize(settings[key]);
-      }
+  /** Appearance fields are a <select> or a segmented radio group. */
+  function readFieldValue(field) {
+    if (field.tagName === "SELECT") {
+      return field.value;
+    }
+    const checked = field.querySelector("input:checked");
+    return checked ? checked.value : "";
+  }
+
+  function writeFieldValue(field, value) {
+    if (field.tagName === "SELECT") {
+      field.value = value;
+      return;
+    }
+    field.querySelectorAll("input").forEach((input) => {
+      input.checked = input.value === value;
     });
   }
 
-  function resolveActivePresetTheme() {
-    const checked = document.querySelector(
-      '#custom-preset-list input[name="theme"]:checked'
-    );
-    if (checked) {
-      lastPresetTheme = sanitizeTheme(checked.value, currentPresets());
-      return lastPresetTheme;
-    }
-    const catalogValue = themeList && themeList.dataset.themeValue;
-    if (catalogValue && findCatalogTheme(catalogValue)) {
-      lastPresetTheme = sanitizeTheme(catalogValue);
-    }
-    return lastPresetTheme;
+  function syncAppearanceSelects(settings) {
+    appearanceSelects.forEach(({ id, key, sanitize }) => {
+      writeFieldValue(document.getElementById(id), sanitize(settings[key]));
+    });
+    document.getElementById("hero-cover-hint").hidden =
+      settings.heroBackgroundStyle !== "cover";
   }
 
   function paletteFromLastPreset() {
-    resolveActivePresetTheme();
     const preset = findCustomPreset(currentPresets(), lastPresetTheme);
     if (preset) {
       return { ...preset.palette };
@@ -238,6 +296,7 @@
       theme: "custom",
       customPalette: palette,
     };
+    syncThemeUi(currentSettings);
     applyPopupChrome(currentSettings);
     broadcastLiveSettings();
   }
@@ -275,7 +334,6 @@
     const palette = sanitizeCustomPalette(rawPalette);
     applyCustomPaletteLocal(palette);
     if (options && options.syncUi) {
-      syncThemeModeUi(currentSettings);
       syncCustomFields(palette);
     }
     if (options && options.immediate) {
@@ -297,29 +355,33 @@
     }).then(syncAllControls);
   }
 
-  function syncThemeModeUi(settings) {
-    const derived =
-      settings && isCustomThemeId(settings.theme) ? "custom" : "presets";
-    const mode = colorsPanelOverride ?? derived;
-    const customTab = mode === "custom";
-    document.querySelectorAll('input[name="theme-mode"]').forEach((input) => {
-      input.checked = customTab
-        ? input.value === "custom"
-        : input.value === "presets";
-    });
-    themeList.hidden = customTab;
-    customPanel.hidden = !customTab;
-    rememberCatalogTheme(settings.theme);
+  function setSwatchColors(tile, colors) {
+    tile.style.setProperty("--swatch-ground", colors.ground);
+    tile.style.setProperty("--swatch-ring", colors.ring);
+    tile.style.setProperty("--swatch-dot", colors.dot);
   }
 
-  function updateCustomPreview(palette) {
-    if (!customPreview || !palette) {
-      return;
+  /** Select the active swatch and show the matching name / preset / custom tools. */
+  function syncThemeUi(settings) {
+    const active =
+      settings.theme === "custom"
+        ? "custom"
+        : sanitizeTheme(settings.theme, settings.customPresets);
+    rememberPresetTheme(active);
+    themeList.querySelectorAll('input[name="theme"]').forEach((input) => {
+      input.checked = input.value === active;
+    });
+
+    const preset = findCustomPreset(settings.customPresets, active);
+    const catalog = findCatalogTheme(active);
+    themeName.hidden = !catalog;
+    themeName.textContent = catalog ? catalog.theme.label : "";
+    presetActions.hidden = !preset;
+    if (preset && document.activeElement !== presetName) {
+      presetName.value = preset.label;
     }
-    customPreview.style.setProperty("--preview-bg", palette.background);
-    customPreview.style.setProperty("--preview-surface", palette.surface);
-    customPreview.style.setProperty("--preview-text", palette.text);
-    customPreview.style.setProperty("--preview-accent", palette.accent);
+    customActions.hidden = active !== "custom";
+    customPanel.hidden = Boolean(catalog);
   }
 
   function readCustomFieldsFromDom() {
@@ -347,7 +409,6 @@
         hexInput.setAttribute("aria-invalid", value ? "false" : "true");
       }
     }
-    updateCustomPreview(palette);
   }
 
   function broadcastLiveSettings(settings) {
@@ -379,12 +440,15 @@
 
   function createColorField(key) {
     const row = document.createElement("div");
-    row.className = "custom-theme__row";
+    row.className = "custom-theme__field";
 
     const label = document.createElement("label");
-    label.className = "custom-theme__row-label";
+    label.className = "custom-theme__label";
     label.htmlFor = `custom-color-${key}`;
     label.textContent = COLOR_FIELD_LABELS[key];
+
+    const well = document.createElement("div");
+    well.className = "custom-theme__well";
 
     const colorInput = document.createElement("input");
     colorInput.type = "color";
@@ -418,7 +482,8 @@
       commitCustomPalette(readCustomFieldsFromDom());
     });
 
-    row.append(label, colorInput, hexInput);
+    well.append(colorInput, hexInput);
+    row.append(label, well);
     return row;
   }
 
@@ -427,154 +492,45 @@
     CUSTOM_PALETTE_KEYS.forEach((key) => {
       fragment.appendChild(createColorField(key));
     });
-    customFieldsMount.replaceChildren(fragment);
+    customPanel.replaceChildren(fragment);
   }
 
-  function createSwatch(color) {
-    const swatch = document.createElement("span");
-    swatch.className = "theme-row__swatch";
-    swatch.style.background = color;
-    return swatch;
-  }
-
-  function createThemeRow(theme, options) {
-    const inputId = `theme-${theme.id}`;
-    const deletable = Boolean(options && options.deletable);
-
+  /**
+   * One tile of the theme grid: a native radio behind a color swatch.
+   * @param {{ id: string, label: string }} theme
+   * @param {{ ground: string, ring: string, dot: string } | null} colors
+   *   null renders the "Custom" pencil tile.
+   */
+  function createThemeSwatch(theme, colors) {
     const label = document.createElement("label");
-    label.className = "theme-row";
-    label.htmlFor = inputId;
-
-    const swatches = document.createElement("span");
-    swatches.className = "theme-row__swatches";
-    swatches.setAttribute("aria-hidden", "true");
-    theme.swatches.forEach((color) => {
-      swatches.appendChild(createSwatch(color));
-    });
-
-    const name = deletable
-      ? document.createElement("input")
-      : document.createElement("span");
-    name.className = deletable
-      ? "theme-row__label theme-row__name"
-      : "theme-row__label";
-    if (deletable) {
-      name.type = "text";
-      name.value = theme.label;
-      name.readOnly = true;
-      name.size = Math.min(
-        Math.max(theme.label.length, 1),
-        CUSTOM_PRESET_LABEL_MAX_LENGTH
-      );
-      name.maxLength = CUSTOM_PRESET_LABEL_MAX_LENGTH;
-      name.setAttribute("aria-label", `Rename ${theme.label}`);
-      name.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const radioInput = document.getElementById(inputId);
-        if (radioInput && !radioInput.checked) {
-          radioInput.checked = true;
-          radioInput.dispatchEvent(new Event("change", { bubbles: true }));
-        }
-      });
-      name.addEventListener("dblclick", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        beginPresetRename(name, theme);
-      });
-    } else {
-      name.textContent = theme.label;
-    }
+    label.className = "swatch";
+    label.title = theme.label;
 
     const input = document.createElement("input");
-    input.id = inputId;
-    input.className = "theme-row__input";
+    input.className = "swatch__input";
     input.type = "radio";
     input.name = "theme";
+    input.id = `theme-${theme.id}`;
     input.value = theme.id;
+    input.setAttribute("aria-label", theme.label);
 
-    const radio = document.createElement("span");
-    radio.className = "theme-row__radio";
-    radio.setAttribute("aria-hidden", "true");
-
-    label.append(swatches, name);
-    if (deletable) {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "theme-row__delete";
-      remove.dataset.presetId = theme.id;
-      remove.setAttribute("aria-label", `Delete ${theme.label}`);
-      remove.textContent = "×";
-      remove.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        deleteCustomPreset(theme.id);
-      });
-      label.append(remove);
+    const tile = document.createElement("span");
+    tile.className = "swatch__tile";
+    tile.setAttribute("aria-hidden", "true");
+    if (colors) {
+      setSwatchColors(tile, colors);
+      const dot = document.createElement("span");
+      dot.className = "swatch__dot";
+      tile.appendChild(dot);
+    } else {
+      label.classList.add("swatch--custom");
+      label.title = "Custom: start from the current colors";
+      tile.innerHTML =
+        '<svg class="swatch__pencil" width="14" height="14" viewBox="0 0 14 14"><path d="M2 12l.6-2.8L9.6 2.2l2.2 2.2-7 7z"/></svg>';
     }
-    label.append(input, radio);
+
+    label.append(input, tile);
     return label;
-  }
-
-  function isPresetNameEditing() {
-    const el = document.activeElement;
-    return Boolean(
-      el &&
-        el.classList &&
-        el.classList.contains("theme-row__name") &&
-        !el.readOnly
-    );
-  }
-
-  function finishPresetRename(nameField, theme, cancelled) {
-    const original = theme.label;
-    nameField.readOnly = true;
-    nameField.classList.remove("theme-row__name--editing");
-    if (cancelled) {
-      nameField.value = original;
-      return;
-    }
-    const next = String(nameField.value || "").trim();
-    if (!next || next === original) {
-      nameField.value = original;
-      return;
-    }
-    renameCustomPreset(theme.id, next);
-  }
-
-  function beginPresetRename(nameField, theme) {
-    if (!nameField || nameField.readOnly === false) {
-      return;
-    }
-    const original = theme.label;
-    let cancelled = false;
-
-    nameField.readOnly = false;
-    nameField.classList.add("theme-row__name--editing");
-    nameField.focus();
-    nameField.select();
-
-    const onKeydown = (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        nameField.blur();
-        return;
-      }
-      if (event.key === "Escape") {
-        event.preventDefault();
-        cancelled = true;
-        nameField.value = original;
-        nameField.blur();
-      }
-    };
-
-    const onBlur = () => {
-      nameField.removeEventListener("keydown", onKeydown);
-      nameField.removeEventListener("blur", onBlur);
-      finishPresetRename(nameField, theme, cancelled);
-    };
-
-    nameField.addEventListener("keydown", onKeydown);
-    nameField.addEventListener("blur", onBlur);
   }
 
   function renameCustomPreset(id, label) {
@@ -591,59 +547,6 @@
       };
     });
     return setSettings({ customPresets: presets }).then(syncAllControls);
-  }
-
-  function fillThemeSwatches(container, colors) {
-    container.replaceChildren();
-    (colors || []).forEach((color) => {
-      container.appendChild(createSwatch(color));
-    });
-  }
-
-  function setThemeSelectOpen(open) {
-    const root = themeSelectRoot;
-    const trigger = themeSelectTrigger;
-    const panel = themeSelectPanel;
-    if (!root || !trigger || !panel) {
-      return;
-    }
-    root.classList.toggle("is-open", open);
-    trigger.setAttribute("aria-expanded", open ? "true" : "false");
-    panel.hidden = !open;
-    if (open) {
-      const selected =
-        panel.querySelector('[role="option"][aria-selected="true"]') ||
-        panel.querySelector('[role="option"]');
-      if (selected) {
-        selected.focus();
-      }
-    }
-  }
-
-  function syncThemeSelectDisplay(themeId) {
-    const resolved =
-      findCatalogTheme(themeId) ||
-      findCatalogTheme(lastPresetTheme) ||
-      findCatalogTheme("default");
-    if (!resolved) {
-      return;
-    }
-    const { theme } = resolved;
-    themeList.dataset.themeValue = theme.id;
-    if (themeSelectTriggerSwatches) {
-      fillThemeSwatches(themeSelectTriggerSwatches, theme.swatches);
-    }
-    if (themeSelectTriggerLabel) {
-      themeSelectTriggerLabel.textContent = theme.label;
-    }
-    if (!themeSelectPanel) {
-      return;
-    }
-    themeSelectPanel.querySelectorAll('[role="option"]').forEach((option) => {
-      const selected = option.dataset.themeId === theme.id;
-      option.setAttribute("aria-selected", selected ? "true" : "false");
-      option.classList.toggle("is-selected", selected);
-    });
   }
 
   let coverPermissionSettled = false;
@@ -794,14 +697,11 @@
 
   function applyThemeChoice(themeId) {
     const plan = themeChangePlan(themeId);
-    rememberCatalogTheme(plan.next);
-    colorsPanelOverride = findCatalogTheme(plan.next) ? "presets" : "custom";
+    rememberPresetTheme(plan.next);
 
     function applyThemePatch(patch) {
       if (currentSettings) {
-        currentSettings = { ...currentSettings, ...patch };
-        syncAppearanceSelects(currentSettings);
-        broadcastLiveSettings(currentSettings);
+        previewThemePatch(patch);
       }
       setSettings(patch).then(syncAllControls);
       if (plan.clearsPending) {
@@ -815,6 +715,9 @@
       }
       currentSettings = { ...currentSettings, ...patch };
       syncAppearanceSelects(currentSettings);
+      syncThemeUi(currentSettings);
+      syncCustomFields(resolveCustomPalette(currentSettings));
+      applyPopupChrome(currentSettings);
       broadcastLiveSettings(currentSettings);
     }
 
@@ -848,134 +751,43 @@
     );
   }
 
-  function renderThemeList() {
-    const mount = themeList;
-    if (!mount) {
-      return;
-    }
-    const previous = mount.dataset.themeValue || lastPresetTheme || "default";
+  let renderedPresetsKey = null;
 
-    const root = document.createElement("div");
-    root.className = "theme-select";
-
-    const trigger = document.createElement("button");
-    trigger.type = "button";
-    trigger.className = "theme-select__trigger";
-    trigger.setAttribute("aria-haspopup", "listbox");
-    trigger.setAttribute("aria-expanded", "false");
-    trigger.setAttribute("aria-controls", "theme-select-listbox");
-
-    const triggerSwatches = document.createElement("span");
-    triggerSwatches.className =
-      "theme-select__trigger-swatches theme-row__swatches";
-    triggerSwatches.setAttribute("aria-hidden", "true");
-
-    const triggerLabel = document.createElement("span");
-    triggerLabel.className = "theme-select__trigger-label";
-
-    const chevron = document.createElement("span");
-    chevron.className = "theme-select__chevron";
-    chevron.setAttribute("aria-hidden", "true");
-
-    trigger.append(triggerSwatches, triggerLabel, chevron);
-
-    const panel = document.createElement("div");
-    panel.className = "theme-select__panel";
-    panel.id = "theme-select-listbox";
-    panel.hidden = true;
-    panel.setAttribute("role", "listbox");
-    panel.setAttribute("tabindex", "-1");
-    panel.setAttribute("aria-label", "Theme");
-
-    const leftCol = document.createElement("div");
-    leftCol.className = "theme-select__column";
-    const rightCol = document.createElement("div");
-    rightCol.className = "theme-select__column";
-
-    THEME_GROUPS.forEach((group) => {
-      const groupEl = document.createElement("div");
-      groupEl.className = `theme-select__group theme-select__group--${group.id}`;
-      groupEl.setAttribute("role", "group");
-      groupEl.setAttribute("aria-label", group.label);
-
-      const title = document.createElement("div");
-      title.className = "theme-select__group-title";
-      title.textContent = group.label;
-
-      groupEl.appendChild(title);
-      group.themes.forEach((theme) => {
-        const option = document.createElement("button");
-        option.type = "button";
-        option.className = "theme-select__option";
-        option.setAttribute("role", "option");
-        option.setAttribute("aria-selected", "false");
-        option.dataset.themeId = theme.id;
-        option.tabIndex = -1;
-
-        const swatches = document.createElement("span");
-        swatches.className = "theme-row__swatches";
-        swatches.setAttribute("aria-hidden", "true");
-        fillThemeSwatches(swatches, theme.swatches);
-
-        const label = document.createElement("span");
-        label.className = "theme-select__option-label";
-        label.textContent = theme.label;
-
-        option.append(swatches, label);
-        groupEl.appendChild(option);
-      });
-      (group.column === "right" ? rightCol : leftCol).appendChild(groupEl);
-    });
-
-    panel.append(leftCol, rightCol);
-
-    root.append(trigger, panel);
-    themeSelectRoot = root;
-    themeSelectTrigger = trigger;
-    themeSelectPanel = panel;
-    themeSelectTriggerSwatches = triggerSwatches;
-    themeSelectTriggerLabel = triggerLabel;
-    mount.replaceChildren(root);
-    syncThemeSelectDisplay(previous);
-  }
-
-  function renderSavedPresetList(customPresets) {
-    if (!customPresetList) {
-      return;
-    }
+  /** Catalog themes, then saved presets, then the Custom tile. */
+  function renderThemeList(customPresets) {
     const presets = Array.isArray(customPresets) ? customPresets : [];
-    if (!presets.length) {
-      customPresetList.hidden = true;
-      customPresetList.replaceChildren();
+    const key = JSON.stringify(presets);
+    if (key === renderedPresetsKey) {
       return;
     }
+    renderedPresetsKey = key;
 
-    const title = document.createElement("h3");
-    title.id = "custom-preset-heading";
-    title.className = "theme-group__title";
-    title.textContent = "Saved";
-
-    const rows = document.createElement("div");
-    rows.className = "theme-group__rows";
+    const fragment = document.createDocumentFragment();
+    THEME_GROUPS.forEach((group) => {
+      group.themes.forEach((theme) => {
+        const colors = theme.swatches;
+        fragment.appendChild(
+          createThemeSwatch(theme, {
+            ground: colors[0],
+            ring: colors.length > 2 ? colors[1] : "#ffffff",
+            dot: colors[colors.length - 1],
+          })
+        );
+      });
+    });
     presets.forEach((preset) => {
-      rows.appendChild(
-        createThemeRow(
-          {
-            id: preset.id,
-            label: preset.label,
-            swatches: [
-              preset.palette.background,
-              preset.palette.text,
-              preset.palette.accent,
-            ],
-          },
-          { deletable: true }
-        )
+      fragment.appendChild(
+        createThemeSwatch(preset, {
+          ground: preset.palette.background,
+          ring: preset.palette.text,
+          dot: preset.palette.accent,
+        })
       );
     });
-
-    customPresetList.hidden = false;
-    customPresetList.replaceChildren(title, rows);
+    fragment.appendChild(
+      createThemeSwatch({ id: "custom", label: "Custom" }, null)
+    );
+    themeList.replaceChildren(fragment);
   }
 
   function syncSavePresetButton(settings) {
@@ -1001,7 +813,7 @@
       patch.theme = "default";
       lastPresetTheme = "default";
     }
-    setSettings(patch).then(syncAllControls);
+    return setSettings(patch).then(syncAllControls);
   }
 
   function saveCustomPreset() {
@@ -1022,23 +834,73 @@
       return setSettings({
         theme: preset.id,
         customPresets: [...existing, preset],
-      }).then(syncAllControls);
+      }).then((saved) => {
+        syncAllControls(saved);
+        presetName.focus();
+        presetName.select();
+      });
     });
   }
 
-  function renderRadiusSelect() {
-    const select = document.getElementById("ui-radius");
-    if (!select) {
-      return;
-    }
+  /**
+   * Fill a role="radiogroup" mount with segmented radio options.
+   * @param {string} mountId
+   * @param {{ value: string, label: string, content?: Node, wide?: boolean }[]} options
+   */
+  function renderSegmented(mountId, options) {
     const fragment = document.createDocumentFragment();
-    RADII.forEach((id) => {
-      const option = document.createElement("option");
-      option.value = id;
-      option.textContent = RADIUS_LABELS[id] || id;
+    options.forEach(({ value, label, content, wide }) => {
+      const option = document.createElement("label");
+      option.className = "segmented__option";
+      option.classList.toggle("segmented__option--wide", Boolean(wide));
+
+      const input = document.createElement("input");
+      input.className = "segmented__input";
+      input.type = "radio";
+      input.name = mountId;
+      input.value = value;
+
+      const chip = document.createElement("span");
+      chip.className = "segmented__chip";
+      if (content) {
+        chip.appendChild(content);
+        option.title = label;
+        input.setAttribute("aria-label", label);
+      } else {
+        chip.textContent = label;
+      }
+
+      option.append(input, chip);
       fragment.appendChild(option);
     });
-    select.replaceChildren(fragment);
+    document.getElementById(mountId).replaceChildren(fragment);
+  }
+
+  function renderHeroOptions() {
+    const toOption = (value) => ({ value, label: HERO_STYLE_LABELS[value] });
+    renderSegmented("hero-background-style", HERO_BACKGROUND_STYLES.map(toOption));
+    renderSegmented("hero-waveform-style", HERO_WAVEFORM_STYLES.map(toOption));
+  }
+
+  function renderRadiusOptions() {
+    renderSegmented(
+      "ui-radius",
+      RADII.map((id) => {
+        const label = RADIUS_LABELS[id] || id;
+        if (id === "default") {
+          return {
+            value: id,
+            label: `${label} (SoundCloud's own)`,
+            content: document.createTextNode("Auto"),
+            wide: true,
+          };
+        }
+        const corner = document.createElement("span");
+        corner.className = "segmented__corner";
+        corner.style.borderTopLeftRadius = `${RADIUS_ICON_PX[id]}px`;
+        return { value: id, label, content: corner };
+      })
+    );
   }
 
   function renderFontSelect() {
@@ -1066,41 +928,19 @@
   }
 
   function syncAllControls(settings) {
+    currentSettings = settings;
     const active = Boolean(settings.enabled);
     syncSwitch(enabledInput, active);
-    setBodyActive(active);
 
     switches.forEach(({ id, key }) => {
       syncSwitch(document.getElementById(id), Boolean(settings[key]));
     });
 
     syncAppearanceSelects(settings);
-
-    const theme = sanitizeTheme(settings.theme, settings.customPresets);
-    if (!themeList.querySelector(".theme-select")) {
-      renderThemeList();
-    }
-    if (!isPresetNameEditing()) {
-      renderSavedPresetList(settings.customPresets);
-    }
-    const catalogActive =
-      settings.theme !== "custom" && findCatalogTheme(theme) ? theme : null;
-    if (catalogActive) {
-      rememberCatalogTheme(catalogActive);
-      syncThemeSelectDisplay(catalogActive);
-    } else {
-      syncThemeSelectDisplay(lastPresetTheme);
-    }
-    const activeTheme = settings.theme === "custom" ? null : theme;
-    document
-      .querySelectorAll('#custom-preset-list input[name="theme"]')
-      .forEach((input) => {
-        input.checked = activeTheme !== null && input.value === activeTheme;
-      });
-
-    syncThemeModeUi(settings);
+    renderThemeList(settings.customPresets);
+    syncThemeUi(settings);
     syncCustomFields(resolveCustomPalette(settings));
-    syncSavePresetButton(settings);
+    setBodyActive(active);
     applyPopupChrome(settings);
     broadcastLiveSettings();
   }
@@ -1118,14 +958,19 @@
       input.addEventListener("change", () => {
         const enabled = input.checked;
         syncSwitch(input, enabled);
+        if (currentSettings) {
+          currentSettings = { ...currentSettings, [key]: enabled };
+          LivePreview.paint(currentSettings);
+          LivePreview.hit(key);
+        }
         setSettings({ [key]: enabled });
       });
     });
 
     appearanceSelects.forEach(({ id, key, sanitize }) => {
-      const select = document.getElementById(id);
-      select.addEventListener("change", () => {
-        const value = sanitize(select.value);
+      const field = document.getElementById(id);
+      field.addEventListener("change", () => {
+        const value = sanitize(readFieldValue(field));
         const previousHero =
           currentSettings && currentSettings.heroBackgroundStyle;
         if (
@@ -1133,13 +978,15 @@
           value === "cover" &&
           previousHero !== "cover"
         ) {
-          select.value = sanitize(previousHero);
+          writeFieldValue(field, sanitize(previousHero));
           beginCoverHostPermission(null, { heroBackgroundStyle: "cover" });
           return;
         }
-        select.value = value;
         if (currentSettings) {
           currentSettings = { ...currentSettings, [key]: value };
+          syncAppearanceSelects(currentSettings);
+          applyPopupChrome(currentSettings);
+          LivePreview.hit(key);
           broadcastLiveSettings(currentSettings);
         }
         setSettings({ [key]: value }).then(applyPopupChrome);
@@ -1149,108 +996,35 @@
       });
     });
 
-    document.querySelectorAll('input[name="theme-mode"]').forEach((input) => {
-      input.addEventListener("change", () => {
-        if (!input.checked) {
-          return;
-        }
-        if (input.value === "custom") {
-          colorsPanelOverride = "custom";
-          activateCustomFromPreset();
-          return;
-        }
-        colorsPanelOverride = "presets";
-        syncThemeModeUi(currentSettings || {});
-      });
-    });
-
-    customPresetList.addEventListener("change", (event) => {
+    themeList.addEventListener("change", (event) => {
       const input = event.target;
-      if (!input || input.name !== "theme" || !input.checked) {
+      if (input.value === "custom") {
+        activateCustomFromPreset();
         return;
       }
       applyThemeChoice(input.value);
     });
 
-    themeList.addEventListener("click", (event) => {
-      const trigger = event.target.closest(".theme-select__trigger");
-      if (trigger && themeList.contains(trigger)) {
-        event.preventDefault();
-        const open = trigger.getAttribute("aria-expanded") === "true";
-        setThemeSelectOpen(!open);
+    presetName.maxLength = CUSTOM_PRESET_LABEL_MAX_LENGTH;
+    presetName.addEventListener("change", () => {
+      const preset = findCustomPreset(
+        currentPresets(),
+        currentSettings && currentSettings.theme
+      );
+      if (!preset) {
         return;
       }
-      const option = event.target.closest(".theme-select__option");
-      if (option && themeList.contains(option)) {
-        event.preventDefault();
-        applyThemeChoice(option.dataset.themeId);
+      const label = presetName.value.trim();
+      presetName.value = label || preset.label;
+      if (label && label !== preset.label) {
+        renameCustomPreset(preset.id, label);
       }
     });
 
-    themeList.addEventListener("keydown", (event) => {
-      const trigger = themeSelectTrigger;
-      const panel = themeSelectPanel;
-      if (!trigger || !panel) {
-        return;
-      }
-      const open = trigger.getAttribute("aria-expanded") === "true";
-      const options = [...panel.querySelectorAll('[role="option"]')];
-      const active = document.activeElement;
-      const optionIndex = options.indexOf(active);
-
-      if (event.target === trigger) {
-        if (
-          event.key === "ArrowDown" ||
-          event.key === "Enter" ||
-          event.key === " "
-        ) {
-          event.preventDefault();
-          setThemeSelectOpen(true);
-          return;
-        }
-      }
-
-      if (!open) {
-        return;
-      }
-
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setThemeSelectOpen(false);
-        trigger.focus();
-        return;
-      }
-
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        if (!options.length) {
-          return;
-        }
-        let nextIndex = optionIndex;
-        if (optionIndex < 0) {
-          nextIndex = event.key === "ArrowDown" ? 0 : options.length - 1;
-        } else if (event.key === "ArrowDown") {
-          nextIndex = (optionIndex + 1) % options.length;
-        } else {
-          nextIndex = (optionIndex - 1 + options.length) % options.length;
-        }
-        options[nextIndex].focus();
-        return;
-      }
-
-      if (
-        (event.key === "Enter" || event.key === " ") &&
-        optionIndex >= 0
-      ) {
-        event.preventDefault();
-        applyThemeChoice(options[optionIndex].dataset.themeId);
-      }
-    });
-
-    document.addEventListener("click", (event) => {
-      if (!themeList.contains(event.target)) {
-        setThemeSelectOpen(false);
-      }
+    presetDelete.addEventListener("click", () => {
+      deleteCustomPreset(currentSettings.theme).then(() => {
+        themeList.querySelector("input:checked")?.focus();
+      });
     });
 
     customReset.addEventListener("click", () => {
@@ -1265,7 +1039,6 @@
     customSave.addEventListener("click", () => {
       saveCustomPreset();
     });
-
   }
 
   function loadNativeScheme() {
@@ -1289,22 +1062,23 @@
     });
   }
 
-  renderRadiusSelect();
+  renderHeroOptions();
+  renderRadiusOptions();
   renderFontSelect();
-  renderThemeList();
+  renderThemeList([]);
   renderCustomFields();
   // --- Fullscreen player: local background image -------------------------------
 
   function bindPlayerImage() {
     const Img = globalThis.ScxPlayerImage;
-    const details = document.getElementById("player-image");
     const fileInput = document.getElementById("player-image-file");
     const chooseBtn = document.getElementById("player-image-choose");
     const removeBtn = document.getElementById("player-image-remove");
     const preview = document.getElementById("player-image-preview");
     const stateLabel = document.getElementById("player-image-state");
+    const hint = document.querySelector(".player-image__hint");
     const status = document.getElementById("player-image-status");
-    if (!Img || !details || !fileInput) {
+    if (!Img || !fileInput) {
       return;
     }
     let previewUrl = null;
@@ -1341,6 +1115,7 @@
       stateLabel.textContent = has ? `${record.width} × ${record.height}` : "None";
       chooseBtn.textContent = has ? "Replace" : "Choose image";
       removeBtn.hidden = !has;
+      hint.hidden = has;
     }
 
     function refresh() {
@@ -1398,14 +1173,9 @@
     });
 
     if (location.hash === "#player-image") {
-      details.open = true;
       document.getElementById("player-image-tab").hidden = true;
+      chooseBtn.focus();
     }
-    details.addEventListener("toggle", () => {
-      if (details.open) {
-        refresh();
-      }
-    });
     refresh();
   }
 
@@ -1414,7 +1184,6 @@
   bindPlayerImage();
   onNativeSchemeChanged();
   Promise.all([getSettings(), loadNativeScheme()]).then(([settings]) => {
-    rememberCatalogTheme(settings.theme);
     rememberInitialHeroStyles(settings);
     syncAllControls(settings);
     maybeShowPendingCoverPermission()
@@ -1429,7 +1198,6 @@
     if (isCustomPaletteSyncStale(settings)) {
       return;
     }
-    colorsPanelOverride = null;
     syncAllControls(settings);
   });
 

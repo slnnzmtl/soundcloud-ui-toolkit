@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="scx-enabled scx-theme-default scx-radius-medium">
+<html lang="en" class="scx-theme-default scx-radius-medium">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -10,14 +10,24 @@
   <body>
     <main class="control-center">
       <header class="control-center__header">
-        <h1 class="control-center__title">SoundCloud UI Toolkit</h1>
+        <div class="control-center__brand">
+          <svg class="control-center__mark" aria-hidden="true" width="22" height="18" viewBox="0 0 22 18">
+            <rect x="0" y="7" width="3" height="4" rx="1" />
+            <rect x="5" y="3" width="3" height="12" rx="1" />
+            <rect x="10" y="0" width="3" height="18" rx="1" />
+            <rect x="15" y="5" width="3" height="8" rx="1" />
+            <rect x="20" y="8" width="2" height="2" rx="1" />
+          </svg>
+          <h1 class="control-center__title">SoundCloud UI Toolkit</h1>
+        </div>
         <label class="switch-row switch-row--compact" for="extension-enabled">
-          <span class="switch-row__label">Enabled</span>
+          <span class="switch-row__label" id="extension-enabled-label">Enabled</span>
           <input
             id="extension-enabled"
             class="switch-row__input"
             type="checkbox"
             role="switch"
+            aria-label="Enabled"
             checked
           />
           <span class="switch-row__track" aria-hidden="true">
@@ -27,13 +37,133 @@
       </header>
 
       <div id="control-center-body" class="control-center__body">
-        <div class="control-center__column control-center__column--layout">
-          <section class="control-center__group" aria-labelledby="layout-heading">
-            <h2 id="layout-heading" class="control-center__group-title">
-              Layout
-            </h2>
+        <div class="control-center__column control-center__column--appearance">
+          <section class="control-center__section control-center__section--preview">
+            <h2 class="control-center__group-title">Live preview</h2>
+            <div id="live-preview" class="mini" aria-hidden="true">
+              <div class="mini__nav" data-region="nav">
+                <span class="mini__logo"></span>
+                <span class="mini__link"></span>
+                <span class="mini__link"></span>
+                <span class="mini__search"></span>
+                <span class="mini__tool"></span>
+                <span class="mini__tool"></span>
+                <span class="mini__user"></span>
+              </div>
+              <div class="mini__stage">
+                <div class="mini__page" data-region="page">
+                  <div class="mini__hero" data-region="hero">
+                    <div class="mini__hero-main">
+                      <div class="mini__hero-head">
+                        <span class="mini__avatar"></span>
+                        <svg class="mini__play" width="20" height="20" viewBox="0 0 20 20">
+                          <circle cx="10" cy="10" r="10" />
+                          <path d="M8 6l6 4-6 4z" />
+                        </svg>
+                        <span class="mini__titles">
+                          <span class="mini__title"></span>
+                          <span class="mini__artist"></span>
+                        </span>
+                      </div>
+                      <div id="live-preview-wave" class="mini__wave"></div>
+                    </div>
+                    <span class="mini__art"></span>
+                  </div>
+                  <div class="mini__content">
+                    <div class="mini__rows">
+                    <span class="mini__row"></span>
+                    <span class="mini__row"></span>
+                    <span class="mini__row"></span>
+                    <span class="mini__row"></span>
+                    <span class="mini__row"></span>
+                    <span class="mini__row"></span>
+                    <span class="mini__row"></span>
+                    <span class="mini__row"></span>
+                    <span class="mini__row"></span>
+                    </div>
+                    <div class="mini__side">
+                      <span class="mini__card"></span>
+                      <span class="mini__card mini__card--tool"></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="mini__queue" data-region="queue">
+                <span class="mini__line mini__line--accent"></span>
+                <span class="mini__line"></span>
+                <span class="mini__line"></span>
+                <span class="mini__line"></span>
+                <span class="mini__line"></span>
+                <span class="mini__line"></span>
+                <span class="mini__line"></span>
+                <span class="mini__line"></span>
+              </div>
+              <div class="mini__bar" data-region="bar">
+                <svg class="mini__transport" width="28" height="8" viewBox="0 0 28 8">
+                  <path d="M0 0h1.5v8H0zM8 0v8L2 4zM11 0l7 4-7 4zM20 0l6 4-6 4zM26.5 0H28v8h-1.5z" />
+                </svg>
+                <span class="mini__progress"></span>
+                <span class="mini__volume"></span>
+                <svg class="mini__transport" width="10" height="8" viewBox="0 0 10 8">
+                  <path d="M0 0h10v1.6H0zM0 3.2h10v1.6H0zM0 6.4h6v1.6H0z" />
+                </svg>
+                <svg class="mini__fullscreen" width="10" height="10" viewBox="0 0 10 10">
+                  <path d="M1 4V1h3M9 6v3H6" />
+                </svg>
+              </div>
+            </div>
+          </section>
 
-            <div class="feature-list">
+          <section class="control-center__section" aria-labelledby="appearance-heading">
+            <div class="theme-head">
+              <h2 id="appearance-heading" class="control-center__group-title">Colors</h2>
+              <span id="theme-name" class="theme-head__name"></span>
+              <div id="preset-actions" class="theme-head__actions" hidden>
+                <input
+                  id="preset-name"
+                  class="theme-head__rename"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Preset name"
+                />
+                <button type="button" class="btn btn--small" id="preset-delete">Delete</button>
+              </div>
+              <div id="custom-actions" class="theme-head__actions" hidden>
+                <button type="button" class="btn btn--small" id="custom-reset">Reset colors</button>
+                <button type="button" class="btn btn--small" id="custom-save">Save preset</button>
+              </div>
+            </div>
+            <div
+              id="theme-list"
+              class="theme-list"
+              role="radiogroup"
+              aria-labelledby="appearance-heading"
+            ></div>
+            <div id="custom-theme-panel" class="custom-theme" hidden></div>
+          </section>
+
+          <div class="type-row">
+            <label class="field field--font" for="ui-font">
+              <span class="control-center__group-title control-center__group-title--plain">Font</span>
+              <select id="ui-font" class="field__select"></select>
+            </label>
+            <div class="field field--radius">
+              <span id="ui-radius-label" class="control-center__group-title control-center__group-title--plain">Rounding</span>
+              <div
+                id="ui-radius"
+                class="segmented segmented--bordered"
+                role="radiogroup"
+                aria-labelledby="ui-radius-label"
+              ></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-center__column control-center__column--layout">
+          <section class="control-center__section" aria-labelledby="layout-heading">
+            <h2 id="layout-heading" class="control-center__group-title">Layout</h2>
+            <div class="card">
               <label class="switch-row" for="full-width">
                 <span class="switch-row__label">Enlarged layout</span>
                 <input
@@ -77,42 +207,33 @@
             </div>
           </section>
 
-          <section class="control-center__group" aria-labelledby="hero-heading">
+          <section class="control-center__section" aria-labelledby="hero-heading">
             <h2 id="hero-heading" class="control-center__group-title">Hero</h2>
-
-            <div class="hero-fields">
-              <label class="hero-field" for="hero-background-style">
-                <span class="hero-field__label">Background style</span>
-                <span class="hero-field__hint"
-                  >Cover matching samples artwork from sndcdn.com</span
-                >
-                <select
+            <div class="card">
+              <div class="choice choice--stacked">
+                <div class="choice__text">
+                  <span id="hero-background-label" class="choice__label">Background</span>
+                  <span id="hero-cover-hint" class="choice__hint" hidden>Samples artwork from sndcdn.com</span>
+                </div>
+                <div
                   id="hero-background-style"
-                  class="hero-field__select"
-                  aria-label="Hero background style"
-                >
-                  <option value="default" selected>Default</option>
-                  <option value="accent">Accent</option>
-                  <option value="text">Text</option>
-                  <option value="transparent">Transparent</option>
-                  <option value="cover">Cover matching</option>
-                </select>
-              </label>
-
-              <label class="hero-field" for="hero-waveform-style">
-                <span class="hero-field__label">Elements style</span>
-                <span class="hero-field__hint">Waveforms, title, play icon</span>
-                <select
+                  class="segmented"
+                  role="radiogroup"
+                  aria-labelledby="hero-background-label"
+                ></div>
+              </div>
+              <div class="choice">
+                <div class="choice__text">
+                  <span id="hero-elements-label" class="choice__label">Elements</span>
+                  <span class="choice__hint">Waveforms, title, play icon</span>
+                </div>
+                <div
                   id="hero-waveform-style"
-                  class="hero-field__select"
-                  aria-label="Elements style"
-                >
-                  <option value="default" selected>Default</option>
-                  <option value="accent">Accent</option>
-                  <option value="text">Text</option>
-                </select>
-              </label>
-
+                  class="segmented"
+                  role="radiogroup"
+                  aria-labelledby="hero-elements-label"
+                ></div>
+              </div>
               <label class="switch-row" for="hide-avatar-placeholder">
                 <span class="switch-row__label">Hide avatar placeholder</span>
                 <input
@@ -129,12 +250,9 @@
             </div>
           </section>
 
-          <section class="control-center__group" aria-labelledby="player-heading">
-            <h2 id="player-heading" class="control-center__group-title">
-              Fullscreen player
-            </h2>
-
-            <div class="feature-list">
+          <section class="control-center__section" aria-labelledby="player-heading">
+            <h2 id="player-heading" class="control-center__group-title">Fullscreen player</h2>
+            <div class="card">
               <label class="switch-row" for="player-enabled">
                 <span class="switch-row__label">Player button in the bottom bar</span>
                 <input
@@ -148,29 +266,23 @@
                   <span class="switch-row__thumb"></span>
                 </span>
               </label>
-            </div>
 
-            <details id="player-image" class="player-image">
-              <summary class="player-image__summary">
-                <span>Background image</span>
-                <span id="player-image-state" class="player-image__state">None</span>
-              </summary>
-              <div class="player-image__body">
+              <div id="player-image" class="player-image">
                 <div class="player-image__preview" id="player-image-preview" aria-hidden="true"></div>
-                <div class="player-image__controls">
-                  <div class="player-image__actions">
-                    <button type="button" class="custom-theme__btn" id="player-image-choose">
-                      Choose image
-                    </button>
-                    <button type="button" class="custom-theme__btn" id="player-image-remove" hidden>
-                      Remove
-                    </button>
-                  </div>
+                <div class="player-image__text">
+                  <span class="player-image__title">
+                    Background image
+                    <span id="player-image-state" class="player-image__state">None</span>
+                  </span>
                   <p class="player-image__hint">
-                    Stored on this device only. JPEG, PNG or WebP up to 10 MB.
+                    This device only. JPEG, PNG or WebP, up to 10 MB.
                     <a id="player-image-tab" href="popup.html#player-image" target="_blank">Choose in a tab</a>
                   </p>
                   <p id="player-image-status" class="player-image__status" role="status" aria-live="polite"></p>
+                </div>
+                <div class="player-image__actions">
+                  <button type="button" class="btn" id="player-image-choose">Choose image</button>
+                  <button type="button" class="btn" id="player-image-remove" hidden>Remove</button>
                 </div>
                 <input
                   id="player-image-file"
@@ -178,100 +290,6 @@
                   accept="image/jpeg,image/png,image/webp"
                   hidden
                 />
-              </div>
-            </details>
-        </div>
-
-        <div class="control-center__column control-center__column--appearance">
-          <section
-            class="control-center__group"
-            aria-labelledby="appearance-heading"
-          >
-            <h2 id="appearance-heading" class="control-center__group-title">
-              Appearance
-            </h2>
-
-            <label class="hero-field" for="ui-font">
-              <span class="hero-field__label">Font</span>
-              <select
-                id="ui-font"
-                class="hero-field__select"
-                aria-label="Font"
-              ></select>
-            </label>
-
-            <label class="hero-field" for="ui-radius">
-              <span class="hero-field__label">Rounding</span>
-              <select
-                id="ui-radius"
-                class="hero-field__select"
-                aria-label="Rounding"
-              ></select>
-            </label>
-
-            <div
-              class="theme-mode"
-              role="radiogroup"
-              aria-labelledby="theme-mode-label"
-            >
-              <span id="theme-mode-label" class="theme-mode__label">Colors</span>
-              <div class="theme-mode__options">
-                <label class="theme-mode__option">
-                  <input
-                    class="theme-mode__input"
-                    type="radio"
-                    name="theme-mode"
-                    value="presets"
-                    checked
-                  />
-                  <span class="theme-mode__chip">Presets</span>
-                </label>
-                <label class="theme-mode__option">
-                  <input
-                    class="theme-mode__input"
-                    type="radio"
-                    name="theme-mode"
-                    value="custom"
-                  />
-                  <span class="theme-mode__chip">Custom</span>
-                </label>
-              </div>
-            </div>
-
-            <div
-              id="theme-list"
-              class="theme-list"
-              aria-labelledby="appearance-heading"
-            ></div>
-
-            <div id="custom-theme-panel" class="custom-theme" hidden>
-              <div
-                id="custom-preset-list"
-                class="custom-theme__presets"
-                role="radiogroup"
-                aria-labelledby="custom-preset-heading"
-                hidden
-              ></div>
-
-              <div
-                class="custom-theme__preview"
-                id="custom-theme-preview"
-                aria-hidden="true"
-              >
-                <span class="custom-theme__preview-surface"></span>
-                <span class="custom-theme__preview-accent"></span>
-                <span class="custom-theme__preview-text">Aa</span>
-              </div>
-
-              <div class="custom-theme__fields" id="custom-theme-fields"></div>
-
-              <div class="custom-theme__actions">
-                <button type="button" class="custom-theme__btn" id="custom-reset">
-                  Reset colors
-                </button>
-                <button type="button" class="custom-theme__btn" id="custom-save">
-                  Save preset
-                </button>
               </div>
             </div>
           </section>
@@ -428,6 +446,7 @@
     <script src="player-image.js"></script>
     <script src="whats-new.js"></script>
     <script src="review-prompt.js"></script>
+    <script src="live-preview.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>
