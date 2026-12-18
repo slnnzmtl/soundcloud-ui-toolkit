@@ -74,7 +74,10 @@ these selectors live in `content/player/adapter.js` only.
 | Native dialogs | visible `.modal` other than `.uploadTarget` (sign-in: `.modal.auth-modal`) | Confirmed (sign-in) |
 
 There is no `<audio>`/`<video>` element in the document; `navigator.mediaSession`
-metadata is readable and is used only as an artwork fallback. Not verified:
+metadata is readable and is used only as an artwork fallback. Playback uses a
+detached `<audio>` (MSE blob) routed through `createMediaElementSource` → gain
+nodes → destination, with a new source per track (confirmed 2026-12-18);
+`content/player/audio-tap.js` relies on that call. Not verified:
 ads, geo-blocked or errored tracks, playlist context, automatic end-of-track
 advance, logged-in states.
 

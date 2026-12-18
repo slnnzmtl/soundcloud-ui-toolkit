@@ -41,6 +41,9 @@
     still: [["M4 12h16"]],
     drift: [["M3.5 13c2.5-3 5-3 8.5 0s6 3 8.5 0"], ["M3.5 8.5c2.5-2 5-2 8.5 0s6 2 8.5 0"]],
     contours: [["M12 4c4.4 0 8 3.6 8 8s-3.6 8-8 8-8-3.6-8-8"], ["M12 8c2.2 0 4 1.8 4 4s-1.8 4-4 4"]],
+    spectrum: [["M5 20v-7M9.7 20V6M14.3 20v-10M19 20v-4"], ["M5 9.5h.01M9.7 2.8h.01M14.3 6.5h.01M19 12.5h.01"]],
+    scope: [["M3 12h2.5l2-6 3.5 13 3-10 2 5 1.5-2H21"]],
+    warp: [["M12 12a1.6 1.6 0 0 1 2.6 1.3c0 2-2.4 3-4.3 2.2-2.6-1-3.1-4.400-1.500-6.500 2.100-2.800 6.400-2.800 8.700-.5 3 3 2.500 8-.600 10.500"]],
     launcher: [["M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5"]],
   });
 
@@ -308,7 +311,7 @@
 
       const motionInputs = new Map();
       const motionChoices = el(doc, "div", { className: "choices motion" });
-      for (const id of ["still", "drift", "contours"]) {
+      for (const id of Object.keys(options.labels.motions)) {
         const input = el(doc, "input", { type: "radio", name: "scx-motion", value: id });
         const glyph = icon(doc, id);
         glyph.classList.add("glyph");

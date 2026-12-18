@@ -12,6 +12,7 @@ const PLAYER_FILES = [
   "content/player/adapter.js",
   "content/player/styles.js",
   "content/player/view.js",
+  "content/player/winamp.js",
   "content/player/visuals.js",
   "content/player/controller.js",
 ];
@@ -378,6 +379,32 @@ test("each player module is a guarded IIFE that is inert in child frames", () =>
     vm.runInNewContext(read(file), context, { filename: file });
     assert.equal(context.__scxPlayer, undefined, file);
   }
+});
+
+test("the audio tap only branches off the sound and keeps or sends nothing", () => {
+  const source = read("content/player/audio-tap.js");
+  assert.ok(!/fetch|XMLHttpRequest|sendBeacon|WebSocket|MediaRecorder|captureStream|postMessage/.test(source));
+  assert.ok(!/localStorage|sessionStorage|indexedDB|chrome\./.test(source));
+  assert.ok(!/analyser\.connect|\.destination/.test(source), "the analyser must stay a dead end");
+});
+
+test("spectrum bands land on the right frequency and the scope triggers on a rising edge", () => {
+  const context = {};
+  context.globalThis = context;
+  vm.runInNewContext(read("content/player/winamp.js"), context, { filename: "winamp.js" });
+  const { spectrumAt, triggerIndex } = context.__scxPlayer.winampSignal;
+  const rate = 48000;
+  const freq = new Uint8Array(2048);
+  const x = Math.log(1000 / 40) / Math.log(400); // 1 kHz on the 40 Hz – 16 kHz log axis
+  freq[Math.round(1000 / (rate / 2 / freq.length))] = 255;
+  assert.ok(spectrumAt(freq, rate, x, 1 / 64) > 0.9);
+  assert.equal(spectrumAt(freq, rate, x - 0.1, 1 / 64), 0);
+  assert.equal(spectrumAt(freq, rate, x + 0.1, 1 / 64), 0);
+  for (const edge of [0, 1]) {
+    assert.ok(Number.isFinite(spectrumAt(freq, 8000, edge, 1 / 16)), "in range at low sample rates");
+  }
+  assert.equal(triggerIndex(Uint8Array.from([200, 150, 100, 90, 130, 140]), 6), 4);
+  assert.equal(triggerIndex(new Uint8Array(8).fill(128), 8), 0);
 });
 
 test("pack.sh ships content/player and leaves fixtures and tests out", () => {

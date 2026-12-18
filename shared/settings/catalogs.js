@@ -486,11 +486,14 @@
     theme: "Toolkit theme",
     image: "My image",
   });
-  const PLAYER_MOTIONS = Object.freeze(["still", "drift", "contours"]);
+  const PLAYER_MOTIONS = Object.freeze(["still", "drift", "contours", "spectrum", "scope", "warp"]);
   const PLAYER_MOTION_LABELS = Object.freeze({
     still: "Still",
     drift: "Drift",
     contours: "Contours",
+    spectrum: "Spectrum",
+    scope: "Scope",
+    warp: "Warp",
   });
   /** [min, max] per numeric player setting. */
   const PLAYER_RANGES = Object.freeze({

@@ -4,8 +4,8 @@
  * One background layer, one optional motion layer and a contrast layer under
  * the foreground. A small registry of built-in effects, each with
  * update / pause / dispose. Drift runs as compositor-only Web Animations on
- * prepainted gradients; only Contours owns a frame loop (throttled, bounded
- * backing store). Nothing animates while paused, hidden or reduced-motion.
+ * prepainted gradients. Contours (SVG paths, sharp at any pixel density) and
+ * the Winamp-style painters share one throttled frame loop. Nothing animates while paused, hidden or reduced-motion.
  */
 (function (global) {
   if (global.window && global.window !== global.window.top) {
@@ -13,10 +13,11 @@
   }
   const NS = (global.__scxPlayer = global.__scxPlayer || {});
 
-  const CONTOUR_FPS = 30;
-  const CONTOUR_MAX_PIXELS = 960 * 540;
+  const FRAME_FPS = 30;
   const CONTOUR_LINES = 8;
-  const CONTOUR_SEGMENTS = 120;
+  const CONTOUR_POINTS = 48;
+  const CONTOUR_LINE_WIDTH = 1.25;
+  const SVG_NS = "http://www.w3.org/2000/svg";
   const BLUR_SURFACE_WIDTH = 112;
   const IMAGE_MAX_EDGE = 2048;
   const TEXT_LUMINANCE = 0.91; // #f5f5f7
@@ -182,7 +183,13 @@
     const motionLayer = mk("motion-layer");
     const poolA = mk("pool a");
     const poolB = mk("pool b");
-    const contourCanvas = mk("contours", "canvas");
+    const contourSvg = doc.createElementNS(SVG_NS, "svg");
+    contourSvg.setAttribute("class", "contours");
+    contourSvg.setAttribute("fill", "none");
+    contourSvg.setAttribute("stroke-width", String(CONTOUR_LINE_WIDTH));
+    const contourPaths = Array.from({ length: CONTOUR_LINES }, () =>
+      contourSvg.appendChild(doc.createElementNS(SVG_NS, "path"))
+    );
     const scrim = mk("scrim");
     const legible = mk("legible");
     env.layers.append(...surfaceSlots, imageSlot, ...lightSlots, motionLayer, scrim, legible);
@@ -444,41 +451,24 @@
     }
 
     // -------------------------------------------------------------------------
-    // Motion: Contours (Canvas 2D, throttled, bounded)
+    // Motion: Contours (SVG paths in CSS pixels, throttled)
 
     const contour = {
-      ctx: null,
-      raf: 0,
-      lastDraw: 0,
-      lastTick: 0,
+      active: false,
       phase: 0,
       width: 0,
       height: 0,
-      strokes: [],
-      lineWidth: 1,
     };
 
     function sizeContours() {
       const { w, h } = surfaceSize();
-      const dpr = view.devicePixelRatio || 1;
-      let cw = w * dpr;
-      let ch = h * dpr;
-      const scale = Math.min(1, Math.sqrt(CONTOUR_MAX_PIXELS / (cw * ch)));
-      cw = Math.max(1, Math.round(cw * scale));
-      ch = Math.max(1, Math.round(ch * scale));
-      contourCanvas.width = cw;
-      contourCanvas.height = ch;
-      contour.width = cw;
-      contour.height = ch;
-      contour.lineWidth = Math.max(1, (cw / w) * 1.1);
-      contour.ctx = contourCanvas.getContext("2d");
-      prepareStrokes();
+      contour.width = w;
+      contour.height = h;
     }
 
-    function prepareStrokes() {
+    function colorContours() {
       const accent = effectiveBackground() === "theme" ? themeColors().accent : glowColor(sampleColor());
-      const strokes = [];
-      for (let k = 0; k < CONTOUR_LINES; k += 1) {
+      contourPaths.forEach((path, k) => {
         // Inner lines dimmer, outer lines a touch brighter; lit by the accent.
         const t = k / (CONTOUR_LINES - 1);
         const alpha = (0.22 + 0.5 * t) * 0.9;
@@ -486,16 +476,11 @@
         const r = Math.round(accent.r + (255 - accent.r) * mix);
         const g = Math.round(accent.g + (255 - accent.g) * mix);
         const b = Math.round(accent.b + (255 - accent.b) * mix);
-        strokes.push(`rgba(${r},${g},${b},${alpha.toFixed(3)})`);
-      }
-      contour.strokes = strokes;
+        path.setAttribute("stroke", `rgba(${r},${g},${b},${alpha.toFixed(3)})`);
+      });
     }
 
     function drawContours() {
-      const ctx = contour.ctx;
-      if (!ctx) {
-        return;
-      }
       const w = contour.width;
       const h = contour.height;
       const t = contour.phase;
@@ -505,17 +490,18 @@
       const cy = h * (0.46 + 0.05 * Math.sin(t * 0.083 + 1.3));
       const base = min * 0.36;
       const gap = min * 0.052;
-      ctx.clearRect(0, 0, w, h);
-      ctx.lineWidth = contour.lineWidth;
-      const step = (Math.PI * 2) / CONTOUR_SEGMENTS;
+      const step = (Math.PI * 2) / CONTOUR_POINTS;
       for (let k = 0; k < CONTOUR_LINES; k += 1) {
         const radius = base + gap * k * (1 + k * 0.06);
         const p1 = t * 0.21 + k * 0.37;
         const p2 = t * 0.13 - k * 0.29;
         const p3 = t * 0.07 + k * 0.51;
-        ctx.strokeStyle = contour.strokes[k];
-        ctx.beginPath();
-        for (let i = 0; i <= CONTOUR_SEGMENTS; i += 1) {
+        let d = "";
+        let px = 0;
+        let py = 0;
+        // Quadratic curves through the midpoints: smooth, with no facets. The
+        // last pass returns to the first midpoint and closes the loop.
+        for (let i = 0; i <= CONTOUR_POINTS + 1; i += 1) {
           const a = i * step;
           const wobble =
             1 +
@@ -526,78 +512,133 @@
           // Slightly wide ellipse to follow the landscape frame.
           const x = cx + Math.cos(a) * r * 1.32;
           const y = cy + Math.sin(a) * r;
-          if (i === 0) {
-            ctx.moveTo(x, y);
-          } else {
-            ctx.lineTo(x, y);
+          if (i > 0) {
+            const mid = `${((px + x) / 2).toFixed(2)} ${((py + y) / 2).toFixed(2)}`;
+            d += i === 1 ? `M${mid}` : `Q${px.toFixed(2)} ${py.toFixed(2)} ${mid}`;
           }
+          px = x;
+          py = y;
         }
-        ctx.stroke();
+        contourPaths[k].setAttribute("d", `${d}Z`);
       }
     }
 
-    function contourFrame(now) {
-      contour.raf = 0;
-      if (!contoursShouldRun()) {
-        return;
+    function startContours() {
+      contour.active = true;
+      motionLayer.replaceChildren(contourSvg);
+      sizeContours();
+      colorContours();
+      drawContours();
+      syncRunning();
+    }
+
+    function releaseContours() {
+      stopFrames();
+      contour.active = false;
+      contourSvg.remove();
+    }
+
+    // -------------------------------------------------------------------------
+    // Motion: Winamp-style painters (see winamp.js)
+
+    let winamp = null;
+
+    function winampColors() {
+      const base = effectiveBackground() === "theme" ? themeColors().accent : glowColor(sampleColor());
+      // These draw thin light on dark: same hue, brought up to full brightness.
+      const gain = 255 / Math.max(1, base.r, base.g, base.b);
+      const main = { r: base.r * gain, g: base.g * gain, b: base.b * gain };
+      // Second colour: the same light with its channels rotated.
+      return { main, second: { r: main.b, g: main.r, b: main.g } };
+    }
+
+    function sizeWinamp() {
+      const { w, h } = surfaceSize();
+      winamp.resize(w, h, view.devicePixelRatio || 1);
+      winamp.recolor(winampColors());
+      if (winamp.prime) {
+        winamp.prime();
+      } else {
+        winamp.draw(0);
       }
-      contour.raf = view.requestAnimationFrame(contourFrame);
-      if (now - contour.lastDraw < 1000 / CONTOUR_FPS - 2) {
-        return;
-      }
-      // Clamp dt so a stall never produces a jump.
-      const dt = Math.min(100, now - (contour.lastTick || now));
-      contour.lastTick = now;
-      contour.lastDraw = now;
-      contour.phase += (dt / 1000) * state.speed;
+    }
+
+    function startWinamp(kind) {
       try {
-        drawContours();
+        winamp = NS.createWinamp(doc, kind, releaseWinamp);
+        sizeWinamp();
       } catch {
-        state.failed.add("contours");
-        stopContours();
-        contourCanvas.remove();
+        // No canvas or WebGL: keep the static background.
+        releaseWinamp();
+        return;
+      }
+      motionLayer.replaceChildren(winamp.canvas);
+      syncRunning();
+    }
+
+    function releaseWinamp() {
+      stopFrames();
+      if (winamp) {
+        winamp.canvas.remove();
+        winamp.dispose();
+        winamp = null;
       }
     }
 
-    function contoursShouldRun() {
+    // -------------------------------------------------------------------------
+    // Frame loop shared by Contours and the Winamp-style painters
+
+    const frames = { raf: 0, lastDraw: 0, lastTick: 0 };
+
+    function framesShouldRun() {
       return (
         !state.disposed &&
-        state.motion === "contours" &&
-        !state.failed.has("contours") &&
+        (contour.active || Boolean(winamp)) &&
         state.playing &&
         state.visible &&
         !state.reduced
       );
     }
 
-    function startContours() {
-      if (state.failed.has("contours")) {
+    function onFrame(now) {
+      frames.raf = 0;
+      if (!framesShouldRun()) {
         return;
       }
-      motionLayer.replaceChildren(contourCanvas);
-      sizeContours();
-      try {
+      frames.raf = view.requestAnimationFrame(onFrame);
+      if (now - frames.lastDraw < 1000 / FRAME_FPS - 2) {
+        return;
+      }
+      // Clamp dt so a stall never produces a jump.
+      const dt = Math.min(100, now - (frames.lastTick || now));
+      frames.lastTick = now;
+      frames.lastDraw = now;
+      const step = (dt / 1000) * state.speed;
+      if (winamp) {
+        winamp.draw(step);
+      } else {
+        contour.phase += step;
         drawContours();
-      } catch {
-        state.failed.add("contours");
-        contourCanvas.remove();
-        return;
-      }
-      syncRunning();
-    }
-
-    function stopContours() {
-      if (contour.raf) {
-        view.cancelAnimationFrame(contour.raf);
-        contour.raf = 0;
       }
     }
 
-    function releaseContours() {
-      stopContours();
-      contourCanvas.width = 0;
-      contourCanvas.height = 0;
-      contour.ctx = null;
+    function recolorFrames() {
+      if (contour.active) {
+        colorContours();
+      }
+      if (winamp) {
+        winamp.recolor(winampColors());
+        if (!frames.raf) {
+          winamp.draw(0);
+        }
+      }
+    }
+
+    function stopFrames() {
+      if (frames.raf) {
+        view.cancelAnimationFrame(frames.raf);
+        frames.raf = 0;
+      }
     }
 
     // -------------------------------------------------------------------------
@@ -612,15 +653,11 @@
           anim.pause();
         }
       }
-      if (state.motion === "contours") {
-        if (contoursShouldRun()) {
-          if (!contour.raf) {
-            contour.lastTick = 0;
-            contour.raf = view.requestAnimationFrame(contourFrame);
-          }
-        } else {
-          stopContours();
-        }
+      if (!framesShouldRun()) {
+        stopFrames();
+      } else if (!frames.raf) {
+        frames.lastTick = 0;
+        frames.raf = view.requestAnimationFrame(onFrame);
       }
     }
 
@@ -634,11 +671,14 @@
       if (previous === "contours") {
         releaseContours();
       }
+      releaseWinamp();
       motionLayer.replaceChildren();
       if (state.motion === "drift") {
         startDrift();
       } else if (state.motion === "contours") {
         startContours();
+      } else if (NS.WINAMP_KINDS.includes(state.motion)) {
+        startWinamp(state.motion);
       }
     }
 
@@ -662,16 +702,7 @@
       }
       applyContrast();
       recolorDrift();
-      if (state.motion === "contours" && contour.ctx) {
-        prepareStrokes();
-        if (!contour.raf) {
-          try {
-            drawContours();
-          } catch {
-            /* keep static background */
-          }
-        }
-      }
+      recolorFrames();
     }
 
     function applyMotionLevels() {
@@ -709,9 +740,7 @@
       }
       applyContrast();
       recolorDrift();
-      if (contour.ctx) {
-        prepareStrokes();
-      }
+      recolorFrames();
     }
 
     function setArt(drawable) {
@@ -768,13 +797,12 @@
         } else if (id === "image") {
           paintImage();
         }
-        if (state.motion === "contours" && contour.ctx) {
+        if (contour.active) {
           sizeContours();
-          try {
-            drawContours();
-          } catch {
-            /* ignore */
-          }
+          drawContours();
+        }
+        if (winamp) {
+          sizeWinamp();
         }
       }, 150);
     }
@@ -795,6 +823,7 @@
       state.disposed = true;
       stopDrift();
       releaseContours();
+      releaseWinamp();
       if (resizeTimer) {
         view.clearTimeout(resizeTimer);
       }
@@ -828,12 +857,14 @@
       effectiveBackground,
       dispose,
       debug: () => ({
-        contourRaf: Boolean(contour.raf),
+        frameLoop: Boolean(frames.raf),
         driftAnimations: driftAnimations.length,
         driftRunning: driftAnimations.filter((a) => a.playState === "running").length,
         background: effectiveBackground(),
         legible: legible.style.getPropertyValue("--legible"),
-        contourSize: [contourCanvas.width, contourCanvas.height],
+        contourSize: [contour.width, contour.height],
+        winamp: winamp ? [winamp.canvas.width, winamp.canvas.height] : null,
+        winampLive: Boolean(winamp && winamp.isLive()),
       }),
     };
   }

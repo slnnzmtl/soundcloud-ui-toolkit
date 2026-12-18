@@ -123,6 +123,16 @@ export const CHROME_STUB = `(() => {
   window.__scxPlayer.testShadowMode = "open";
 })();`;
 
+/** Page-world scripts (the audio tap), installed before any page code. */
+export function pageScripts() {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  return manifest.content_scripts
+    .filter((entry) => entry.world === "MAIN")
+    .flatMap((entry) => entry.js)
+    .map((file) => `;// ${file}\n${fs.readFileSync(path.join(ROOT, file), "utf8")}`)
+    .join("\n");
+}
+
 export function scriptBundle() {
   const body = contentScripts()
     .map((file) => `;// ${file}\n${fs.readFileSync(path.join(ROOT, file), "utf8")}`)
@@ -215,7 +225,7 @@ export async function openFixture(context, opts) {
   });
   const settings = opts.settings ? JSON.stringify(opts.settings) : "null";
   await page.addInitScript(
-    `${CHROME_STUB}\n;(() => { const s = ${settings}; if (s) window.__stub.stores.sync.scxSettings = s; })();\n${scriptBundle()}`
+    `${CHROME_STUB}\n;(() => { const s = ${settings}; if (s) window.__stub.stores.sync.scxSettings = s; })();\n${pageScripts()}\n${scriptBundle()}`
   );
   await page.goto(`${opts.origin}${opts.path || "/fixture-artist-b"}`);
   await page.waitForFunction(() => window.sim && document.querySelector("[data-scx-player-launcher]"));

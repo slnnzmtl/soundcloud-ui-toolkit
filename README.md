@@ -9,7 +9,7 @@ and Safari are not supported.
 ### Unreleased — Fullscreen player
 
 - **Fullscreen player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
-- **Visuals** — Cover glow, Blurred artwork, Toolkit theme or your own image, with Still, Drift or Contours motion, speed, intensity and dimming; edits apply live and sync like other settings
+- **Visuals** — Cover glow, Blurred artwork, Toolkit theme or your own image, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
 - **Your own image** — chosen in the popup, stored on this device only
 
 ### What’s new in 1.5.4
@@ -100,9 +100,12 @@ track that is **playing**, not the page you are on, and follows track changes.
 | Tab | Moves between player controls only |
 
 **Visuals** (sliders icon): background (Cover glow, Blurred artwork, Toolkit
-theme, My image), motion (Still, Drift, Contours), speed, intensity and
-background dimming. Motion pauses while playback is paused, while the tab is
-hidden and when the system asks for reduced motion. Cover glow colours are
+theme, My image), motion (Still, Drift, Contours, Spectrum, Scope, Warp), speed, intensity
+and background dimming. Spectrum, Scope and Warp are Winamp-style visuals that
+follow the playing sound; if it can't be read (protected tracks, or a tab
+opened before the extension was installed or updated) a simulated beat stands
+in. Motion pauses while playback is paused, while the tab is hidden and when
+the system asks for reduced motion. Cover glow colours are
 sampled from artwork on `i1.sndcdn.com`, which allows cross-origin reads, so
 no extra permission is requested; if a cover cannot be read the player falls
 back to a neutral glow. The player never shows a permission prompt.
@@ -139,7 +142,9 @@ preset and rounding scale so you can preview them in the popup.
 
 Fullscreen player code lives in `content/player/`: `adapter.js` (the only
 module with SoundCloud selectors), `view.js` + `styles.js` (closed shadow root),
-`visuals.js` and `controller.js`. The popup’s image pipeline is
+`visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
+world and hangs a silent analyser off SoundCloud's own Web Audio source while a
+Winamp-style visual is running. The popup’s image pipeline is
 `popup/player-image.js`. Tests: `npm test` (Node unit tests) and
 `npm run test:browser` (Playwright against the bottom-bar fixture in
 `scripts/fixtures/`; uses the preinstalled Playwright, no account, no live
