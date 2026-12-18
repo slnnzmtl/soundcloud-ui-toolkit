@@ -12,6 +12,7 @@
   const ENLARGED_QUEUE_CLASS = "scx-enlarged-queue";
   const HIDE_ARTIST_TOOLS_CLASS = "scx-hide-artist-tools";
   const HIDE_AVATAR_PLACEHOLDER_CLASS = "scx-hide-avatar-placeholder";
+  const PLAYER_CLASS = "scx-player";
   const HERO_BG_CLASS = "scx-hero-bg";
   const HERO_WAVEFORM_CLASS = "scx-hero-waveform";
   const THEME_CLASS = "scx-theme";
@@ -477,6 +478,29 @@
     accent: "#ff5500",
   });
 
+  /** Fullscreen player: stable ids (stored in sync settings). */
+  const PLAYER_BACKGROUNDS = Object.freeze(["glow", "blur", "theme", "image"]);
+  const PLAYER_BACKGROUND_LABELS = Object.freeze({
+    glow: "Cover glow",
+    blur: "Blurred artwork",
+    theme: "Toolkit theme",
+    image: "My image",
+  });
+  const PLAYER_MOTIONS = Object.freeze(["still", "drift", "contours"]);
+  const PLAYER_MOTION_LABELS = Object.freeze({
+    still: "Still",
+    drift: "Drift",
+    contours: "Contours",
+  });
+  /** [min, max] per numeric player setting. */
+  const PLAYER_RANGES = Object.freeze({
+    playerSpeed: Object.freeze([0.5, 1.5]),
+    playerIntensity: Object.freeze([0, 100]),
+    playerDim: Object.freeze([0, 100]),
+  });
+  /** Local-only key for the user's imported still (never in sync/page cache). */
+  const PLAYER_IMAGE_KEY = "scxPlayerImage";
+
   const DEFAULTS = Object.freeze({
     enabled: true,
     fullWidth: true,
@@ -490,7 +514,22 @@
     font: "default",
     customPalette: DEFAULT_CUSTOM_PALETTE,
     customPresets: Object.freeze([]),
+    playerEnabled: true,
+    playerBackground: "glow",
+    playerMotion: "drift",
+    playerSpeed: 1,
+    playerIntensity: 35,
+    playerDim: 45,
   });
+
+  /** Visual player keys restored by "Reset visuals" (excludes playerEnabled). */
+  const PLAYER_VISUAL_KEYS = Object.freeze([
+    "playerBackground",
+    "playerMotion",
+    "playerSpeed",
+    "playerIntensity",
+    "playerDim",
+  ]);
 
   /** Setting key → layout class. Boolean coerce/persist/dirty-check and content toggles share this. */
   const FEATURE_CLASS_BY_SETTING = Object.freeze({
@@ -499,6 +538,7 @@
     enlargedQueue: ENLARGED_QUEUE_CLASS,
     hideArtistTools: HIDE_ARTIST_TOOLS_CLASS,
     hideAvatarPlaceholder: HIDE_AVATAR_PLACEHOLDER_CLASS,
+    playerEnabled: PLAYER_CLASS,
   });
 
   const BOOLEAN_SETTING_KEYS = Object.freeze(
@@ -531,5 +571,12 @@
     RADII,
     RADIUS_LABELS,
     DEFAULTS,
+    PLAYER_BACKGROUNDS,
+    PLAYER_BACKGROUND_LABELS,
+    PLAYER_MOTIONS,
+    PLAYER_MOTION_LABELS,
+    PLAYER_RANGES,
+    PLAYER_VISUAL_KEYS,
+    PLAYER_IMAGE_KEY,
   });
 })(typeof globalThis !== "undefined" ? globalThis : self);

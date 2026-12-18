@@ -134,6 +134,16 @@ function loadScxSettings(options = {}) {
   };
 }
 
+/** Canonical player fields (added after 1.5.4); part of every canonical object. */
+const PLAYER_CANONICAL = Object.freeze({
+  playerEnabled: true,
+  playerBackground: "glow",
+  playerMotion: "drift",
+  playerSpeed: 1,
+  playerIntensity: 35,
+  playerDim: 45,
+});
+
 test("getSettings migrates legacy theme aliases into sync storage", async () => {
   const { ScxSettings, store } = loadScxSettings({
     store: {
@@ -169,6 +179,7 @@ test("getSettings does not rewrite storage when already canonical", async () => 
     theme: "midnight",
     radius: "medium",
     font: "default",
+    ...PLAYER_CANONICAL,
   };
   const { ScxSettings, store } = loadScxSettings({
     store: { scxSettings: { ...canonical } },
@@ -496,6 +507,7 @@ test("getSettings does not persist default customPalette for preset-only storage
     theme: "midnight",
     radius: "medium",
     font: "default",
+    ...PLAYER_CANONICAL,
   };
   const { ScxSettings, store } = loadScxSettings({
     store: { scxSettings: { ...canonical } },
@@ -996,6 +1008,17 @@ test("ScxSettings export matches content + popup usage", () => {
       "setSettings",
       "themeClass",
       "writePageCache",
+      "PLAYER_BACKGROUNDS",
+      "PLAYER_BACKGROUND_LABELS",
+      "PLAYER_IMAGE_KEY",
+      "PLAYER_MOTIONS",
+      "PLAYER_MOTION_LABELS",
+      "PLAYER_RANGES",
+      "PLAYER_VISUAL_KEYS",
+      "sanitizePlayerBackground",
+      "sanitizePlayerMotion",
+      "sanitizePlayerNumber",
+      "sanitizePlayerSettings",
     ].sort()
   );
   assert.deepEqual(
@@ -1833,6 +1856,7 @@ test("completeCoverHostRequest merges pending theme patch on grant", () => {
             callback(false);
           },
           onAdded: { addListener() {} },
+          onRemoved: { addListener() {} },
           request() {},
         },
         storage: {
@@ -1914,6 +1938,7 @@ test("isOpaqueChildUrl and isSoundCloudUrl classify inject targets", () => {
         permissions: {
           contains() {},
           onAdded: { addListener() {} },
+          onRemoved: { addListener() {} },
         },
       },
     },
@@ -2037,6 +2062,7 @@ test("SPA parent history update strips leftover CSS and injects JS only", () => 
       permissions: {
         contains() {},
         onAdded: { addListener() {} },
+        onRemoved: { addListener() {} },
       },
     },
   });

@@ -30,6 +30,9 @@
     CUSTOM_PRESET_LABEL_MAX_LENGTH,
     RADII,
     DEFAULTS,
+    PLAYER_BACKGROUNDS,
+    PLAYER_MOTIONS,
+    PLAYER_RANGES,
   } = S;
 
   /** Stock SoundCloud played-waveform orange (#ff5500 / #f50). */
@@ -306,6 +309,44 @@
     return HERO_WAVEFORM_STYLES.includes(value)
       ? value
       : DEFAULTS.heroWaveformStyle;
+  }
+
+  function sanitizePlayerBackground(value) {
+    return PLAYER_BACKGROUNDS.includes(value)
+      ? value
+      : DEFAULTS.playerBackground;
+  }
+
+  function sanitizePlayerMotion(value) {
+    return PLAYER_MOTIONS.includes(value) ? value : DEFAULTS.playerMotion;
+  }
+
+  /**
+   * Clamp a numeric player setting (playerSpeed / playerIntensity / playerDim).
+   * Non-numbers and non-finite values fall back to the default.
+   */
+  function sanitizePlayerNumber(key, value) {
+    const range = PLAYER_RANGES[key];
+    if (!range) {
+      return undefined;
+    }
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      return DEFAULTS[key];
+    }
+    const clamped = Math.min(range[1], Math.max(range[0], value));
+    return key === "playerSpeed"
+      ? Math.round(clamped * 100) / 100
+      : Math.round(clamped);
+  }
+
+  /** Sanitize every player field in place (enums + ranges). */
+  function sanitizePlayerSettings(target) {
+    target.playerBackground = sanitizePlayerBackground(target.playerBackground);
+    target.playerMotion = sanitizePlayerMotion(target.playerMotion);
+    for (const key of Object.keys(PLAYER_RANGES)) {
+      target[key] = sanitizePlayerNumber(key, target[key]);
+    }
+    return target;
   }
 
   /**
@@ -1104,6 +1145,10 @@
     averageRgbFromCoverPixels,
     sanitizeHeroBackgroundStyle,
     sanitizeHeroWaveformStyle,
+    sanitizePlayerBackground,
+    sanitizePlayerMotion,
+    sanitizePlayerNumber,
+    sanitizePlayerSettings,
     heroStylesForTheme,
     desiredHeroClasses,
     sanitizeCustomPresets,

@@ -21,6 +21,8 @@
     sanitizeFont,
     sanitizeCustomPalette,
     customPalettesEqual,
+    sanitizePlayerSettings,
+    PLAYER_VISUAL_KEYS,
   } = S;
 
   const PAGE_CACHE_KEY = "scxSettingsCache";
@@ -86,6 +88,7 @@
     merged.theme = sanitizeTheme(merged.theme, merged.customPresets);
     merged.radius = sanitizeRadius(merged.radius);
     merged.font = sanitizeFont(merged.font);
+    sanitizePlayerSettings(merged);
     if (raw.customPalette && typeof raw.customPalette === "object") {
       merged.customPalette = sanitizeCustomPalette(raw.customPalette);
     } else if (merged.theme === "custom") {
@@ -107,6 +110,10 @@
       radius: settings.radius,
       font: sanitizeFont(settings.font),
     };
+    const player = sanitizePlayerSettings({ ...settings });
+    for (const key of PLAYER_VISUAL_KEYS) {
+      out[key] = player[key];
+    }
     const presets = sanitizeCustomPresets(settings.customPresets);
     if (presets.length) {
       out.customPresets = presets;
@@ -140,6 +147,7 @@
       raw.theme !== merged.theme ||
       raw.radius !== merged.radius ||
       raw.font !== merged.font ||
+      PLAYER_VISUAL_KEYS.some((key) => raw[key] !== merged[key]) ||
       paletteChanged ||
       !customPresetsEqual(raw.customPresets || [], merged.customPresets)
     );
@@ -178,6 +186,7 @@
       next.theme = sanitizeTheme(next.theme, next.customPresets);
       next.radius = sanitizeRadius(next.radius);
       next.font = sanitizeFont(next.font);
+      sanitizePlayerSettings(next);
       if (partial && partial.customPalette) {
         next.customPalette = sanitizeCustomPalette(partial.customPalette);
       } else {
