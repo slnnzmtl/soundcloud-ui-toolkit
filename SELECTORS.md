@@ -47,6 +47,37 @@ redeclaring every component rule.
 | Artwork      | `.sc-artwork`, `.sc-artwork-*`                                                                                 |
 | Text helpers | `.sc-text-primary`, `.sc-text-secondary`, `.sc-text-special`, `.sc-text-link`                                  |
 
+## Bottom player bar (fullscreen player adapter)
+
+Inspected live on 2026-12-18 in a clean, logged-out Chromium session on a
+public track page, and mirrored by `scripts/fixtures/player-sim.js`. All of
+these selectors live in `content/player/adapter.js` only.
+
+| Purpose | Selector / signal | Status |
+| ------- | ----------------- | ------ |
+| Bar root (same node across SPA navigation) | `.playControls__elements` | Confirmed |
+| Play state | `.playControls__play.playing`; `.playbackSoundBadge.paused` | Confirmed |
+| No track | empty `.playbackSoundBadge`; `.disabled` + `tabindex="-1"` on play/next; `.playbackTimeline` lacks `has-sound` | Confirmed |
+| Prev / next | `.playControls__prev`, `.playControls__next` (untrusted `click()` works) | Confirmed |
+| Shuffle | `.playControls__shuffle button` (`.m-shuffling`); an inner `svg` also has class `shuffleControl` | Confirmed |
+| Repeat | `.playControls__repeat button` with `m-none` / `m-one` / `m-all` | Confirmed |
+| Clock | `.playbackTimeline__progressWrapper[role=progressbar]` `aria-valuenow` / `aria-valuemax`, integer seconds, ~1 Hz | Confirmed |
+| Clock text fallback | `.playbackTimeline__timePassed`, `.playbackTimeline__duration` (`[aria-hidden]` child) | Confirmed |
+| Seek | `mousedown` on the progress wrapper, `mousemove` + `mouseup` on `document` | Confirmed (also while paused) |
+| Volume read | `.volume[data-level]`, `.volume.muted`, `.volume__sliderWrapper[aria-valuenow]` (0–1) | Confirmed |
+| Volume write | drag on `.volume__sliderBackground`: it keeps layout while the wrapper is collapsed (height 0). ±0.03 of target observed | Confirmed |
+| Mute | `.volume__button` | Inferred (fixture only) |
+| Title / track URL | `.playbackSoundBadge__titleLink[href][title]` | Confirmed |
+| Artist / URL | `.playbackSoundBadge__lightLink[href][title]` | Confirmed |
+| Artwork | `.playbackSoundBadge__avatar .image__full` inline `background-image` (`…-t50x50`), upgraded to `t500x500` / `t1080x1080` | Confirmed |
+| Like | `.playbackSoundBadge__like`, liked = `.sc-button-selected` | Inferred (needs login; not verified) |
+| Native dialogs | visible `.modal` other than `.uploadTarget` (sign-in: `.modal.auth-modal`) | Confirmed (sign-in) |
+
+There is no `<audio>`/`<video>` element in the document; `navigator.mediaSession`
+metadata is readable and is used only as an artwork fallback. Not verified:
+ads, geo-blocked or errored tracks, playlist context, automatic end-of-track
+advance, logged-in states.
+
 ## Maintenance notes
 
 - Prefer design tokens first, semantic classes second, and structural selectors

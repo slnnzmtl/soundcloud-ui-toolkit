@@ -1,6 +1,6 @@
 # Privacy Policy — SoundCloud UI Toolkit
 
-**Last updated:** 2026-10-15
+**Last updated:** 2026-12-18
 
 SoundCloud UI Toolkit (“the extension”) is a Chrome browser extension that
 customizes SoundCloud’s layout, queue, appearance, and rounding on
@@ -32,6 +32,24 @@ when to show an optional Chrome Web Store review dialog in the toolbar popup,
 and the last version whose What’s new dialog was handled (`scxWhatsNewSeen`).
 These values do not sync and are not personal data.
 
+Fullscreen player: its on/off switch and visual choices (background, motion,
+speed, intensity and dimming) are stored with the other preferences in
+`chrome.storage.sync`. If you choose your own background image in the popup,
+the extension stores a resized JPEG copy (`scxPlayerImage`: image data,
+width, height, format) in `chrome.storage.local` on this device only. The file
+name, path and original file are not kept, and the image is never synced,
+sent to SoundCloud, written to the page’s storage or transmitted anywhere.
+Removing it in the popup deletes it.
+
+The player reads the currently playing track’s title, artist, links, artwork
+URL, position and volume from SoundCloud’s own player bar to display them. It
+does not store track information, listening history, playback position or
+whether the player was open. To tint the background it may read the colours of
+the cover image from SoundCloud’s image CDN (`i1.sndcdn.com`) in the page; the
+optional `https://*.sndcdn.com/*` permission, if you granted it for Cover
+matching, may also be used for this in the background worker. The player never
+requests that permission itself.
+
 ## Data we do not collect
 
 - No analytics or telemetry
@@ -47,6 +65,7 @@ These values do not sync and are not personal data.
 | `scripting`                | Inject layout and theme styles into SoundCloud’s same-origin player iframe |
 | `webNavigation`            | Detect when that iframe is created or navigated |
 | `https://soundcloud.com/*` | Apply CSS only on SoundCloud |
+| `https://*.sndcdn.com/*` (optional) | Only if granted for Cover matching: read artwork colours for the hero and the fullscreen player |
 
 ## Sharing and sale of data
 
