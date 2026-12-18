@@ -689,6 +689,7 @@
       const prevMotion = state.motion;
       state.background = next.playerBackground;
       state.motion = next.playerMotion;
+      env.player.setAttribute("data-motion", state.motion);
       state.speed = next.playerSpeed;
       state.intensity = next.playerIntensity;
       state.dim = next.playerDim;

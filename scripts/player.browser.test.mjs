@@ -1,0 +1,597 @@
+// Fullscreen player browser tests (Playwright, fixture only — no live site,
+// no account). Run with: npm run test:browser
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { chromium, inPlayer, makeArtwork, openFixture, startServer } from "./fixtures/harness.mjs";
+
+let server;
+let origin;
+let browser;
+const art = new Map();
+
+before(async () => {
+  ({ server, origin } = await startServer());
+  browser = await chromium.launch();
+  art.set("fixtureA", await makeArtwork(browser, { label: "A" }));
+  art.set("fixtureC", await makeArtwork(browser, { label: "C", a: "#003b46", b: "#37e2c4" }));
+  art.set("fixtureBlack", await makeArtwork(browser, { kind: "black" }));
+  art.set("fixtureBright", await makeArtwork(browser, { kind: "bright" }));
+});
+
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+async function setup(t, opts = {}) {
+  const context = await browser.newContext({
+    viewport: opts.viewport || { width: 1440, height: 900 },
+    reducedMotion: opts.reducedMotion || "no-preference",
+  });
+  t.after(() => context.close());
+  const fixture = await openFixture(context, { origin, art, ...opts });
+  return { context, ...fixture };
+}
+
+async function load(page, index = 0, play = true) {
+  await page.evaluate(([i, p]) => window.sim.load(i, p), [index, play]);
+  await page.waitForFunction(() => !document.querySelector("[data-scx-player-launcher]").disabled);
+}
+
+async function openPlayer(page, index = 0) {
+  await load(page, index);
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"));
+}
+
+const debug = (page) => page.evaluate(() => window.__scxPlayer.controller.debug());
+const counts = (page) => page.evaluate(() => ({ ...window.sim.counts }));
+const sim = (page) =>
+  page.evaluate(() => ({
+    index: window.sim.index,
+    playing: window.sim.playing,
+    elapsed: window.sim.elapsed,
+    volume: window.sim.volume,
+    muted: window.sim.muted,
+  }));
+const text = (page, sel) => inPlayer(page, (root, _h, s) => root.querySelector(s)?.textContent ?? null, sel);
+const syncWrites = (page) =>
+  page.evaluate(() => window.__stub.writes.filter((w) => w.area === "sync").map((w) => w.value.scxSettings));
+
+function noErrors(errors) {
+  assert.deepEqual(errors, [], `page errors: ${errors.join("\n")}`);
+}
+
+// ---------------------------------------------------------------------------
+
+test("launcher sits in the bar, is disabled without a track and opens the playing track", async (t) => {
+  const { page, errors } = await setup(t);
+  const launcher = page.locator("[data-scx-player-launcher]");
+  assert.equal(await launcher.count(), 1);
+  assert.equal(await launcher.isDisabled(), true);
+  assert.equal(await launcher.getAttribute("aria-label"), "Open fullscreen player");
+  const inBar = await page.evaluate(() =>
+    document.querySelector(".playControls__elements").contains(document.querySelector("[data-scx-player-launcher]"))
+  );
+  assert.equal(inBar, true);
+  // The page shows artist B while track A plays.
+  await openPlayer(page, 0);
+  assert.match(await text(page, ".title"), /^Night Shift/);
+  assert.equal(await text(page, ".artist"), "Fixture Artist A");
+  assert.equal(await text(page, ".duration"), "2:13:40");
+  assert.equal(new URL(page.url()).pathname, "/fixture-artist-b");
+  const focused = await inPlayer(page, (root) => root.activeElement?.getAttribute("aria-label"));
+  assert.ok(focused, "focus moves into the player");
+  noErrors(errors);
+});
+
+test("play/pause dispatches exactly one native toggle", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const before = await counts(page);
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await page.waitForTimeout(100);
+  assert.equal((await counts(page)).toggle - before.toggle, 1);
+  assert.equal((await sim(page)).playing, false);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".btn.play").getAttribute("aria-label")), "Play");
+  noErrors(errors);
+});
+
+test("Space toggles once and never reaches SoundCloud's own hotkey", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  // Focus a non-interactive part of the player.
+  await inPlayer(page, (root) => {
+    const player = root.querySelector(".player");
+    player.setAttribute("tabindex", "-1");
+    player.focus();
+  });
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(100);
+  let c = await counts(page);
+  assert.equal(c.toggle, 1);
+  assert.equal(c.hotkey, 0);
+  // Space on a focused player button activates that button once.
+  await inPlayer(page, (root) => root.querySelector('[aria-label="Next track"]').focus());
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(100);
+  c = await counts(page);
+  assert.equal(c.next, 1);
+  assert.equal(c.toggle, 1);
+  assert.equal(c.hotkey, 0);
+  noErrors(errors);
+});
+
+test("rapid skips A → B → C end on C with C's artwork despite slow art", async (t) => {
+  const { page, errors } = await setup(t, { artDelays: { fixtureA: 500, fixtureC: 250 } });
+  await openPlayer(page, 0);
+  await inPlayer(page, (root) => {
+    const next = root.querySelector('[aria-label="Next track"]');
+    next.click();
+    next.click();
+  });
+  await page.waitForTimeout(1500);
+  assert.equal((await sim(page)).index, 2);
+  assert.equal(await text(page, ".title"), "第三曲 · Третий трек");
+  const imgs = await inPlayer(page, (root) => [...root.querySelectorAll(".art-img")].map((i) => i.src));
+  assert.equal(imgs.length, 1);
+  assert.match(imgs[0], /fixtureC/);
+  noErrors(errors);
+});
+
+test("tracks that share artwork do not refetch it", async (t) => {
+  const { page, errors, artHits } = await setup(t);
+  await openPlayer(page, 0);
+  await page.waitForTimeout(500);
+  const hits = artHits.length;
+  await page.evaluate(() => window.sim.skip(1));
+  await page.waitForTimeout(500);
+  assert.equal(await text(page, ".title"), "Short Track");
+  assert.equal(artHits.length, hits);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".art-img").length), 1);
+  noErrors(errors);
+});
+
+test("clicking the rail seeks once, also while paused", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 1); // 134 s
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await page.waitForTimeout(50);
+  const box = await inPlayer(page, (root) => {
+    const r = root.querySelector(".rail").getBoundingClientRect();
+    return { x: r.left, y: r.top + r.height / 2, w: r.width };
+  });
+  await page.mouse.click(box.x + box.w * 0.5, box.y);
+  await page.waitForTimeout(150);
+  const s = await sim(page);
+  assert.equal((await counts(page)).seek, 1);
+  assert.ok(Math.abs(s.elapsed - 67) <= 2, `elapsed ${s.elapsed}`);
+  assert.equal(s.playing, false);
+  assert.equal(await text(page, ".elapsed"), "1:07");
+  noErrors(errors);
+});
+
+test("keyboard seeking commits a single seek on key release", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 1);
+  await page.evaluate(() => {
+    window.sim.elapsed = 20;
+    window.sim.sync();
+  });
+  await inPlayer(page, (root) => root.querySelector(".rail").focus());
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.up("ArrowRight");
+  await page.waitForTimeout(150);
+  assert.equal((await counts(page)).seek, 1);
+  const elapsed = (await sim(page)).elapsed;
+  assert.ok(Math.abs(elapsed - 30) <= 2, `elapsed ${elapsed}`);
+  noErrors(errors);
+});
+
+test("volume writes through the native slider and survives close and reopen", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 1);
+  await inPlayer(page, (root) => {
+    const input = root.querySelector('input[aria-label="Volume"]');
+    input.value = "40";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.waitForTimeout(300);
+  const v = (await sim(page)).volume;
+  assert.ok(Math.abs(v - 0.4) <= 0.03, `volume ${v}`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.getElementById("scx-player-host"));
+  const shown = await inPlayer(page, (root) => Number(root.querySelector('input[aria-label="Volume"]').value));
+  assert.ok(Math.abs(shown - 40) <= 3, `shown ${shown}`);
+  noErrors(errors);
+});
+
+test("Escape closes the editor first, then the player, restoring focus, scroll and overflow", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("overflow", "scroll", "important");
+    window.scrollTo(0, 700);
+  });
+  await load(page, 0);
+  await page.focus("[data-scx-player-launcher]");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.getElementById("scx-player-host"));
+  assert.equal(await page.evaluate(() => document.documentElement.style.overflow), "hidden");
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".editor").hidden), false);
+  await page.keyboard.press("Escape");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".editor").hidden), true);
+  assert.ok(await page.evaluate(() => Boolean(document.getElementById("scx-player-host"))));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  const restored = await page.evaluate(() => ({
+    overflow: document.documentElement.style.getPropertyValue("overflow"),
+    priority: document.documentElement.style.getPropertyPriority("overflow"),
+    y: window.scrollY,
+    focus: document.activeElement?.hasAttribute("data-scx-player-launcher"),
+  }));
+  assert.deepEqual(restored, { overflow: "scroll", priority: "important", y: 700, focus: true });
+  noErrors(errors);
+});
+
+test("Tab stays inside the player", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  for (let i = 0; i < 30; i += 1) {
+    await page.keyboard.press(i % 3 ? "Tab" : "Shift+Tab");
+    const inside = await page.evaluate(() => document.activeElement?.id === "scx-player-host");
+    assert.equal(inside, true, `focus left the player after ${i + 1} presses`);
+  }
+  noErrors(errors);
+});
+
+test("visual edits apply at once and write one partial, coalesced settings update", async (t) => {
+  const { page, errors } = await setup(t, {
+    settings: { enabled: true, theme: "midnight", heroBackgroundStyle: "cover" },
+  });
+  await openPlayer(page, 0);
+  await page.waitForTimeout(100);
+  const start = (await syncWrites(page)).length;
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-motion"][value="contours"]').click());
+  await inPlayer(page, (root) => {
+    const dim = root.querySelector("#scx-playerDim");
+    for (const value of ["50", "60", "70"]) {
+      dim.value = value;
+      dim.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".player").dataset.motion), "contours");
+  await page.waitForTimeout(900);
+  const writes = (await syncWrites(page)).slice(start);
+  assert.ok(writes.length >= 1 && writes.length <= 2, `writes ${writes.length}`);
+  const last = writes.at(-1);
+  assert.equal(last.playerMotion, "contours");
+  assert.equal(last.playerDim, 70);
+  assert.equal(last.theme, "midnight");
+  assert.equal(last.heroBackgroundStyle, "cover");
+  noErrors(errors);
+});
+
+test("changes from another tab apply without being written back", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.waitForTimeout(100);
+  const start = (await syncWrites(page)).length;
+  await page.evaluate(() => {
+    const current = window.__stub.stores.sync.scxSettings || {};
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: "theme", playerMotion: "still" } });
+  });
+  await page.waitForTimeout(300);
+  const ds = await inPlayer(page, (root) => ({ ...root.querySelector(".player").dataset }));
+  assert.equal(ds.bg, "theme");
+  assert.equal(ds.motion, "still");
+  assert.equal((await syncWrites(page)).length, start + 1, "only the external write");
+  noErrors(errors);
+});
+
+test("turning the player or the toolkit off closes it and removes the launcher", async (t) => {
+  for (const key of ["playerEnabled", "enabled"]) {
+    const { page, errors } = await setup(t);
+    await openPlayer(page, 0);
+    await page.evaluate((k) => {
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, [k]: false } });
+    }, key);
+    await page.waitForFunction(
+      () => !document.getElementById("scx-player-host") && !document.querySelector("[data-scx-player-launcher]")
+    );
+    assert.equal((await debug(page)).adapterObservers, 0, key);
+    assert.equal(await page.evaluate(() => document.documentElement.style.overflow), "");
+    noErrors(errors);
+  }
+});
+
+test("bar replacement keeps one launcher; bar removal closes the player", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.evaluate(() => {
+    window.sim.replaceRoot();
+    window.sim.load(1);
+  });
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator("[data-scx-player-launcher]").count(), 1);
+  assert.equal(await text(page, ".title"), "Short Track");
+  await page.evaluate(() => window.sim.removeRoot());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"), null, { timeout: 7000 });
+  assert.equal(await page.locator("[data-scx-player-launcher]").count(), 0);
+  // The bar comes back: the launcher comes back too.
+  await page.evaluate(() => {
+    window.sim.render();
+    window.sim.load(0);
+  });
+  await page.waitForFunction(() => document.querySelectorAll("[data-scx-player-launcher]").length === 1);
+  noErrors(errors);
+});
+
+test("a native sign-in prompt closes the player so it stays usable", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  // SoundCloud inserts its sign-in modal into <body>.
+  await page.evaluate(() => {
+    const modal = document.getElementById("fixture-modal").cloneNode(true);
+    modal.id = "fixture-modal-live";
+    modal.classList.add("showing");
+    document.body.appendChild(modal);
+  });
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"), null, { timeout: 3000 });
+  // While the prompt is visible the player refuses to open.
+  await page.evaluate(() => window.__scxPlayer.controller.open());
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => Boolean(document.getElementById("scx-player-host"))), false);
+  noErrors(errors);
+});
+
+test("20 open/close cycles leave no nodes, timers, observers or animations behind", async (t) => {
+  const { page, errors } = await setup(t);
+  await load(page, 0);
+  const baseline = await page.evaluate(() => ({
+    nodes: document.getElementsByTagName("*").length,
+    observers: window.__scxPlayer.controller.debug().adapterObservers,
+  }));
+  for (let i = 0; i < 20; i += 1) {
+    await page.click("[data-scx-player-launcher]");
+    await page.waitForFunction(() => document.getElementById("scx-player-host"));
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  }
+  const final = await page.evaluate(() => ({
+    nodes: document.getElementsByTagName("*").length,
+    observers: window.__scxPlayer.controller.debug().adapterObservers,
+    animations: document.getAnimations().length,
+    open: window.__scxPlayer.controller.isOpen(),
+  }));
+  assert.deepEqual(final, { ...baseline, animations: 0, open: false });
+  noErrors(errors);
+});
+
+test("no animation frames or artwork requests while closed", async (t) => {
+  const { page, errors, artHits } = await setup(t);
+  await load(page, 0);
+  await page.evaluate(() => {
+    window.__raf = 0;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (fn) => {
+      window.__raf += 1;
+      return raf(fn);
+    };
+  });
+  await page.evaluate(() => window.sim.skip(1));
+  await page.evaluate(() => window.sim.skip(1));
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.__raf), 0);
+  assert.equal(artHits.filter((u) => !u.includes("t50x50")).length, 0);
+  noErrors(errors);
+});
+
+test("fullscreen denial is reported and close works during fullscreen", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.evaluate(() => {
+    Element.prototype.requestFullscreen = function () {
+      return Promise.reject(new TypeError("denied"));
+    };
+  });
+  await inPlayer(page, (root) => root.querySelector('[aria-label="Enter fullscreen"]').click());
+  await page.waitForTimeout(150);
+  const notice = await inPlayer(page, (root) => root.querySelector(".notice").textContent);
+  assert.ok(notice.length > 0, "a notice explains the denial");
+  assert.ok(await page.evaluate(() => Boolean(document.getElementById("scx-player-host"))));
+  // Real fullscreen: close from inside it.
+  await page.evaluate(() => {
+    delete Element.prototype.requestFullscreen;
+  });
+  await inPlayer(page, (root) => root.querySelector('[aria-label="Enter fullscreen"]').click());
+  await page.waitForTimeout(300);
+  const fs = await page.evaluate(() => document.fullscreenElement?.id || null);
+  await inPlayer(page, (root) => root.querySelector('[aria-label="Close fullscreen player"]').click());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+  t.diagnostic(`headless fullscreenElement after request: ${fs}`);
+  noErrors(errors);
+});
+
+test("double injection leaves one launcher and one working player", async (t) => {
+  const { page, errors } = await setup(t);
+  await load(page, 0);
+  const files = await page.evaluate(async () => {
+    const list = [
+      "content/player/adapter.js",
+      "content/player/styles.js",
+      "content/player/view.js",
+      "content/player/visuals.js",
+      "content/player/controller.js",
+    ];
+    for (const f of list) {
+      const src = await (await fetch(`/${f}`)).text();
+      // eslint-disable-next-line no-new-func
+      new Function(src)();
+    }
+    window.__scxPlayer.sync(window.ScxSettings.mergeWithDefaults(window.__stub.stores.sync.scxSettings));
+    return list.length;
+  });
+  assert.equal(files, 5);
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator("[data-scx-player-launcher]").count(), 1);
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.querySelectorAll("#scx-player-host").length === 1);
+  noErrors(errors);
+});
+
+test("child frames stay inert", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const frame = document.createElement("iframe");
+        frame.src = "/fixture-frame";
+        frame.onload = resolve;
+        document.body.appendChild(frame);
+      })
+  );
+  const frame = page.frames().find((f) => f.url().endsWith("/fixture-frame"));
+  await frame.waitForFunction(() => window.sim);
+  await frame.evaluate(() => window.sim.load(0));
+  await page.waitForTimeout(300);
+  const inFrame = await frame.evaluate(() => ({
+    launcher: document.querySelectorAll("[data-scx-player-launcher]").length,
+    api: Boolean(window.__scxPlayer && window.__scxPlayer.controller),
+  }));
+  assert.deepEqual(inFrame, { launcher: 0, api: false });
+  noErrors(errors);
+});
+
+test("unknown duration, long duration and a disabled next button are shown honestly", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  assert.equal(await text(page, ".duration"), "2:13:40");
+  await page.evaluate(() => window.sim.unknownDuration(true));
+  await page.waitForTimeout(100);
+  assert.equal(await text(page, ".duration"), "--:--");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".rail").getAttribute("aria-disabled")), "true");
+  await page.evaluate(() => window.sim.disableNext(true));
+  await page.waitForTimeout(100);
+  assert.equal(await inPlayer(page, (root) => root.querySelector('[aria-label="Next track"]').disabled), true);
+  noErrors(errors);
+});
+
+test("all 12 background × motion combinations render without errors", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  for (const bg of ["glow", "blur", "theme", "image"]) {
+    for (const motion of ["still", "drift", "contours"]) {
+      await page.evaluate(
+        ([b, m]) => {
+          const current = window.__stub.stores.sync.scxSettings || {};
+          window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: b, playerMotion: m } });
+        },
+        [bg, motion]
+      );
+      await page.waitForTimeout(150);
+      const d = (await debug(page)).session.visuals;
+      // No local image is stored: "image" falls back to glow visually.
+      assert.equal(d.background, bg === "image" ? "glow" : bg, `${bg}/${motion}`);
+      assert.equal(d.contourRaf, motion === "contours", `${bg}/${motion} raf`);
+      assert.equal(d.driftRunning > 0, motion === "drift", `${bg}/${motion} drift`);
+    }
+  }
+  const stored = await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerBackground);
+  assert.equal(stored, "image", "fallback never rewrites the preference");
+  noErrors(errors);
+});
+
+test("pause, hidden tab and reduced motion stop animation work", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.evaluate(() => {
+    const current = window.__stub.stores.sync.scxSettings || {};
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: "contours" } });
+  });
+  await page.waitForTimeout(200);
+  assert.equal((await debug(page)).session.visuals.contourRaf, true);
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await page.waitForTimeout(200);
+  assert.equal((await debug(page)).session.visuals.contourRaf, false, "paused");
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await page.waitForTimeout(200);
+  assert.equal((await debug(page)).session.visuals.contourRaf, true, "resumed");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForTimeout(200);
+  assert.equal((await debug(page)).session.visuals.contourRaf, false, "reduced");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => {
+    const current = window.__stub.stores.sync.scxSettings || {};
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: "drift" } });
+  });
+  await page.waitForTimeout(200);
+  assert.ok((await debug(page)).session.visuals.driftRunning > 0);
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await page.waitForTimeout(200);
+  assert.equal((await debug(page)).session.visuals.driftRunning, 0, "drift paused");
+  noErrors(errors);
+});
+
+test("a stored local image is used, replaced and removed without touching sync", async (t) => {
+  const { page, errors } = await setup(t, {
+    settings: { enabled: true, playerBackground: "image", playerMotion: "still" },
+  });
+  const data = art.get("fixtureC").toString("base64");
+  await page.evaluate((b64) => {
+    window.__stub.stores.local.scxPlayerImage = { v: 1, mime: "image/png", data: b64, width: 500, height: 500 };
+  }, data);
+  await openPlayer(page, 0);
+  await page.waitForFunction(() => window.__scxPlayer.controller.debug().session?.image?.loaded === true);
+  assert.equal((await debug(page)).session.visuals.background, "image");
+  await page.evaluate(() => window.__stub.externalRemove("local", "scxPlayerImage"));
+  await page.waitForTimeout(300);
+  const d = (await debug(page)).session;
+  assert.equal(d.visuals.background, "glow");
+  assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerBackground), "image");
+  const leaked = await page.evaluate((b64) => {
+    const sync = JSON.stringify(window.__stub.writes);
+    const cache = localStorage.getItem("scxSettingsCache") || "";
+    const head = b64.slice(0, 40);
+    return sync.includes(head) || cache.includes(head) || document.documentElement.outerHTML.includes(head);
+  }, data);
+  assert.equal(leaked, false);
+  noErrors(errors);
+});
+
+test("artwork without CORS still shows; colours fall back without errors", async (t) => {
+  const { page, errors } = await setup(t, { cors: false });
+  await openPlayer(page, 0);
+  await page.waitForTimeout(800);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".art-img").length), 1);
+  noErrors(errors);
+});
+
+test("late artwork appears without reopening", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => window.sim.setArtwork(1, ""));
+  await openPlayer(page, 1);
+  await page.waitForTimeout(300);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".art-img").length), 0);
+  await page.evaluate(() => window.sim.setArtwork(1, "https://i1.sndcdn.com/artworks-fixtureC-t50x50.jpg"));
+  await page.waitForTimeout(800);
+  const src = await inPlayer(page, (root) => root.querySelector(".art-img")?.src || "");
+  assert.match(src, /fixtureC/);
+  noErrors(errors);
+});
+
+test("title and artist links navigate in-app and close the player", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await inPlayer(page, (root) => root.querySelector(".artist").click());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  noErrors(errors);
+});

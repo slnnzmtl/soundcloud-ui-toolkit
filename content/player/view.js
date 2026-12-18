@@ -336,7 +336,7 @@
         ]);
         return { key, input, output, field, format };
       }
-      const speed = slider("playerSpeed", "Speed", "50", "150", "5", (v) => `${(v / 100).toFixed(2).replace(/0$/, "")}×`);
+      const speed = slider("playerSpeed", "Speed", "50", "150", "5", (v) => `${Number((v / 100).toFixed(2))}×`);
       const intensity = slider("playerIntensity", "Intensity", "0", "100", "1", (v) => `${v}%`);
       const dim = slider("playerDim", "Background dimming", "0", "100", "1", (v) => `${v}%`);
       const reset = el(doc, "button", { type: "button", className: "reset", text: "Reset visuals" });
