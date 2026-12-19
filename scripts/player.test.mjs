@@ -337,6 +337,99 @@ test("the lyrics client remembers answers per track and drops late ones", async 
   assert.equal(states.at(-1), "not-found");
 });
 
+/** The background worker's lyrics lookup, with the exact lookup always missing. */
+function loadLyricsLookup(results) {
+  const event = { addListener() {} };
+  const anything = new Proxy(function () {}, { get: () => anything, apply: () => undefined });
+  const chrome = new Proxy({ runtime: { onMessage: event, onInstalled: event, onStartup: event } }, { get: (have, key) => have[key] || anything });
+  const context = {
+    chrome,
+    URL,
+    URLSearchParams,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    importScripts() {},
+    fetch: async (url) =>
+      String(url).includes("/api/get?") ? { ok: false, status: 404 } : { ok: true, status: 200, json: async () => results },
+  };
+  vm.runInNewContext(read("background.js"), context, { filename: "background.js" });
+  return context.fetchLyrics;
+}
+
+const lyricsRecord = (artistName, trackName, duration, synced, more = {}) => ({
+  artistName,
+  trackName,
+  duration,
+  albumName: "Album",
+  plainLyrics: `${artistName} / ${trackName}`,
+  syncedLyrics: synced ? `[00:01.00] ${artistName} / ${trackName}` : null,
+  ...more,
+});
+
+/** The record picked must not depend on the order LRCLIB lists them in. */
+async function assertLyricsPick(query, records, expected, note) {
+  for (const list of [records, [...records].reverse()]) {
+    const answer = await loadLyricsLookup(list)({ artist: "", durationSec: 210, ...query });
+    assert.equal(answer.ok, expected !== null, note);
+    if (expected) {
+      assert.deepEqual([answer.plain, answer.synced], [expected.plainLyrics, expected.syncedLyrics], note);
+    }
+  }
+}
+
+test("the right plain lyrics beat a synced live cover by another artist", async () => {
+  const original = lyricsRecord("Right Artist", "Song", 210, false);
+  const cover = lyricsRecord("Wrong Artist", "Song (Live)", 211, true);
+  const query = { title: "Song", artist: "Right Artist" };
+  await assertLyricsPick(query, [original, cover], original);
+  await assertLyricsPick(query, [cover], null, "another artist's lyrics are never shown");
+  await assertLyricsPick({ title: "Song" }, [original, cover], original, "without an artist the version decides");
+  await assertLyricsPick({ ...query, durationSec: null }, [original, cover], original, "without a length too");
+});
+
+test("lyrics prefer the same title and version before synced lines", async () => {
+  const artist = "Band";
+  const studio = lyricsRecord(artist, "Song", 210, false);
+  const live = lyricsRecord(artist, "Song - Live at Somewhere", 210, true);
+  const liveAlbum = lyricsRecord(artist, "Song", 210, true, { albumName: "Live in Town" });
+  const other = lyricsRecord(artist, "Song of Songs", 210, true);
+  await assertLyricsPick({ title: "Song", artist }, [studio, live, liveAlbum, other], studio);
+  await assertLyricsPick({ title: "Song (Live)", artist }, [studio, live], live);
+  await assertLyricsPick({ title: "Song (Live)", artist }, [lyricsRecord(artist, "Song", 210, true), { ...liveAlbum, syncedLyrics: null }], {
+    ...liveAlbum,
+    syncedLyrics: null,
+  });
+  await assertLyricsPick({ title: "Song", artist }, [live], live, "another version is better than nothing");
+  const forever = lyricsRecord(artist, "Live Forever", 210, true);
+  await assertLyricsPick({ title: "Live Forever", artist }, [forever, { ...forever, syncedLyrics: null }], forever);
+});
+
+test("among equal lyrics matches synced lines win, then the closest length", async () => {
+  const artist = "Band";
+  const plainExact = lyricsRecord(artist, "Song", 210, false);
+  const near = lyricsRecord(artist, "Song", 211, true, { plainLyrics: "near" });
+  const far = lyricsRecord(artist, "Song", 213, true, { plainLyrics: "far" });
+  await assertLyricsPick({ title: "Song", artist }, [plainExact, far, near], near);
+  await assertLyricsPick({ title: "Song", artist }, [lyricsRecord(artist, "Song", 214, true)], null, "too far off in length");
+});
+
+test("lyrics names match across case, accents, punctuation and guests", async () => {
+  for (const [asked, listed] of [
+    ["Beyonce", "BEYONCÉ"],
+    ["ACDC", "AC/DC"],
+    ["Beatles", "The Beatles"],
+    ["A & Bee", "Bee, A"],
+    ["Band", "Band feat. Guest"],
+    ["Кино", "КИНО"],
+    ["!!!", "!!!"],
+  ]) {
+    const record = lyricsRecord(listed, "Don’t Stop (feat. Guest) - Remastered 2011", 210, true);
+    const partial = lyricsRecord(listed, "Don't Stop Now", 210, true);
+    await assertLyricsPick({ title: "Don't Stop", artist: asked }, [record, partial], record, `${asked} / ${listed}`);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Settings
 

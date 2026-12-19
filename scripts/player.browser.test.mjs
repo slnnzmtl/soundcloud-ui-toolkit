@@ -2226,12 +2226,16 @@ test("the open lyrics fit every window size below the player", async (t) => {
     await openPlayer(page, 1);
     await page.locator(".lyrics-toggle").click();
     await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+    await until(page, lyricsSettled);
     const box = await inPlayer(page, (root) => {
       const rect = (sel) => root.querySelector(sel).getBoundingClientRect();
       const fg = root.querySelector(".fg");
       return {
         metaBottom: rect(".meta").bottom,
         linesTop: rect(".lyrics-lines").top,
+        linesBottom: rect(".lyrics-lines").bottom,
+        stageBottom: rect(".lyrics-zone").top,
+        footTop: rect(".lyrics-foot").top,
         footBottom: rect(".lyrics-foot").bottom,
         scrollH: fg.scrollHeight,
         clientH: fg.clientHeight,
@@ -2242,6 +2246,7 @@ test("the open lyrics fit every window size below the player", async (t) => {
     });
     const tag = JSON.stringify({ viewport, box });
     assert.ok(box.linesTop >= box.metaBottom, tag);
+    assert.ok(Math.abs(box.linesTop - box.stageBottom - (box.footTop - box.linesBottom)) < 1.5, `halfway between the player and the source ${tag}`);
     assert.ok(box.scrollW <= box.clientW && box.widest <= viewport.width, tag);
     assert.ok(box.footBottom <= box.scrollH + 1, tag);
     if (viewport.height >= 900 && viewport.width >= 1024) {

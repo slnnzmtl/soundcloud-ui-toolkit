@@ -435,10 +435,74 @@ function lyricsAnswer(record) {
   return answer.synced || answer.plain || answer.instrumental ? answer : null;
 }
 
-/** The search result closest in length, a time-synced one first. */
-function pickLyrics(records, durationSec) {
+/** Words that make a recording another version of the song, in folded form. */
+const LYRICS_VERSIONS = [
+  /\b(live|unplugged)\b|(?<!\p{L})(живьем|концерт\p{L}*)(?!\p{L})/u,
+  /\bacoustic\b|(?<!\p{L})акустик\p{L}*/u,
+  /\b(remix(es|ed)?|rmx|bootleg)\b|(?<!\p{L})ремикс\p{L}*/u,
+  /\bcover(s|ed)?\b|(?<!\p{L})кавер\p{L}*/u,
+  /\b(instrumental|karaoke)\b|(?<!\p{L})(инструментал|караоке)\p{L}*/u,
+  /\b(sped up|speed up|nightcore)\b/u,
+  /\bslowed\b/u,
+  /\bdemo\b|(?<!\p{L})демо(?!\p{L})/u,
+];
+const LYRICS_CREDIT = /\b(feat|ft|featuring|remaster(ed)?)\b/u;
+const LYRICS_JOINERS = new Set(["the", "and", "x", "vs", "with", "feat", "ft", "featuring"]);
+
+/** Lower case, without accents or punctuation. */
+function lyricsFold(value) {
+  return String(value || "")
+    .normalize("NFKD")
+    .replace(/[\p{M}'’‘`]/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/** 0: the same name, 1: one holds every word of the other, 2: different names. */
+function lyricsNameGap(a, b) {
+  const words = (folded) => {
+    const all = folded.split(" ");
+    const telling = all.filter((word) => !LYRICS_JOINERS.has(word));
+    return telling.length ? telling : all;
+  };
+  const left = words(a);
+  const right = words(b);
+  if (left.join("") === right.join("")) {
+    return 0;
+  }
+  const [few, many] = left.length <= right.length ? [left, right] : [right, left];
+  return few.every((word) => many.includes(word)) ? 1 : 2;
+}
+
+/** The song's name without "(Live)", "- Remastered 2011" or "(feat. X)". */
+function lyricsBaseTitle(title) {
+  const isNote = (text) => {
+    const folded = lyricsFold(text);
+    return LYRICS_CREDIT.test(folded) || LYRICS_VERSIONS.some((version) => version.test(folded));
+  };
+  const base = String(title || "")
+    .replace(/[([{][^)\]}]*[)\]}]/g, (group) => (isNote(group) ? " " : group))
+    .replace(/\s+[-\u2013\u2014]\s+(.*)$/, (tail) => (isNote(tail) ? " " : tail))
+    .replace(/\s+(feat|ft|featuring)\b.*$/i, "");
+  return lyricsFold(base) || lyricsFold(title);
+}
+
+function lyricsVersion(...names) {
+  const folded = names.map(lyricsFold);
+  return LYRICS_VERSIONS.map((version) => (folded.some((name) => version.test(name)) ? "1" : "0")).join("");
+}
+
+/**
+ * The search result for the same song: never another artist's or title's, then
+ * the nearest title, the same version, a time-synced one and the closest length.
+ */
+function pickLyrics(records, { title, artist, durationSec }) {
+  const wantedArtist = lyricsFold(artist);
+  const wantedTitle = lyricsBaseTitle(title);
+  const wantedVersion = lyricsVersion(title);
   let best = null;
-  let bestScore = Infinity;
+  let bestRank = null;
   for (const record of Array.isArray(records) ? records : []) {
     const answer = lyricsAnswer(record);
     if (!answer) {
@@ -448,10 +512,22 @@ function pickLyrics(records, durationSec) {
     if (off > LYRICS_DURATION_SLACK_SEC) {
       continue;
     }
-    const score = off + (answer.synced ? 0 : 100);
-    if (score < bestScore) {
+    // A name that is missing or only punctuation says nothing either way.
+    const foundArtist = lyricsFold(record.artistName);
+    if (wantedArtist && foundArtist && lyricsNameGap(wantedArtist, foundArtist) === 2) {
+      continue;
+    }
+    const foundTitle = lyricsBaseTitle(record.trackName);
+    const titleGap = wantedTitle && foundTitle ? lyricsNameGap(wantedTitle, foundTitle) : 1;
+    if (titleGap === 2) {
+      continue;
+    }
+    const sameVersion = lyricsVersion(record.trackName, record.albumName) === wantedVersion;
+    const rank = [titleGap, sameVersion ? 0 : 1, answer.synced ? 0 : 1, off];
+    const at = bestRank ? rank.findIndex((value, i) => value !== bestRank[i]) : 0;
+    if (!bestRank || (at !== -1 && rank[at] < bestRank[at])) {
       best = answer;
-      bestScore = score;
+      bestRank = rank;
     }
   }
   return best;
@@ -477,7 +553,7 @@ async function fetchLyrics({ title, artist, durationSec }) {
   if (!search.ok) {
     return { ok: false, reason: search.status === 404 ? "not-found" : "network" };
   }
-  return pickLyrics(await search.json(), durationSec) || { ok: false, reason: "not-found" };
+  return pickLyrics(await search.json(), { title, artist, durationSec }) || { ok: false, reason: "not-found" };
 }
 
 function lyricsName(value) {

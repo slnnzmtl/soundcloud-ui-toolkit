@@ -406,15 +406,16 @@ button, .btn {
    neither takes space nor extends the scroll area. */
 .queue-zone.leaving, .lyrics-zone.leaving { position: fixed; max-width: none; margin: 0; overflow: visible; }
 
-/* Lyrics: a short scrolling list at the top of the box it shares with the queue,
-   their source at the bottom.
+/* Lyrics: a short scrolling list halfway between the player and the source at
+   the bottom of the box it shares with the queue. --gap is the zone's top
+   padding: half of it lifts the list to the middle of the whole space.
    The list shows five lines: four rows and the taller current one. */
-.lyrics { --rise: 12px; animation: fade-in .3s ease-out, rise-in .42s var(--enter); text-align: center; }
+.lyrics { --gap: 28px; display: grid; grid-template: 1fr auto / minmax(0, 1fr); --rise: 12px; animation: fade-in .3s ease-out, rise-in .42s var(--enter); text-align: center; }
+.lyrics-lines, .lyrics-message, .lyrics-retry { grid-area: 1 / 1; align-self: center; position: relative; top: calc(var(--gap) / -2); }
 .lyrics-lines {
   display: flex;
   flex-direction: column;
   align-items: center;
-  flex: none;
   gap: 2px;
   height: 202px;
   margin: 0;
@@ -476,12 +477,11 @@ button, .btn {
 .lyrics-word { color: color-mix(in srgb, var(--ink) 46%, transparent); transition: color .18s ease; }
 .lyrics-word.past { color: color-mix(in srgb, var(--ink) 80%, transparent); }
 .lyrics-word.now { color: var(--ink); }
-.lyrics-message { flex: none; display: grid; place-items: center; height: 202px; margin: 0; font-size: 14px; color: var(--ink-muted); }
+.lyrics-message { display: grid; place-items: center; height: 202px; margin: 0; font-size: 14px; color: var(--ink-muted); }
 .lyrics-retry {
-  flex: none;
-  align-self: center;
+  justify-self: center;
   height: 44px;
-  margin-top: -56px; /* inside the message's box */
+  margin-top: 134px; /* below the message, inside its box */
   padding: 0 18px;
   border-radius: 22px;
   box-shadow: inset 0 0 0 1px var(--ink-faint);
@@ -490,7 +490,7 @@ button, .btn {
   color: var(--ink);
 }
 .lyrics-retry:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.lyrics-foot { flex: none; margin: auto 0 0; font-size: 12px; color: var(--ink-muted); }
+.lyrics-foot { grid-area: 2 / 1; margin: 0; font-size: 12px; color: var(--ink-muted); }
 /* No panel of its own: the rows lie on the backdrop. They reach out past the
    player on both sides (--out), so their contents line up with the artwork. */
 .queue {
@@ -853,6 +853,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   .top { padding: 8px 10px; min-height: 52px; }
   .stage { padding: 0 20px 24px; }
   .queue-zone, .lyrics-zone { padding: 20px 20px 12px; }
+  .lyrics { --gap: 20px; }
   .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 72%; }
   .field { height: 44px; }
 }
