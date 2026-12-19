@@ -408,7 +408,7 @@ button, .btn {
 
 /* Lyrics: a short scrolling list at the top of the box it shares with the queue,
    their source at the bottom.
-   The list shows four lines: three rows and the taller current one. */
+   The list shows five lines: four rows and the taller current one. */
 .lyrics { --rise: 12px; animation: fade-in .3s ease-out, rise-in .42s var(--enter); text-align: center; }
 .lyrics-lines {
   display: flex;
@@ -416,7 +416,7 @@ button, .btn {
   align-items: center;
   flex: none;
   gap: 2px;
-  height: 166px;
+  height: 202px;
   margin: 0;
   padding: 0;
   overflow: hidden auto;
@@ -428,9 +428,17 @@ button, .btn {
   mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - var(--end) - 6px), transparent calc(100% - var(--end)));
 }
 /* Room for the last line to reach its place, second from the top. */
-.lyrics-lines::after { content: ""; flex: 0 0 70px; }
-/* Without a taller current line a fifth one would show, cut in half. */
+.lyrics-lines::after { content: ""; flex: 0 0 106px; }
+/* Without a taller current line a sixth one would show, cut in half. */
 .lyrics-lines:not(:has(.current)) { --end: 23px; }
+/* The upcoming lines get darker one by one. The fade belongs to the place, not
+   the line, so each brightens as it glides up. 112px is the middle of the first
+   upcoming line. Unsynced text has no current line and stays even. */
+.lyrics[data-status="synced"] .lyrics-lines {
+  --fade: linear-gradient(transparent, #000 6px, #000 112px, rgb(0 0 0 / 32%) calc(100% - var(--end) - 12px), transparent calc(100% - var(--end)));
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
 .lyrics-lines li { flex: 0 0 auto; max-width: 100%; }
 /* Row heights are fixed: lyrics-view.js counts rows to place the scroll. */
 .lyrics-line {
@@ -468,7 +476,7 @@ button, .btn {
 .lyrics-word { color: color-mix(in srgb, var(--ink) 46%, transparent); transition: color .18s ease; }
 .lyrics-word.past { color: color-mix(in srgb, var(--ink) 80%, transparent); }
 .lyrics-word.now { color: var(--ink); }
-.lyrics-message { flex: none; display: grid; place-items: center; height: 166px; margin: 0; font-size: 14px; color: var(--ink-muted); }
+.lyrics-message { flex: none; display: grid; place-items: center; height: 202px; margin: 0; font-size: 14px; color: var(--ink-muted); }
 .lyrics-retry {
   flex: none;
   align-self: center;

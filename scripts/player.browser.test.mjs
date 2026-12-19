@@ -1758,7 +1758,7 @@ async function openLyrics(page, index = 1, response = { ok: true, synced: LRC, p
   await page.locator(".lyrics-toggle").click();
 }
 
-test("the lyrics toggle asks once, follows the song four lines at a time and is remembered", async (t) => {
+test("the lyrics toggle asks once, follows the song five lines at a time and is remembered", async (t) => {
   const { page, errors } = await setup(t);
   await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
   await openPlayer(page, 1);
@@ -1769,10 +1769,10 @@ test("the lyrics toggle asks once, follows the song four lines at a time and is 
   assert.deepEqual(await lyricsMessages(page), [
     { type: "scx-lyrics-fetch", title: "Short Track", artist: await text(page, ".artist"), durationSec: 134 },
   ]);
-  await linesInView(page, [">Line 0", "Line 1", "Line 2", "Line 3"]);
+  await linesInView(page, [">Line 0", "Line 1", "Line 2", "Line 3", "Line 4"]);
   await page.evaluate(() => window.sim.advance(25));
   await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 2");
-  await linesInView(page, ["Line 1", ">Line 2", "Line 3", "Line 4"]);
+  await linesInView(page, ["Line 1", ">Line 2", "Line 3", "Line 4", "Line 5"]);
   await page.evaluate(() => window.sim.advance(40));
   await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 6");
   await linesInView(page, ["Line 5", ">Line 6"]);
@@ -1805,7 +1805,7 @@ test("clicking a lyric line seeks there once", async (t) => {
   const s = await sim(page);
   assert.equal((await counts(page)).seek, 1);
   assert.ok(Math.abs(s.elapsed - 30) <= 2, `elapsed ${s.elapsed}`);
-  await linesInView(page, ["Line 2", ">Line 3", "Line 4", "Line 5"]);
+  await linesInView(page, ["Line 2", ">Line 3", "Line 4", "Line 5", "Line 6"]);
   noErrors(errors);
 });
 
@@ -1925,7 +1925,7 @@ test("the current word is lit, and a hand scroll is left alone for a moment", as
     ["past:One", "now:two", ":three"]
   );
   assert.equal(await inPlayer(page, (root) => root.querySelector("[aria-current]").textContent), "One two three");
-  await linesInView(page, ["Zero", ">One two three", "Line 2", "Line 3"]);
+  await linesInView(page, ["Zero", ">One two three", "Line 2", "Line 3", "Line 4"]);
   // Scrolled by hand to the end: the next line does not pull the list back at once.
   await page.locator(".lyrics-lines").hover();
   await page.mouse.wheel(0, 600);
@@ -1935,7 +1935,7 @@ test("the current word is lit, and a hand scroll is left alone for a moment", as
   assert.ok(await inPlayer(page, (root) => root.querySelector(".lyrics-lines").scrollTop > 150));
   assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".lyrics-word").length), 2, "only the current line is split into words");
   await page.waitForTimeout(3000);
-  await linesInView(page, ["One two three", ">Line 2", "Line 3", "Line 4"]);
+  await linesInView(page, ["One two three", ">Line 2", "Line 3", "Line 4", "Line 5"]);
   noErrors(errors);
 });
 
@@ -2035,7 +2035,7 @@ test("the player size scales the player and its lyrics together and is saved", a
   // The lyrics still scroll to the right place.
   await page.evaluate(() => window.sim.advance(35));
   await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 3");
-  await linesInView(page, ["Line 2", ">Line 3", "Line 4", "Line 5"]);
+  await linesInView(page, ["Line 2", ">Line 3", "Line 4", "Line 5", "Line 6"]);
   await inPlayer(page, (root) => root.querySelector(".reset").click());
   assert.equal(await scaleOf(page), 1);
   noErrors(errors);

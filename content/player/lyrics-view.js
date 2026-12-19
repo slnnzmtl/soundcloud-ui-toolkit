@@ -1,5 +1,5 @@
 /**
- * Standalone player — lyrics below the player: a short scrolling list, four
+ * Standalone player — lyrics below the player: a short scrolling list, five
  * bare lines in view, that glides to the line being sung and lights its
  * current word. It can be scrolled by hand; it then waits a moment before
  * following the song again.
@@ -13,7 +13,7 @@
   }
   const NS = (global.__scxPlayer = global.__scxPlayer || {});
 
-  /** Lines in view: this many already sung, the current one, and two upcoming (styles.js sizes the box). */
+  /** Lines in view: this many already sung, the current one, and three upcoming (styles.js sizes the box). */
   const BEFORE = 1;
   /** A line's row plus the gap below it, in px. Must match .lyrics-line / .lyrics-lines in styles.js. */
   const PITCH = 36;

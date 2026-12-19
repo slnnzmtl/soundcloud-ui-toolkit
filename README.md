@@ -109,8 +109,8 @@ that time, or earlier when you make another change, skip, seek or close the
 player. Near the end of a track they take effect at once.
 
 **Lyrics** (microphone icon, next to the queue button) shows the song's words
-below the player, four lines at a time: the line being sung is large with its
-current word lit, the one before and the two after are dimmed. The list glides
+below the player, five lines at a time: the line being sung is large with its
+current word lit, the one before is dimmed and the three after get darker one by one. The list glides
 along with the song; scroll it yourself to read ahead and it follows again a few
 seconds later. Click a line to jump there. Lyrics come from
 [LRCLIB](https://lrclib.net). Word timing uses the lyrics' own word stamps when
