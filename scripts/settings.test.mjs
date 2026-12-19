@@ -136,6 +136,7 @@ function loadScxSettings(options = {}) {
 
 /** Canonical player fields (added after 1.5.4); part of every canonical object. */
 const PLAYER_CANONICAL = Object.freeze({
+  enhancedPlayerBar: true,
   playerEnabled: true,
   playerQueue: false,
   playerLyrics: false,

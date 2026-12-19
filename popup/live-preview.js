@@ -22,6 +22,7 @@
     "enlargedQueue",
     "hideArtistTools",
     "hideAvatarPlaceholder",
+    "enhancedPlayerBar",
     "playerEnabled",
   ];
   const REGION_BY_SETTING = {
@@ -29,6 +30,7 @@
     enlargedQueue: "queue",
     hideArtistTools: "nav",
     hideAvatarPlaceholder: "hero",
+    enhancedPlayerBar: "bar",
     playerEnabled: "bar",
     heroBackgroundStyle: "hero",
     heroWaveformStyle: "hero",

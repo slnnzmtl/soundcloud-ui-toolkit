@@ -341,6 +341,49 @@ test("the bar volume slider writes through the native slider and leaves with the
   noErrors(errors);
 });
 
+test("turning the enhanced bar off restores the default bar and keeps the launcher", async (t) => {
+  const { page, errors } = await setup(t);
+  await load(page, 0);
+  const setBar = (on) =>
+    page.evaluate((enhancedPlayerBar) => {
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, enhancedPlayerBar } });
+    }, on);
+  const look = () =>
+    page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const popup = document.querySelector(".volume__sliderWrapper");
+      return {
+        enhanced: document.documentElement.classList.contains("scx-enhanced-bar"),
+        height: root.getPropertyValue("--scx-bar-height").trim(),
+        play: getComputedStyle(document.querySelector(".playControls__play")).width,
+        popupHidden: getComputedStyle(popup).pointerEvents === "none",
+        launchers: document.querySelectorAll("[data-scx-player-launcher]").length,
+      };
+    });
+  const on = await look();
+  assert.equal(on.enhanced, true);
+  assert.equal(on.height, "56px");
+  assert.equal(on.play, "40px");
+
+  await setBar(false);
+  await page.waitForFunction(() => !document.querySelector("[data-scx-bar-volume]"));
+  // Bar mutations must not bring the slider back.
+  await load(page, 1);
+  assert.equal(await page.locator("[data-scx-bar-volume]").count(), 0);
+  const off = await look();
+  assert.equal(off.enhanced, false);
+  assert.equal(off.height, "");
+  assert.notEqual(off.play, "40px");
+  assert.equal(off.popupHidden, false);
+  assert.equal(off.launchers, 1);
+
+  await setBar(true);
+  await page.waitForFunction(() => document.querySelectorAll("[data-scx-bar-volume]").length === 1);
+  assert.deepEqual(await look(), on);
+  noErrors(errors);
+});
+
 test("Escape closes the editor first, then the player, restoring focus, scroll and overflow", async (t) => {
   const { page, errors } = await setup(t);
   await page.evaluate(() => {
@@ -2318,6 +2361,17 @@ test("popup player switch writes playerEnabled and fits 800×600", async (t) => 
   assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerEnabled), false);
   const size = await page.evaluate(() => ({ h: document.body.scrollHeight, w: document.body.scrollWidth }));
   assert.ok(size.h <= 600 && size.w <= 800, JSON.stringify(size));
+  noErrors(errors);
+});
+
+test("popup enhanced bar switch writes enhancedPlayerBar and fits 800×600", async (t) => {
+  const { page, errors } = await popup(t);
+  assert.equal(await page.isChecked("#enhanced-player-bar"), true);
+  await page.click('label[for="enhanced-player-bar"]');
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.enhancedPlayerBar === false);
+  const size = await page.evaluate(() => ({ h: document.body.scrollHeight, w: document.body.scrollWidth }));
+  assert.ok(size.h <= 600 && size.w <= 800, JSON.stringify(size));
+  if (process.env.SCX_SHOT) await page.screenshot({ path: process.env.SCX_SHOT });
   noErrors(errors);
 });
 

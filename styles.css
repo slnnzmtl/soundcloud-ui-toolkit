@@ -4,7 +4,7 @@
  * Active layout tweaks only. Master switch is html.scx-enabled — every
  * override also requires it so Enabled off restores stock SoundCloud.
  * Features: scx-full-width, scx-enlarged-queue, scx-hide-artist-tools,
- * scx-hide-avatar-placeholder, scx-hero-bg-*. Button chrome lives in themes.css.
+ * scx-hide-avatar-placeholder, scx-enhanced-bar, scx-hero-bg-*. Button chrome lives in themes.css.
  */
 
 /* Tiny scrollbars — size always; dark color when enabled without a theme.
@@ -470,43 +470,45 @@ html.scx-enabled.scx-player .scx-player-launcher:disabled {
 }
 
 /*
- * Player bar polish — html.scx-enabled
+ * Player bar polish — html.scx-enabled.scx-enhanced-bar
  * Taller bar, larger hit areas, a readable timeline, clearer shuffle/repeat
  * state and a larger now-playing badge. Colours follow SoundCloud's own
  * variables (themes.css remaps them), so every theme and Default pick it up.
+ * The feature class sits in :where() so it adds no specificity and the
+ * full-width rules above still win.
  */
-html.scx-enabled {
+html.scx-enabled:where(.scx-enhanced-bar) {
   --scx-bar-height: 56px;
   --play-controls-height: var(--scx-bar-height);
 }
 
-html.scx-enabled .playControls__inner {
+html.scx-enabled:where(.scx-enhanced-bar) .playControls__inner {
   height: var(--scx-bar-height) !important;
 }
 
-html.scx-enabled .playControls__soundBadge {
+html.scx-enabled:where(.scx-enhanced-bar) .playControls__soundBadge {
   height: var(--scx-bar-height) !important;
 }
 
 /* Stock offsets assume a 48px bar. */
-html.scx-enabled .playControls__queue {
+html.scx-enabled:where(.scx-enhanced-bar) .playControls__queue {
   bottom: calc(var(--scx-bar-height) + 8px) !important;
 }
 
-html.scx-enabled .volume__button.volume__speakerIcon {
+html.scx-enabled:where(.scx-enhanced-bar) .volume__button.volume__speakerIcon {
   padding-top: 20px !important;
   padding-bottom: 20px !important;
 }
 
-html.scx-enabled .volume__sliderWrapper {
+html.scx-enabled:where(.scx-enhanced-bar) .volume__sliderWrapper {
   bottom: calc(var(--scx-bar-height) + 2px) !important;
 }
 
 /* Larger targets need the room of a desktop-width bar. */
 @media (min-width: 901px) {
   /* Transport: 40px targets */
-  html.scx-enabled .playControls__prev,
-  html.scx-enabled .playControls__next {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__prev,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__next {
     box-sizing: border-box !important;
     width: 40px !important;
     height: 40px !important;
@@ -515,36 +517,36 @@ html.scx-enabled .volume__sliderWrapper {
     align-items: center;
   }
 
-  html.scx-enabled .playControls__play {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__play {
     box-sizing: border-box !important;
     width: 40px !important;
     height: 40px !important;
     padding: 10px !important;
   }
 
-  html.scx-enabled .playControls__prev,
-  html.scx-enabled .playControls__play {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__prev,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__play {
     margin-right: 4px !important;
   }
 
   /* Even ~24px between the glyphs of neighbouring groups. */
-  html.scx-enabled .playControls__next {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__next {
     margin-right: 6px !important;
   }
 
-  html.scx-enabled .playControls__timeline {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__timeline {
     margin-left: 14px !important;
   }
 
   /* Shuffle / repeat: 36px targets, dimmed when off, dot when on */
-  html.scx-enabled .playControls__shuffle,
-  html.scx-enabled .playControls__repeat {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__shuffle,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__repeat {
     width: 36px !important;
     height: 36px !important;
   }
 
-  html.scx-enabled .playControls__shuffle button,
-  html.scx-enabled .playControls__repeat button {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__shuffle button,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__repeat button {
     position: relative;
     box-sizing: border-box !important;
     width: 36px !important;
@@ -555,20 +557,20 @@ html.scx-enabled .volume__sliderWrapper {
     align-items: center;
   }
 
-  html.scx-enabled .playControls__shuffle button:not(.m-shuffling) svg,
-  html.scx-enabled .playControls__repeat button:not(.m-one):not(.m-all) svg {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__shuffle button:not(.m-shuffling) svg,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__repeat button:not(.m-one):not(.m-all) svg {
     opacity: 0.6;
     transition: opacity 0.15s;
   }
 
-  html.scx-enabled .playControls__shuffle button:hover svg,
-  html.scx-enabled .playControls__repeat button:hover svg {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__shuffle button:hover svg,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__repeat button:hover svg {
     opacity: 1;
   }
 
-  html.scx-enabled .playControls__shuffle button.m-shuffling::after,
-  html.scx-enabled .playControls__repeat button.m-one::after,
-  html.scx-enabled .playControls__repeat button.m-all::after {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__shuffle button.m-shuffling::after,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__repeat button.m-one::after,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__repeat button.m-all::after {
     content: "";
     position: absolute;
     left: 50%;
@@ -580,18 +582,18 @@ html.scx-enabled .volume__sliderWrapper {
     background-color: var(--scx-accent, var(--special-color, #f50));
   }
 
-  html.scx-enabled .playControls__prev:not(.disabled):hover,
-  html.scx-enabled .playControls__next:not(.disabled):hover,
-  html.scx-enabled .playControls__shuffle button:hover,
-  html.scx-enabled .playControls__repeat button:hover {
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__prev:not(.disabled):hover,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__next:not(.disabled):hover,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__shuffle button:hover,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__repeat button:hover {
     background-color: rgba(var(--primary-rgb, 128, 128, 128), 0.1) !important;
   }
 }
 
 /* Timeline: thicker track that grows on hover, larger handle, steady digits.
    Stock geometry centres a 2px track 13px down the 24px wrapper. */
-html.scx-enabled .playbackTimeline__progressBackground,
-html.scx-enabled .playbackTimeline__progressBar {
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline__progressBackground,
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline__progressBar {
   height: 4px !important;
   margin-top: -1px;
   border-radius: 3px;
@@ -600,61 +602,61 @@ html.scx-enabled .playbackTimeline__progressBar {
     margin-top 0.15s;
 }
 
-html.scx-enabled .playbackTimeline.is-scrubbable .playbackTimeline__progressWrapper:hover .playbackTimeline__progressBackground,
-html.scx-enabled .playbackTimeline.is-scrubbable .playbackTimeline__progressWrapper:hover .playbackTimeline__progressBar,
-html.scx-enabled .playbackTimeline.is-dragging .playbackTimeline__progressBackground,
-html.scx-enabled .playbackTimeline.is-dragging .playbackTimeline__progressBar {
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline.is-scrubbable .playbackTimeline__progressWrapper:hover .playbackTimeline__progressBackground,
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline.is-scrubbable .playbackTimeline__progressWrapper:hover .playbackTimeline__progressBar,
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline.is-dragging .playbackTimeline__progressBackground,
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline.is-dragging .playbackTimeline__progressBar {
   height: 6px !important;
   margin-top: -2px;
 }
 
-html.scx-enabled .playbackTimeline:not(.abla) .playbackTimeline__progressHandle {
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline:not(.abla) .playbackTimeline__progressHandle {
   width: 12px !important;
   height: 12px !important;
   margin-top: -5px !important;
   margin-left: -6px !important;
 }
 
-html.scx-enabled .playbackTimeline__timePassed,
-html.scx-enabled .playbackTimeline__duration {
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline__timePassed,
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline__duration {
   font-size: 13px !important;
   font-variant-numeric: tabular-nums;
 }
 
-html.scx-enabled .playbackTimeline__duration {
+html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline__duration {
   min-width: 38px !important;
   opacity: 0.75;
 }
 
 /* Now playing: divider, larger artwork and title */
-html.scx-enabled .playControls__soundBadge {
+html.scx-enabled:where(.scx-enhanced-bar) .playControls__soundBadge {
   width: 345px !important;
   margin-left: 16px !important;
   padding-left: 16px !important;
   border-left: 1px solid rgba(var(--primary-rgb, 128, 128, 128), 0.14) !important;
 }
 
-html.scx-enabled .playbackSoundBadge__avatar .image,
-html.scx-enabled .playbackSoundBadge__avatar .image__full {
+html.scx-enabled:where(.scx-enhanced-bar) .playbackSoundBadge__avatar .image,
+html.scx-enabled:where(.scx-enhanced-bar) .playbackSoundBadge__avatar .image__full {
   width: 36px !important;
   height: 36px !important;
 }
 
-html.scx-enabled .playbackSoundBadge__lightLink,
-html.scx-enabled .playbackSoundBadge__title {
+html.scx-enabled:where(.scx-enhanced-bar) .playbackSoundBadge__lightLink,
+html.scx-enabled:where(.scx-enhanced-bar) .playbackSoundBadge__title {
   height: 19px !important;
 }
 
-html.scx-enabled .playbackSoundBadge__titleLink {
+html.scx-enabled:where(.scx-enhanced-bar) .playbackSoundBadge__titleLink {
   font-size: 14px !important;
   font-weight: 600 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html.scx-enabled .playbackTimeline__progressBackground,
-  html.scx-enabled .playbackTimeline__progressBar,
-  html.scx-enabled .playControls__shuffle button svg,
-  html.scx-enabled .playControls__repeat button svg {
+  html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline__progressBackground,
+  html.scx-enabled:where(.scx-enhanced-bar) .playbackTimeline__progressBar,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__shuffle button svg,
+  html.scx-enabled:where(.scx-enhanced-bar) .playControls__repeat button svg {
     transition: none;
   }
 }
@@ -664,11 +666,12 @@ html.scx-enabled .playbackSoundBadge__titleLink {
    goes invisible. */
 html:not(.scx-enabled) .scx-bar-volume,
 html:not(.scx-player) .scx-bar-volume,
+html:not(.scx-enhanced-bar) .scx-bar-volume,
 .scx-bar-volume[hidden] {
   display: none !important;
 }
 
-html.scx-enabled.scx-player .scx-bar-volume {
+html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume {
   position: relative;
   display: flex;
   flex: 0 0 auto;
@@ -687,11 +690,11 @@ html.scx-enabled.scx-player .scx-bar-volume {
 
 /* Full width drops the badge box (and its divider): keep the slider clear of
    the artwork, which brings 10px of its own. */
-html.scx-enabled.scx-player.scx-full-width .scx-bar-volume {
+html.scx-enabled:where(.scx-enhanced-bar).scx-player.scx-full-width .scx-bar-volume {
   margin-right: 14px;
 }
 
-html.scx-enabled.scx-player .scx-bar-volume__rail {
+html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume__rail {
   position: relative;
   display: block;
   width: 100%;
@@ -701,7 +704,7 @@ html.scx-enabled.scx-player .scx-bar-volume__rail {
   background-color: rgba(var(--primary-rgb, 128, 128, 128), 0.15);
 }
 
-html.scx-enabled.scx-player .scx-bar-volume__fill {
+html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume__fill {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -711,7 +714,7 @@ html.scx-enabled.scx-player .scx-bar-volume__fill {
   background-color: var(--scx-accent, var(--special-color, #f50));
 }
 
-html.scx-enabled.scx-player .scx-bar-volume__knob {
+html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume__knob {
   position: absolute;
   top: 50%;
   left: var(--scx-bar-volume, 0%);
@@ -725,19 +728,19 @@ html.scx-enabled.scx-player .scx-bar-volume__knob {
   pointer-events: none;
 }
 
-html.scx-enabled.scx-player .scx-bar-volume:hover .scx-bar-volume__knob,
-html.scx-enabled.scx-player .scx-bar-volume:active .scx-bar-volume__knob,
-html.scx-enabled.scx-player .scx-bar-volume:focus-visible .scx-bar-volume__knob {
+html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume:hover .scx-bar-volume__knob,
+html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume:active .scx-bar-volume__knob,
+html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume:focus-visible .scx-bar-volume__knob {
   opacity: 1;
 }
 
-html.scx-enabled.scx-player .scx-bar-volume:focus-visible .scx-bar-volume__rail {
+html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume:focus-visible .scx-bar-volume__rail {
   outline: 2px solid var(--scx-focus, var(--special-color, #f50));
   outline-offset: 3px;
 }
 
 @media (min-width: 901px) {
-  html.scx-enabled.scx-player .playControls__volume:has(+ .scx-bar-volume:not([hidden])) .volume__sliderWrapper {
+  html.scx-enabled:where(.scx-enhanced-bar).scx-player .playControls__volume:has(+ .scx-bar-volume:not([hidden])) .volume__sliderWrapper {
     opacity: 0 !important;
     pointer-events: none !important;
   }
@@ -745,13 +748,13 @@ html.scx-enabled.scx-player .scx-bar-volume:focus-visible .scx-bar-volume__rail 
 
 /* No room in a narrow window: the slider steps aside and the popup returns. */
 @media (max-width: 900px) {
-  html.scx-enabled.scx-player .scx-bar-volume {
+  html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume {
     display: none !important;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html.scx-enabled.scx-player .scx-bar-volume__knob {
+  html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume__knob {
     transition: none;
   }
 }

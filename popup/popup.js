@@ -50,6 +50,7 @@
     { id: "enlarged-queue", key: "enlargedQueue" },
     { id: "hide-artist-tools", key: "hideArtistTools" },
     { id: "hide-avatar-placeholder", key: "hideAvatarPlaceholder" },
+    { id: "enhanced-player-bar", key: "enhancedPlayerBar" },
     { id: "player-enabled", key: "playerEnabled" },
   ];
 
