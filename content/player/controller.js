@@ -270,6 +270,7 @@
         onIntent: dispatch,
         onVisualChange,
         onResetVisuals,
+        visualDefaults: pickVisual(S.DEFAULTS),
         onClose: () => close("button"),
         onToggleFullscreen: toggleFullscreen,
         onNavigate: (target) => {
@@ -766,11 +767,7 @@
       }
 
       function onResetVisuals() {
-        const defaults = {};
-        for (const key of S.PLAYER_VISUAL_KEYS) {
-          defaults[key] = S.DEFAULTS[key];
-        }
-        onVisualChange(defaults, true);
+        onVisualChange(pickVisual(S.DEFAULTS), true);
         ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
       }
 

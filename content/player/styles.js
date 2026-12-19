@@ -733,7 +733,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   max-height: calc(100% - 82px);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 14px 16px 16px;
+  padding: 8px 16px;
   border-radius: var(--radius);
   background: rgb(14 14 18 / 98%);
   -webkit-backdrop-filter: blur(18px);
@@ -747,13 +747,14 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   --ink-faint: rgb(245 245 247 / 22%);
   --focus: #ffffff;
 }
-.editor-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.editor h2 { margin: 0; font-size: 15px; font-weight: 700; }
-.editor fieldset { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
-.editor legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--ink-muted); text-transform: uppercase; letter-spacing: .06em; }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.choices.motion { grid-template-columns: repeat(3, 1fr); }
-.choices:not(.motion) .choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.editor-head { display: flex; align-items: center; gap: 4px; height: 44px; margin: 0 -12px 4px 0; }
+.editor h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 700; }
+.editor-head .btn svg { width: 20px; height: 20px; }
+.editor fieldset { border: 0; margin: 0 0 4px; padding: 0; min-width: 0; }
+.editor legend { float: left; padding: 0; font-size: 13px; line-height: 18px; font-weight: 600; }
+.editor .current { display: block; text-align: right; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.choices { clear: both; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }
+.choices.motion { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .choice { position: relative; display: block; cursor: pointer; }
 .choice input {
   position: absolute;
@@ -762,25 +763,16 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   height: 1px;
   pointer-events: none;
 }
-.choice .card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid rgb(255 255 255 / 12%);
-  background: rgb(255 255 255 / 4%);
-}
-.choice:hover .card { background: rgb(255 255 255 / 8%); }
-.choice input:checked + .card { border-color: #f5f5f7; box-shadow: inset 0 0 0 1px #f5f5f7; }
-.choice input:focus-visible + .card { outline: 2px solid var(--focus); outline-offset: 2px; }
-.choice .label { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 13px; }
-.choice .check { width: 16px; height: 16px; opacity: 0; }
-.choice input:checked + .card .check { opacity: 1; }
+.choice .card { display: flex; flex-direction: column; gap: 7px; text-align: center; color: var(--ink-muted); }
+.choice .label { font-size: 11px; line-height: 14px; }
+.choice:hover .card, .choice input:checked + .card { color: var(--ink); }
+/* Selected: a white ring on the thumbnail or tile. Keyboard focus adds one outside it. */
+.choice input:checked + .card .thumbnail, .motion .choice input:checked + .card { box-shadow: 0 0 0 2px var(--ink); }
+.choice input:focus-visible + .card .thumbnail, .motion .choice input:focus-visible + .card { outline: 2px solid var(--focus); outline-offset: 4px; }
 .thumbnail {
   position: relative;
-  height: 54px;
-  border-radius: calc(var(--radius-sm) - 2px);
+  height: 48px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   background: #0b0b0e;
 }
@@ -792,29 +784,49 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 .thumb-theme::after {
   content: "";
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  width: 14px;
-  height: 14px;
+  right: 7px;
+  bottom: 7px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--p-accent);
 }
-.thumb-image.empty { display: grid; place-items: center; border: 1px dashed rgb(255 255 255 / 28%); color: var(--ink-muted); font-size: 11px; }
-.choices.motion .card { align-items: center; padding: 8px 4px; text-align: center; }
-.choices.motion svg.glyph { width: 26px; height: 26px; color: var(--ink-muted); }
-.field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; margin-bottom: 10px; font-size: 13px; }
-.field output { font-variant-numeric: tabular-nums; color: var(--ink-muted); font-size: 12px; }
-.field input { grid-column: 1 / -1; }
-.hint { margin: -4px 0 12px; font-size: 12px; line-height: 1.45; color: var(--ink-muted); }
-.reset {
-  width: 100%;
-  padding: 9px 12px;
+/* A thin edge, so dark thumbnails stand out from the panel. */
+.thumbnail::before { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%); }
+.thumb-image.empty { display: grid; place-items: center; background: rgb(255 255 255 / 7%); }
+.thumb-image.empty svg { width: 18px; height: 18px; }
+.motion .card {
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 54px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgb(255 255 255 / 16%);
-  font-size: 13px;
-  font-weight: 600;
+  background: rgb(255 255 255 / 5%);
 }
-.reset:hover { background: rgb(255 255 255 / 8%); }
+.motion .choice:hover .card, .motion .choice input:checked + .card { background: rgb(255 255 255 / 10%); }
+.motion .glyph { width: 22px; height: 22px; }
+.motion .label { font-size: 12px; line-height: 15px; }
+.field { display: grid; grid-template-columns: 90px minmax(0, 1fr) 46px; align-items: center; gap: 8px; height: 40px; font-size: 13px; }
+.field output { font-variant-numeric: tabular-nums; text-align: right; color: var(--ink-muted); font-size: 12px; }
+.field.off { opacity: .38; }
+/* --at is the value and --rest the default, both 0–1; a tick marks the default. */
+.field input {
+  --at: .5;
+  --rest: .5;
+  --fill: calc(8px + (100% - 16px) * var(--at));
+  height: 100%;
+  background: linear-gradient(rgb(255 255 255 / 45%), rgb(255 255 255 / 45%)) calc(7px + (100% - 14px) * var(--rest)) 50% / 2px 10px no-repeat;
+}
+.field input::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6px; box-shadow: 0 0 0 3px rgb(14 14 18); }
+.field input:disabled { cursor: default; }
+/* A rule sets Motion apart from Background, and the player size from both. */
+.field + fieldset { margin-top: 8px; padding-top: 12px; border-top: 1px solid rgb(255 255 255 / 10%); }
+.field:has(#scx-playerScale) { height: 49px; margin-top: 8px; padding-top: 4px; border-top: 1px solid rgb(255 255 255 / 10%); }
+.hint { margin: 8px 0 4px; font-size: 12px; line-height: 1.45; color: var(--ink-muted); text-wrap: pretty; }
+.field + .hint { margin: 0 0 8px; }
+.reset { height: 44px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 13px; color: var(--ink-muted); }
+.reset:hover:not(:disabled) { color: var(--ink); }
+.reset:disabled { opacity: .4; cursor: default; }
 
 @media (max-height: 640px) {
   .top { min-height: 52px; padding: 8px 14px; }
@@ -824,10 +836,11 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   .top { padding: 8px 10px; min-height: 52px; }
   .stage { padding: 0 20px 24px; }
   .queue-zone, .lyrics-zone { padding: 20px 20px 12px; }
-  .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 56%; }
+  .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 66%; }
+  .field { height: 44px; }
 }
 @media (max-width: 720px) and (min-width: 561px) {
-  .editor { top: auto; bottom: 12px; max-height: 60%; }
+  .editor { top: auto; bottom: 12px; max-height: 66%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -837,6 +850,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   }
 }
 @media (forced-colors: active) {
+  .choice input:checked + .card .thumbnail, .motion .choice input:checked + .card { outline: 2px solid Highlight; }
   .btn.play { border: 1px solid ButtonText; }
   .wave { forced-color-adjust: none; }
   .wave::before { background: GrayText; }

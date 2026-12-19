@@ -83,6 +83,7 @@
     nowPlaying: [["M4 11h3v9H4zM10.5 4h3v16h-3zM17 8h3v12h-3z", true]],
     repost: [["M7 17.5V7M3.5 10.5L7 7l3.5 3.5M11 6.5h6V17M13.5 13.5L17 17l3.5-3.5"]],
     share: [["M12 15V3.5M8 7.2l4-4 4 4M5 11v8.5h14V11"]],
+    add: [["M12 6v12M6 12h12"]],
     addNext: [["M4 19h16M4 14h16M4 9.5V8a2.5 2.5 0 0 1 2.5-2.5H11M8.5 3L11 5.5 8.5 8M15 9h5"]],
     playNext: [["M5 4.5h14M12 20V9.5M7 14l5-5 5 5"]],
     addPlaylist: [["M4 19h16M4 14h16M6.5 4v6M3.5 7h6M13 9h7"]],
@@ -120,6 +121,8 @@
   const CAN_SCALE = Boolean(global.Element && "currentCSSZoom" in global.Element.prototype);
   /** Viewport pixels per CSS pixel inside `node`. */
   NS.zoomOf = (node) => node.currentCSSZoom || 1;
+  /** One-word names under the background thumbnails; the full name is beside the heading. */
+  const BACKGROUND_SHORT = Object.freeze({ glow: "Glow", horizon: "Horizon", blur: "Blur", theme: "Theme", image: "Image" });
   /** A little longer than the size transition in styles.js. */
   const SIZING_MS = 450;
   /** Space the player with open lyrics takes at 100%, beside or above its details, below the top bar. */
@@ -195,6 +198,7 @@
    *   onIntent: (action: string, value?: number) => void,
    *   onVisualChange: (partial: object, commit: boolean) => void,
    *   onResetVisuals: () => void,
+   *   visualDefaults: object, what "Reset" goes back to
    *   onClose: () => void,
    *   onToggleFullscreen: () => void,
    *   onNavigate: (target: "track" | "artist") => void,
@@ -416,29 +420,28 @@
     const setLyricsOpen = (open, animate) => setPanelOpen(lyrics, lyricsBtn, "lyrics", open, animate);
 
     function buildEditor() {
-      const closeEditor = iconButton(doc, "close", "Close visuals", "sm");
+      const closeEditor = iconButton(doc, "close", "Close visuals");
+      const reset = el(doc, "button", { type: "button", className: "reset", "aria-label": "Reset visuals", text: "Reset" });
       const head = el(doc, "div", { className: "editor-head" }, [
         el(doc, "h2", { id: "scx-visuals-title", text: "Visuals" }),
+        reset,
         closeEditor,
       ]);
 
       const bgInputs = new Map();
       const bgThumbs = {};
+      const bgName = el(doc, "span", { className: "current", "aria-hidden": "true" });
       const bgChoices = el(doc, "div", { className: "choices" });
       for (const id of ["glow", "horizon", "blur", "theme", "image"]) {
-        const input = el(doc, "input", { type: "radio", name: "scx-bg", value: id });
+        const name = options.labels.backgrounds[id] || id;
+        const input = el(doc, "input", { type: "radio", name: "scx-bg", value: id, "aria-label": name });
         const thumbNode = el(doc, "div", { className: `thumbnail thumb-${id}` });
         bgThumbs[id] = thumbNode;
-        const check = icon(doc, "check");
-        check.classList.add("check");
         const card = el(doc, "span", { className: "card" }, [
           thumbNode,
-          el(doc, "span", { className: "label" }, [
-            el(doc, "span", { text: options.labels.backgrounds[id] || id }),
-            check,
-          ]),
+          el(doc, "span", { className: "label", text: BACKGROUND_SHORT[id] }),
         ]);
-        bgChoices.appendChild(el(doc, "label", { className: "choice" }, [input, card]));
+        bgChoices.appendChild(el(doc, "label", { className: "choice", title: name }, [input, card]));
         bgInputs.set(id, input);
       }
       const imageHint = el(doc, "p", { className: "hint", hidden: true });
@@ -449,37 +452,33 @@
         const input = el(doc, "input", { type: "radio", name: "scx-motion", value: id });
         const glyph = icon(doc, id);
         glyph.classList.add("glyph");
-        const check = icon(doc, "check");
-        check.classList.add("check");
         const card = el(doc, "span", { className: "card" }, [
           glyph,
-          el(doc, "span", { className: "label" }, [
-            el(doc, "span", { text: options.labels.motions[id] || id }),
-            check,
-          ]),
+          el(doc, "span", { className: "label", text: options.labels.motions[id] || id }),
         ]);
         motionChoices.appendChild(el(doc, "label", { className: "choice" }, [input, card]));
         motionInputs.set(id, input);
       }
 
-      function slider(key, label, min, max, step, format) {
+      function slider(key, label, min, max, step, format, name) {
         const id = `scx-${key}`;
-        const input = el(doc, "input", { type: "range", id, min, max, step });
+        const input = el(doc, "input", { type: "range", id, min, max, step, "aria-label": name });
+        const rest = options.visualDefaults[key] * (key === "playerSpeed" ? 100 : 1);
+        input.style.setProperty("--rest", String((rest - min) / (max - min)));
         const output = el(doc, "output", { for: id });
         const field = el(doc, "div", { className: "field" }, [
           el(doc, "label", { for: id, text: label }),
-          output,
           input,
+          output,
         ]);
         return { key, input, output, field, format };
       }
       const speed = slider("playerSpeed", "Speed", "50", "150", "5", (v) => `${Number((v / 100).toFixed(2))}×`);
       const intensity = slider("playerIntensity", "Intensity", "0", "100", "1", (v) => `${v}%`);
-      const dim = slider("playerDim", "Background dimming", "0", "100", "1", (v) => `${v}%`);
+      const dim = slider("playerDim", "Dimming", "0", "100", "1", (v) => `${v}%`, "Background dimming");
       const size = slider("playerScale", "Player size", "75", "200", "5", (v) => `${v}%`);
       size.field.hidden = !CAN_SCALE;
       const sizeHint = el(doc, "p", { className: "hint", hidden: true });
-      const reset = el(doc, "button", { type: "button", className: "reset", text: "Reset visuals" });
 
       const node = el(
         doc,
@@ -487,15 +486,14 @@
         { className: "editor", id: "scx-visuals", "aria-labelledby": "scx-visuals-title", hidden: true },
         [
           head,
-          el(doc, "fieldset", {}, [el(doc, "legend", { text: "Background" }), bgChoices]),
+          el(doc, "fieldset", {}, [el(doc, "legend", { text: "Background" }), bgName, bgChoices]),
           imageHint,
+          dim.field,
           el(doc, "fieldset", {}, [el(doc, "legend", { text: "Motion" }), motionChoices]),
           speed.field,
           intensity.field,
-          dim.field,
           size.field,
           sizeHint,
-          reset,
         ]
       );
 
@@ -504,6 +502,7 @@
         closeEditor,
         bgInputs,
         bgThumbs,
+        bgName,
         motionInputs,
         imageHint,
         sliders: [speed, intensity, dim, size],
@@ -763,9 +762,8 @@
       for (const [id, input] of editor.motionInputs) {
         input.checked = id === next.playerMotion;
       }
-      const still = next.playerMotion === "still";
-      editor.speed.field.hidden = still;
-      editor.intensity.field.hidden = still;
+      editor.bgName.textContent = options.labels.backgrounds[next.playerBackground] || "";
+      renderEditorState();
       for (const s of editor.sliders) {
         const raw = s.key === "playerSpeed" ? Math.round(next[s.key] * 100) : next[s.key];
         if (doc.activeElement !== host || root.activeElement !== s.input) {
@@ -774,7 +772,7 @@
         s.output.textContent = s.format(raw);
         const min = Number(s.input.min);
         const max = Number(s.input.max);
-        s.input.style.setProperty("--fill", `${((raw - min) / (max - min)) * 100}%`);
+        s.input.style.setProperty("--at", String((raw - min) / (max - min)));
       }
       const imageSelected = next.playerBackground === "image";
       editor.imageHint.hidden = !imageSelected;
@@ -784,7 +782,7 @@
       const thumbImage = editor.bgThumbs.image;
       if (!imageAvailable) {
         thumbImage.classList.add("empty");
-        thumbImage.replaceChildren(el(doc, "span", { text: "Add in popup" }));
+        thumbImage.replaceChildren(icon(doc, "add"));
       }
     }
 
@@ -795,7 +793,7 @@
       if (canvas) {
         thumbImage.appendChild(canvas);
       } else {
-        thumbImage.appendChild(el(doc, "span", { text: "Add in popup" }));
+        thumbImage.appendChild(icon(doc, "add"));
       }
     }
 
@@ -805,8 +803,20 @@
       }
     }
 
+    /** Still has no speed or intensity, and Reset only works once something differs. */
+    function renderEditorState() {
+      const still = visual.playerMotion === "still";
+      for (const s of [editor.speed, editor.intensity]) {
+        s.input.disabled = still;
+        s.field.classList.toggle("off", still);
+      }
+      const defaults = options.visualDefaults;
+      editor.reset.disabled = Object.keys(defaults).every((key) => visual[key] === defaults[key]);
+    }
+
     function emitVisual(partial, commit) {
       visual = { ...visual, ...partial };
+      renderEditorState();
       if ("playerScale" in partial) {
         applyScale(true);
       }
@@ -820,9 +830,6 @@
       input.addEventListener("change", () => {
         if (input.checked) {
           emitVisual({ playerMotion: id }, true);
-          const still = id === "still";
-          editor.speed.field.hidden = still;
-          editor.intensity.field.hidden = still;
         }
       });
     }
@@ -832,13 +839,21 @@
         s.output.textContent = s.format(raw);
         const min = Number(s.input.min);
         const max = Number(s.input.max);
-        s.input.style.setProperty("--fill", `${((raw - min) / (max - min)) * 100}%`);
+        s.input.style.setProperty("--at", String((raw - min) / (max - min)));
         return s.key === "playerSpeed" ? raw / 100 : raw;
       };
       s.input.addEventListener("input", () => emitVisual({ [s.key]: read() }, false));
       s.input.addEventListener("change", () => emitVisual({ [s.key]: read() }, true));
     }
-    editor.reset.addEventListener("click", () => options.onResetVisuals());
+    editor.reset.addEventListener("click", () => {
+      options.onResetVisuals();
+      focusBackground(); // Reset is disabled now and would drop the focus
+    });
+
+    function focusBackground() {
+      const checked = [...editor.bgInputs.values()].find((input) => input.checked);
+      (checked || editor.closeEditor).focus();
+    }
 
     function setEditorOpen(open, focusTarget) {
       editorOpen = Boolean(open);
@@ -848,8 +863,7 @@
       if (editorOpen) {
         renderBlurThumb();
         reveal(true);
-        const checked = [...editor.bgInputs.values()].find((input) => input.checked);
-        (checked || editor.closeEditor).focus();
+        focusBackground();
       } else if (focusTarget !== false) {
         visualsBtn.focus();
       }

@@ -365,6 +365,45 @@ test("visual edits apply at once and write one partial, coalesced settings updat
   noErrors(errors);
 });
 
+test("the Visuals menu names the background, rests with Still and offers Reset only after a change", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  const menu = () =>
+    inPlayer(page, (root) => {
+      const node = root.querySelector(".editor");
+      return {
+        name: node.querySelector(".current").textContent,
+        reset: !node.querySelector(".reset").disabled,
+        speed: !node.querySelector("#scx-playerSpeed").disabled,
+        intensity: !node.querySelector("#scx-playerIntensity").disabled,
+        height: node.offsetHeight,
+        scrolls: node.scrollHeight > node.clientHeight,
+        focus: root.activeElement?.value,
+      };
+    });
+  const start = await menu();
+  assert.deepEqual({ ...start, height: 0 }, { name: "Cover glow", reset: false, speed: true, intensity: true, height: 0, scrolls: false, focus: "glow" });
+
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-bg"][value="blur"]').click());
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-motion"][value="still"]').click());
+  const still = await menu();
+  assert.deepEqual([still.name, still.reset, still.speed, still.intensity], ["Blurred artwork", true, false, false]);
+  assert.equal(still.height, start.height, "the menu keeps its height");
+
+  await inPlayer(page, (root) => root.querySelector(".reset").click());
+  assert.deepEqual(await menu(), start);
+
+  // A slider alone also makes Reset available, while it is still moving.
+  await inPlayer(page, (root) => {
+    const dim = root.querySelector("#scx-playerDim");
+    dim.value = "60";
+    dim.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.equal((await menu()).reset, true);
+  noErrors(errors);
+});
+
 test("changes from another tab apply without being written back", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
