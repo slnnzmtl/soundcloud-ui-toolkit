@@ -232,6 +232,16 @@
     let gap = 0;
     let segment = 0; // segment + gap, device px
     let rows = 0;
+    let colors = { main: { r: 255, g: 85, b: 0 }, second: { r: 0, g: 255, b: 85 } };
+
+    /** The analyser's ramp, from a deep main colour up to the second one. */
+    function ramp() {
+      const { main, second } = colors;
+      gradient = ctx.createLinearGradient(0, canvas.height, 0, canvas.height - rows * segment);
+      gradient.addColorStop(0, rgba({ r: main.r * 0.5, g: main.g * 0.5, b: main.b * 0.5 }, 1));
+      gradient.addColorStop(0.45, rgba(main, 1));
+      gradient.addColorStop(1, rgba(second, 1));
+    }
 
     return {
       resize(w, h, ratio) {
@@ -252,15 +262,12 @@
             peaks[i] = levels[i];
           }
         }
-        // The classic analyser ramp.
-        gradient = ctx.createLinearGradient(0, canvas.height, 0, canvas.height - rows * segment);
-        gradient.addColorStop(0, "#18841a");
-        gradient.addColorStop(0.35, "#31ce10");
-        gradient.addColorStop(0.6, "#d6b521");
-        gradient.addColorStop(0.8, "#e0701a");
-        gradient.addColorStop(1, "#ef3110");
+        ramp();
       },
-      recolor() {},
+      recolor(next) {
+        colors = next;
+        ramp();
+      },
       draw(dt) {
         signal.update(dt);
         const { width, height } = canvas;
@@ -288,7 +295,7 @@
         for (let row = 1; row <= rows; row += 1) {
           ctx.clearRect(0, height - row * segment, width, line);
         }
-        ctx.fillStyle = "#c9ced6";
+        ctx.fillStyle = rgba(colors.second, 0.85);
         for (let i = 0; i < n; i += 1) {
           const x = Math.round(i * pitch);
           const y = height - Math.round(peaks[i] * rows * segment) - segment;

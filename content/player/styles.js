@@ -84,7 +84,7 @@
 .bg, .bg > * { position: absolute; inset: 0; pointer-events: none; }
 .bg { overflow: hidden; }
 .base { background: #070709; transition: background-color .6s ease; }
-.player[data-bg="theme"] .base {
+.player[data-themed] .base {
   background:
     radial-gradient(120% 90% at 18% 10%, color-mix(in srgb, var(--p-surface) 85%, transparent), transparent 62%),
     var(--p-bg);
@@ -102,21 +102,25 @@
 .light {
   --c: 255 85 0;
   --c2: 90 30 0;
+  --edge: 255 236 220;
+  --ground: 0 0 0;
   background:
     radial-gradient(46vmax 40vmax at 34% 30%, rgb(var(--c) / 78%), rgb(var(--c) / 30%) 42%, rgb(var(--c) / 8%) 68%, transparent 82%),
     radial-gradient(54vmax 44vmax at 76% 84%, rgb(var(--c2) / 70%), rgb(var(--c2) / 18%) 55%, transparent 78%);
 }
-/* Horizon: a low band of artwork colour with a warm edge, a cool haze above and
-   pure black between. Tuned to look right under the default 45% dimming. The
+/* Horizon: a low band of the chosen colour with a bright edge, a haze above and
+   clear ground between: black, or the theme's background. Tuned to look right under the default 45% dimming. The
    grain hides banding in the ramps; it is black, so it never greys the black. */
 .light.horizon {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0 0 0 -.18'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0 0 0 -.18'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E"),
-    radial-gradient(70% 15% at 50% 102%, rgb(255 236 220 / 34%), rgb(255 236 220 / 10%) 45%, transparent 80%),
+    var(--grain),
+    radial-gradient(70% 15% at 50% 102%, rgb(var(--edge) / 34%), rgb(var(--edge) / 10%) 45%, transparent 80%),
     radial-gradient(100% 42% at 50% 106%, rgb(var(--c)), rgb(var(--c) / 46%) 34%, rgb(var(--c) / 14%) 64%, transparent 92%),
     radial-gradient(70% 34% at 50% -14%, rgb(var(--c2) / 34%), transparent 76%),
-    #000;
+    rgb(var(--ground));
 }
+.light.horizon.pale { --grain: linear-gradient(transparent, transparent); } /* black grain would show */
 .motion-layer { opacity: var(--intensity, .35); }
 .contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Quieter behind the artwork, title and waveform so they stay readable. */
@@ -148,7 +152,7 @@
   mask-image: radial-gradient(70% 70% at 50% 45%, transparent 30%, #000 70%);
 }
 .scrim { background: var(--scrim, #000); opacity: var(--dim, .45); transition: opacity .3s ease; }
-.legible { background: #000; opacity: var(--legible, 0); transition: opacity .6s ease; }
+.legible { background: var(--scrim, #000); opacity: var(--legible, 0); transition: opacity .6s ease; }
 
 /* Foreground */
 .fg {
@@ -757,7 +761,15 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 .editor fieldset { border: 0; margin: 0 0 4px; padding: 0; min-width: 0; }
 .editor legend { float: left; padding: 0; font-size: 13px; line-height: 18px; font-weight: 600; }
 .editor .current { display: block; text-align: right; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
-.choices { clear: both; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }
+/* Colors: one choice for the background and the motion together. */
+.palette { display: grid; grid-template-columns: 90px 1fr 1fr; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 13px; font-weight: 600; }
+.palette .choice .card { flex-direction: row; align-items: center; justify-content: center; height: 36px; border-radius: var(--radius-sm); background: rgb(255 255 255 / 5%); font-weight: 400; }
+.palette .choice:hover .card, .palette .choice input:checked + .card { background: rgb(255 255 255 / 10%); }
+.palette .choice .label { font-size: 12px; line-height: 15px; }
+.swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(255 255 255 / 28%); }
+.swatch-cover { background: linear-gradient(135deg, rgb(var(--c, 255 85 0)) 50%, rgb(var(--c, 255 85 0) / 35%) 50%); }
+.swatch-theme { background: linear-gradient(135deg, var(--p-accent) 50%, var(--p-bg) 50%); }
+.choices { clear: both; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }
 .choices.motion { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .choice { position: relative; display: block; cursor: pointer; }
 .choice input {
@@ -771,8 +783,8 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 .choice .label { font-size: 11px; line-height: 14px; }
 .choice:hover .card, .choice input:checked + .card { color: var(--ink); }
 /* Selected: a white ring on the thumbnail or tile. Keyboard focus adds one outside it. */
-.choice input:checked + .card .thumbnail, .motion .choice input:checked + .card { box-shadow: 0 0 0 2px var(--ink); }
-.choice input:focus-visible + .card .thumbnail, .motion .choice input:focus-visible + .card { outline: 2px solid var(--focus); outline-offset: 4px; }
+.choice input:checked + .card .thumbnail, .palette .choice input:checked + .card, .motion .choice input:checked + .card { box-shadow: 0 0 0 2px var(--ink); }
+.choice input:focus-visible + .card .thumbnail, .palette .choice input:focus-visible + .card, .motion .choice input:focus-visible + .card { outline: 2px solid var(--focus); outline-offset: 4px; }
 .thumbnail {
   position: relative;
   height: 48px;
@@ -784,17 +796,11 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 .thumb-glow { background: radial-gradient(70% 90% at 30% 35%, rgb(var(--c, 255 85 0) / 70%), transparent 70%), #08080a; }
 .thumb-horizon { background: radial-gradient(90% 70% at 50% 110%, rgb(var(--c, 255 85 0) / 80%), transparent 80%), #000; }
 .thumb-blur img { filter: blur(6px) brightness(.7); transform: scale(1.25); }
-.thumb-theme { background: radial-gradient(90% 90% at 20% 10%, var(--p-surface), transparent 65%), var(--p-bg); }
-.thumb-theme::after {
-  content: "";
-  position: absolute;
-  right: 7px;
-  bottom: 7px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--p-accent);
-}
+[data-colors="theme"] .thumb-glow { background: radial-gradient(70% 90% at 30% 35%, color-mix(in srgb, var(--p-accent) 70%, transparent), transparent 70%), var(--p-bg); }
+[data-colors="theme"] .thumb-horizon { background: radial-gradient(90% 70% at 50% 110%, color-mix(in srgb, var(--p-accent) 80%, transparent), transparent 80%), var(--p-bg); }
+[data-colors="theme"] .thumb-blur { isolation: isolate; background: var(--p-accent); }
+[data-colors="theme"] .thumb-blur img { filter: blur(6px) grayscale(1); mix-blend-mode: multiply; }
+[data-pale] [data-colors="theme"] .thumb-blur img { mix-blend-mode: screen; }
 /* A thin edge, so dark thumbnails stand out from the panel. */
 .thumbnail::before { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%); }
 .thumb-image.empty { display: grid; place-items: center; background: rgb(255 255 255 / 7%); }
@@ -840,11 +846,11 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   .top { padding: 8px 10px; min-height: 52px; }
   .stage { padding: 0 20px 24px; }
   .queue-zone, .lyrics-zone { padding: 20px 20px 12px; }
-  .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 66%; }
+  .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 72%; }
   .field { height: 44px; }
 }
 @media (max-width: 720px) and (min-width: 561px) {
-  .editor { top: auto; bottom: 12px; max-height: 66%; }
+  .editor { top: auto; bottom: 12px; max-height: 72%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -854,7 +860,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   }
 }
 @media (forced-colors: active) {
-  .choice input:checked + .card .thumbnail, .motion .choice input:checked + .card { outline: 2px solid Highlight; }
+  .choice input:checked + .card .thumbnail, .palette .choice input:checked + .card, .motion .choice input:checked + .card { outline: 2px solid Highlight; }
   .btn.play { border: 1px solid ButtonText; }
   .wave { forced-color-adjust: none; }
   .wave::before { background: GrayText; }

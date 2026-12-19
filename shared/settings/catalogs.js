@@ -479,14 +479,16 @@
   });
 
   /** Standalone player: stable ids (stored in sync settings). */
-  const PLAYER_BACKGROUNDS = Object.freeze(["glow", "horizon", "blur", "theme", "image"]);
+  const PLAYER_BACKGROUNDS = Object.freeze(["glow", "horizon", "blur", "image"]);
   const PLAYER_BACKGROUND_LABELS = Object.freeze({
-    glow: "Cover glow",
+    glow: "Glow",
     horizon: "Horizon",
     blur: "Blurred artwork",
-    theme: "Toolkit theme",
     image: "My image",
   });
+  /** Where the background and motion take their colours from. */
+  const PLAYER_COLORS = Object.freeze(["cover", "theme"]);
+  const PLAYER_COLORS_LABELS = Object.freeze({ cover: "Cover", theme: "Theme" });
   const PLAYER_MOTIONS = Object.freeze(["still", "drift", "contours", "spectrum", "scope", "warp"]);
   const PLAYER_MOTION_LABELS = Object.freeze({
     still: "Still",
@@ -523,6 +525,7 @@
     playerQueue: false,
     playerLyrics: false,
     playerBackground: "glow",
+    playerColors: "cover",
     playerMotion: "drift",
     playerSpeed: 1,
     playerIntensity: 35,
@@ -533,6 +536,7 @@
   /** Visual player keys restored by "Reset visuals" (excludes playerEnabled). */
   const PLAYER_VISUAL_KEYS = Object.freeze([
     "playerBackground",
+    "playerColors",
     "playerMotion",
     "playerSpeed",
     "playerIntensity",
@@ -582,6 +586,8 @@
     DEFAULTS,
     PLAYER_BACKGROUNDS,
     PLAYER_BACKGROUND_LABELS,
+    PLAYER_COLORS,
+    PLAYER_COLORS_LABELS,
     PLAYER_MOTIONS,
     PLAYER_MOTION_LABELS,
     PLAYER_RANGES,

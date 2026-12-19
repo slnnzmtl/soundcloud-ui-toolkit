@@ -20,7 +20,7 @@ Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
 ## What’s new in 1.6.0
 
 - Standalone player — open the playing track full-tab from the bottom bar; controls appear over the cover on hover
-- Visuals — cover glow, blurred artwork, theme or your own image, with Still, Drift, Contours, Spectrum, Scope or Warp motion
+- Visuals — cover glow, blurred artwork or your own image, in the cover’s or your theme’s colors, with Still, Drift, Contours, Spectrum, Scope or Warp motion
 - Redesigned control panel with a live preview
 
 ## What’s new in 1.5.0

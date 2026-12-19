@@ -266,7 +266,7 @@
 
       const ui = NS.createView({
         document: doc,
-        labels: { backgrounds: S.PLAYER_BACKGROUND_LABELS, motions: S.PLAYER_MOTION_LABELS },
+        labels: { backgrounds: S.PLAYER_BACKGROUND_LABELS, colors: S.PLAYER_COLORS_LABELS, motions: S.PLAYER_MOTION_LABELS },
         onIntent: dispatch,
         onVisualChange,
         onResetVisuals,
@@ -749,7 +749,7 @@
         }
         local = next;
         visuals.setSettings(local);
-        if (changed.playerBackground || changed.playerMotion) {
+        if (changed.playerBackground || changed.playerColors || changed.playerMotion) {
           ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
         }
         if (changed.playerBackground === "image") {
@@ -795,6 +795,7 @@
 
       function applySettings(settings) {
         syncThemeAttributes();
+        visuals.refreshTheme();
         if (inflight > 0 || Object.keys(pendingPatch).length) {
           // Our own write is on its way; its echo must not rewind the view.
           return;

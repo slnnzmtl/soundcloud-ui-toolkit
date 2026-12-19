@@ -122,7 +122,7 @@
   /** Viewport pixels per CSS pixel inside `node`. */
   NS.zoomOf = (node) => node.currentCSSZoom || 1;
   /** One-word names under the background thumbnails; the full name is beside the heading. */
-  const BACKGROUND_SHORT = Object.freeze({ glow: "Glow", horizon: "Horizon", blur: "Blur", theme: "Theme", image: "Image" });
+  const BACKGROUND_SHORT = Object.freeze({ glow: "Glow", horizon: "Horizon", blur: "Blur", image: "Image" });
   /** A little longer than the size transition in styles.js. */
   const SIZING_MS = 450;
   /** Space the player with open lyrics takes at 100%, beside or above its details, below the top bar. */
@@ -428,11 +428,26 @@
         closeEditor,
       ]);
 
+      const colorInputs = new Map();
+      const palette = el(doc, "div", { className: "palette", role: "radiogroup", "aria-labelledby": "scx-colors-title" }, [
+        el(doc, "span", { id: "scx-colors-title", text: "Colors" }),
+      ]);
+      for (const [id, label] of Object.entries(options.labels.colors)) {
+        const input = el(doc, "input", { type: "radio", name: "scx-colors", value: id });
+        const card = el(doc, "span", { className: "card" }, [
+          el(doc, "span", { className: `swatch swatch-${id}` }),
+          el(doc, "span", { className: "label", text: label }),
+        ]);
+        const title = id === "theme" ? "Use your Toolkit theme's colors" : "Use the track cover's colors";
+        palette.appendChild(el(doc, "label", { className: "choice", title }, [input, card]));
+        colorInputs.set(id, input);
+      }
+
       const bgInputs = new Map();
       const bgThumbs = {};
       const bgName = el(doc, "span", { className: "current", "aria-hidden": "true" });
       const bgChoices = el(doc, "div", { className: "choices" });
-      for (const id of ["glow", "horizon", "blur", "theme", "image"]) {
+      for (const id of Object.keys(BACKGROUND_SHORT)) {
         const name = options.labels.backgrounds[id] || id;
         const input = el(doc, "input", { type: "radio", name: "scx-bg", value: id, "aria-label": name });
         const thumbNode = el(doc, "div", { className: `thumbnail thumb-${id}` });
@@ -486,6 +501,7 @@
         { className: "editor", id: "scx-visuals", "aria-labelledby": "scx-visuals-title", hidden: true },
         [
           head,
+          palette,
           el(doc, "fieldset", {}, [el(doc, "legend", { text: "Background" }), bgName, bgChoices]),
           imageHint,
           dim.field,
@@ -500,6 +516,7 @@
       return {
         node,
         closeEditor,
+        colorInputs,
         bgInputs,
         bgThumbs,
         bgName,
@@ -759,6 +776,10 @@
       for (const [id, input] of editor.bgInputs) {
         input.checked = id === next.playerBackground;
       }
+      for (const [id, input] of editor.colorInputs) {
+        input.checked = id === next.playerColors;
+      }
+      editor.node.dataset.colors = next.playerColors; // recolours the thumbnails
       for (const [id, input] of editor.motionInputs) {
         input.checked = id === next.playerMotion;
       }
@@ -778,7 +799,7 @@
       editor.imageHint.hidden = !imageSelected;
       editor.imageHint.textContent = imageAvailable
         ? "Choose or replace your image in the toolbar popup under Standalone player. It stays on this device."
-        : "No image on this device yet, so Cover glow is shown. Choose one in the toolbar popup under Standalone player.";
+        : "No image on this device yet, so Glow is shown. Choose one in the toolbar popup under Standalone player.";
       const thumbImage = editor.bgThumbs.image;
       if (!imageAvailable) {
         thumbImage.classList.add("empty");
@@ -798,9 +819,7 @@
     }
 
     function setGlowColor(rgb) {
-      for (const id of ["glow", "horizon"]) {
-        editor.bgThumbs[id].style.setProperty("--c", rgb ? `${rgb.r} ${rgb.g} ${rgb.b}` : "255 85 0");
-      }
+      editor.node.style.setProperty("--c", rgb ? `${rgb.r} ${rgb.g} ${rgb.b}` : "255 85 0");
     }
 
     /** Still has no speed or intensity, and Reset only works once something differs. */
@@ -825,6 +844,9 @@
 
     for (const [id, input] of editor.bgInputs) {
       input.addEventListener("change", () => input.checked && emitVisual({ playerBackground: id }, true));
+    }
+    for (const [id, input] of editor.colorInputs) {
+      input.addEventListener("change", () => input.checked && emitVisual({ playerColors: id }, true));
     }
     for (const [id, input] of editor.motionInputs) {
       input.addEventListener("change", () => {

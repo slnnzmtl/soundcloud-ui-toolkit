@@ -383,7 +383,7 @@ test("the Visuals menu names the background, rests with Still and offers Reset o
       };
     });
   const start = await menu();
-  assert.deepEqual({ ...start, height: 0 }, { name: "Cover glow", reset: false, speed: true, intensity: true, height: 0, scrolls: false, focus: "glow" });
+  assert.deepEqual({ ...start, height: 0 }, { name: "Glow", reset: false, speed: true, intensity: true, height: 0, scrolls: false, focus: "glow" });
 
   await inPlayer(page, (root) => root.querySelector('input[name="scx-bg"][value="blur"]').click());
   await inPlayer(page, (root) => root.querySelector('input[name="scx-motion"][value="still"]').click());
@@ -404,6 +404,70 @@ test("the Visuals menu names the background, rests with Still and offers Reset o
   noErrors(errors);
 });
 
+test("Colors switches the background and motion between the cover and the theme, and follows the theme", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, theme: "midnight", playerBackground: "glow", playerMotion: "contours" } });
+  await openPlayer(page, 0);
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  const look = () =>
+    inPlayer(page, (root, host) => {
+      const light = root.querySelector(".light.on").style;
+      return {
+        glow: light.getPropertyValue("--c"),
+        ground: light.getPropertyValue("--ground"),
+        line: root.querySelector(".contours path").getAttribute("stroke"),
+        ink: getComputedStyle(root.querySelector(".title")).color,
+        themed: host.dataset.ink === "theme",
+      };
+    });
+  const pick = (id) => inPlayer(page, (root, _h, value) => root.querySelector(`input[name="scx-colors"][value="${value}"]`).click(), id);
+  assert.deepEqual(await inPlayer(page, (root) => [...root.querySelectorAll('input[name="scx-bg"]')].map((i) => i.value)), ["glow", "horizon", "blur", "image"]);
+  // Wait for the cover to be sampled, so the comparison below is with its colour.
+  await until(page, (root) => root.querySelector(".editor").style.getPropertyValue("--c"));
+  const cover = await look();
+  assert.equal(cover.themed, false);
+
+  await pick("theme");
+  const midnight = await look();
+  assert.deepEqual([midnight.glow, midnight.ground, midnight.ink, midnight.themed], ["255 90 31", "11 13 18", "rgb(245, 247, 251)", true]);
+  assert.notEqual(midnight.line, cover.line);
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerColors === "theme");
+
+  // Another theme, chosen while the player is open.
+  const setTheme = (settings) =>
+    page.evaluate((next) => {
+      window.__stub.externalSet("sync", { scxSettings: { ...window.__stub.stores.sync.scxSettings, ...next } });
+    }, settings);
+  await setTheme({ theme: "frost" });
+  await until(page, (root) => root.querySelector(".light.on").style.getPropertyValue("--c") === "58 140 255");
+  assert.notEqual((await look()).line, midnight.line);
+
+  // Spectrum too: its bars are the accent's blue, then the cover's purple. It repaints on its next frame.
+  const bars = (wanted) =>
+    until(
+      page,
+      (root, want) => {
+        const canvas = root.querySelector("canvas.winamp");
+        if (!canvas) {
+          return false;
+        }
+        const { data } = canvas.getContext("2d").getImageData(0, Math.round(canvas.height * 0.9), canvas.width, Math.round(canvas.height * 0.1));
+        const [r, g, b] = [0, 1, 2].map((k) => data.reduce((sum, v, i) => (i % 4 === k ? sum + v : sum), 0));
+        return want === "blue" ? b > g && g > r : r > g && b > g;
+      },
+      wanted
+    );
+  const setMotion = (id) => inPlayer(page, (root, _h, value) => root.querySelector(`input[name="scx-motion"][value="${value}"]`).click(), id);
+  await setMotion("spectrum");
+  await bars("blue");
+  await pick("cover");
+  await bars("purple");
+  await setMotion("contours");
+
+  await pick("cover");
+  assert.deepEqual(await look(), cover);
+  noErrors(errors);
+});
+
 test("changes from another tab apply without being written back", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
@@ -411,11 +475,12 @@ test("changes from another tab apply without being written back", async (t) => {
   const start = (await syncWrites(page)).length;
   await page.evaluate(() => {
     const current = window.__stub.stores.sync.scxSettings || {};
-    window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: "theme", playerMotion: "still" } });
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: "horizon", playerColors: "theme", playerMotion: "still" } });
   });
   await page.waitForTimeout(300);
   const ds = await inPlayer(page, (root) => ({ ...root.querySelector(".player").dataset }));
-  assert.equal(ds.bg, "theme");
+  assert.equal(ds.bg, "horizon");
+  assert.equal(ds.themed, "");
   assert.equal(ds.motion, "still");
   assert.equal((await syncWrites(page)).length, start + 1, "only the external write");
   noErrors(errors);
@@ -618,14 +683,15 @@ test("unknown duration, long duration and a disabled next button are shown hones
 test("all background × motion combinations render without errors", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
-  for (const bg of ["glow", "horizon", "blur", "theme", "image"]) {
+  const setups = ["glow", "horizon", "blur", "image"].flatMap((bg) => ["cover", "theme"].map((colors) => [bg, colors]));
+  for (const [bg, colors] of setups) {
     for (const motion of ["still", "drift", "contours", "spectrum", "scope", "warp"]) {
       await page.evaluate(
-        ([b, m]) => {
+        ([b, c, m]) => {
           const current = window.__stub.stores.sync.scxSettings || {};
-          window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: b, playerMotion: m } });
+          window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: b, playerColors: c, playerMotion: m } });
         },
-        [bg, motion]
+        [bg, colors, motion]
       );
       await page.waitForTimeout(150);
       const d = (await debug(page)).session.visuals;

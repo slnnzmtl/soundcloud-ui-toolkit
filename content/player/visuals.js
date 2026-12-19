@@ -64,6 +64,22 @@
     return 0.9;
   }
 
+  function mix(from, to, amount) {
+    const part = (key) => Math.round(from[key] + (to[key] - from[key]) * amount);
+    return { r: part("r"), g: part("g"), b: part("b") };
+  }
+
+  /** The same for theme colours: how much of the theme's ground keeps its text ≥ 4.5:1. */
+  function groundAlpha(text, ground, rgb) {
+    const ink = luminance(text);
+    for (let a = 0; a < 0.9; a += 0.02) {
+      if (contrastRatio(ink, luminance(mix(rgb, ground, a))) >= MIN_TEXT_CONTRAST) {
+        return Math.round(a * 100) / 100;
+      }
+    }
+    return 0.9;
+  }
+
   function hsl(rgb) {
     const r = rgb.r / 255;
     const g = rgb.g / 255;
@@ -155,6 +171,7 @@
 
     const state = {
       background: "glow",
+      colors: "cover",
       motion: null, // set by the first setSettings so the motion starts once
       speed: 1,
       intensity: 35,
@@ -213,9 +230,13 @@
 
     function themeColors() {
       const style = view.getComputedStyle(env.player);
+      const bg = parseCssColor(style.getPropertyValue("--p-bg")) || { r: 17, g: 17, b: 17 };
+      const text = parseCssColor(style.getPropertyValue("--p-text")) || { r: 242, g: 242, b: 242 };
       return {
         accent: parseCssColor(style.getPropertyValue("--p-accent")) || accentRgb(),
-        bg: parseCssColor(style.getPropertyValue("--p-bg")) || { r: 17, g: 17, b: 17 },
+        bg,
+        text,
+        light: luminance(bg) > luminance(text),
       };
     }
 
@@ -239,20 +260,49 @@
       return state.background;
     }
 
-    /** Backgrounds drawn as CSS light in the cover's colour. */
+    /** Theme colours also set the ground and the text, except over the user's own image. */
+    function isThemed() {
+      return state.colors === "theme" && effectiveBackground() !== "image";
+    }
+
+    /** Backgrounds drawn as CSS light. */
     function isLight(id) {
       return id === "glow" || id === "horizon";
     }
 
-    function paintLight(rgb, instant) {
+    /** The light, its second tint, the hot edge of the horizon and the ground below. */
+    function lightColors(horizon) {
+      if (isThemed()) {
+        const { accent, bg, text, light } = themeColors();
+        return {
+          glow: accent,
+          second: horizon ? mix(accent, text, 0.35) : mix(accent, bg, 0.45),
+          edge: light ? accent : mix(accent, { r: 255, g: 255, b: 255 }, 0.6),
+          ground: bg,
+          light,
+        };
+      }
+      const rgb = sampleColor();
+      return {
+        glow: glowColor(rgb),
+        second: horizon ? hazeColor(rgb) : companionColor(rgb),
+        edge: { r: 255, g: 236, b: 220 },
+        ground: { r: 0, g: 0, b: 0 },
+        light: false,
+      };
+    }
+
+    function paintLight(instant) {
       const horizon = effectiveBackground() === "horizon";
-      const glow = glowColor(rgb);
-      const second = horizon ? hazeColor(rgb) : companionColor(rgb);
+      const { glow, second, edge, ground, light } = lightColors(horizon);
       const next = lightSlots[1 - lightIndex];
       const current = lightSlots[lightIndex];
       next.classList.toggle("horizon", horizon);
       next.style.setProperty("--c", triplet(glow));
       next.style.setProperty("--c2", triplet(second));
+      next.style.setProperty("--edge", triplet(edge));
+      next.style.setProperty("--ground", triplet(ground));
+      next.classList.toggle("pale", light);
       if (instant) {
         next.style.transition = "none";
         current.style.transition = "none";
@@ -305,11 +355,24 @@
         return;
       }
       try {
-        ctx.filter = "blur(5px) saturate(1.15)";
+        const themed = isThemed();
+        ctx.globalCompositeOperation = "source-over";
+        ctx.filter = themed ? "blur(5px) grayscale(1)" : "blur(5px) saturate(1.15)";
         const srcW = art.naturalWidth || art.width;
         const srcH = art.naturalHeight || art.height;
         drawCover(ctx, art, cw, ch, srcW, srcH, 0.18);
         ctx.filter = "none";
+        if (themed) {
+          // Two-tone: the cover's light and dark, between the accent and the theme's ground.
+          const { accent, bg, light } = themeColors();
+          const fills = light ? [["screen", accent], ["multiply", bg]] : [["multiply", accent], ["screen", bg]];
+          for (const [operation, rgb] of fills) {
+            ctx.globalCompositeOperation = operation;
+            ctx.fillStyle = `rgb(${triplet(rgb)})`;
+            ctx.fillRect(0, 0, cw, ch);
+          }
+          ctx.globalCompositeOperation = "source-over";
+        }
       } catch {
         state.failed.add("blur");
         return;
@@ -374,7 +437,7 @@
 
     function applyContrast() {
       const bgId = effectiveBackground();
-      const themed = bgId === "theme";
+      const themed = isThemed();
       env.host.toggleAttribute("data-ink", themed);
       if (themed) {
         env.host.setAttribute("data-ink", "theme");
@@ -382,8 +445,14 @@
       scrim.style.setProperty("--scrim", themed ? "var(--p-bg)" : "#000");
       // Dimming 0–100% → overlay 0–0.82.
       scrim.style.setProperty("--dim", String(Math.round(state.dim * 0.82) / 100));
+      legible.style.setProperty("--scrim", themed ? "var(--p-bg)" : "#000");
       let reference = null;
-      if (bgId === "blur") {
+      let needed = 0;
+      if (themed) {
+        // Glow and Horizon peak around half the accent; a bright cover reaches further.
+        const { accent, bg, text } = themeColors();
+        needed = groundAlpha(text, bg, mix(bg, accent, bgId === "blur" ? 0.65 : 0.5));
+      } else if (bgId === "blur") {
         reference = state.rgb;
       } else if (bgId === "image") {
         reference = state.imageRgb;
@@ -392,9 +461,11 @@
         const g = glowColor(sampleColor());
         reference = { r: g.r * 0.5, g: g.g * 0.5, b: g.b * 0.5 };
       }
-      let needed = themed ? 0 : legibilityAlpha(reference);
+      if (!themed) {
+        needed = legibilityAlpha(reference);
+      }
       // The user dim layer already darkens; only add what is still missing.
-      const dimAlpha = themed ? 0 : (state.dim * 0.82) / 100;
+      const dimAlpha = (state.dim * 0.82) / 100;
       needed = Math.max(0, 1 - (1 - needed) / (1 - dimAlpha));
       legible.style.setProperty("--legible", String(Math.round(needed * 100) / 100));
     }
@@ -405,9 +476,9 @@
     let driftAnimations = [];
 
     function driftColors() {
-      if (effectiveBackground() === "theme") {
-        const t = themeColors();
-        return [t.accent, companionColor(t.accent)];
+      if (state.colors === "theme") {
+        const { accent, bg } = themeColors();
+        return [accent, mix(accent, bg, 0.4)];
       }
       const base = sampleColor();
       const lifted = glowColor(base);
@@ -483,15 +554,14 @@
     }
 
     function colorContours() {
-      const accent = effectiveBackground() === "theme" ? themeColors().accent : glowColor(sampleColor());
+      const theme = state.colors === "theme" ? themeColors() : null;
+      const accent = theme ? theme.accent : glowColor(sampleColor());
+      const towards = isThemed() ? theme.text : { r: 255, g: 255, b: 255 };
       contourPaths.forEach((path, k) => {
         // Inner lines dimmer, outer lines a touch brighter; lit by the accent.
         const t = k / (CONTOUR_LINES - 1);
         const alpha = (0.22 + 0.5 * t) * 0.9;
-        const mix = 0.35 + 0.45 * (1 - t);
-        const r = Math.round(accent.r + (255 - accent.r) * mix);
-        const g = Math.round(accent.g + (255 - accent.g) * mix);
-        const b = Math.round(accent.b + (255 - accent.b) * mix);
+        const { r, g, b } = mix(accent, towards, 0.35 + 0.45 * (1 - t));
         path.setAttribute("stroke", `rgba(${r},${g},${b},${alpha.toFixed(3)})`);
       });
     }
@@ -560,10 +630,18 @@
     let winamp = null;
 
     function winampColors() {
-      const base = effectiveBackground() === "theme" ? themeColors().accent : glowColor(sampleColor());
+      const theme = state.colors === "theme" ? themeColors() : null;
+      if (theme && theme.light && isThemed()) {
+        // On a pale ground the accent itself stands out; brighter would not.
+        return { main: theme.accent, second: mix(theme.accent, theme.bg, 0.35) };
+      }
+      const base = theme ? theme.accent : glowColor(sampleColor());
       // These draw thin light on dark: same hue, brought up to full brightness.
       const gain = 255 / Math.max(1, base.r, base.g, base.b);
       const main = { r: base.r * gain, g: base.g * gain, b: base.b * gain };
+      if (theme) {
+        return { main, second: theme.light ? theme.bg : theme.text };
+      }
       // Second colour: the same light with its channels rotated.
       return { main, second: { r: main.b, g: main.r, b: main.g } };
     }
@@ -698,11 +776,27 @@
       }
     }
 
+    let paintedTheme = "";
+
+    function themeKey() {
+      return state.colors === "theme" ? JSON.stringify(themeColors()) : "";
+    }
+
+    /** The toolkit theme may have changed: repaint if its colours are in use. */
+    function refreshTheme() {
+      if (themeKey() !== paintedTheme) {
+        applyBackground(false);
+      }
+    }
+
     function applyBackground(instant) {
       const id = effectiveBackground();
       env.player.setAttribute("data-bg", id);
+      env.player.toggleAttribute("data-themed", isThemed());
+      env.player.toggleAttribute("data-pale", state.colors === "theme" && themeColors().light);
+      paintedTheme = themeKey();
       if (isLight(id)) {
-        paintLight(sampleColor(), instant);
+        paintLight(instant);
       } else {
         hideLight();
       }
@@ -734,7 +828,9 @@
     function setSettings(next) {
       const prevBackground = effectiveBackground();
       const prevMotion = state.motion;
+      const prevColors = state.colors;
       state.background = next.playerBackground;
+      state.colors = next.playerColors;
       state.motion = next.playerMotion;
       env.player.setAttribute("data-motion", state.motion);
       state.speed = next.playerSpeed;
@@ -742,7 +838,7 @@
       state.dim = next.playerDim;
       applyMotionLevels();
       applyMotion(prevMotion);
-      if (effectiveBackground() !== prevBackground) {
+      if (effectiveBackground() !== prevBackground || state.colors !== prevColors) {
         applyBackground(false);
       } else {
         applyContrast();
@@ -751,8 +847,8 @@
 
     function setColor(rgb) {
       state.rgb = rgb || null;
-      if (isLight(effectiveBackground())) {
-        paintLight(sampleColor(), false);
+      if (isLight(effectiveBackground()) && !isThemed()) {
+        paintLight(false);
       }
       applyContrast();
       recolorDrift();
@@ -864,6 +960,7 @@
     return {
       setSettings,
       setColor,
+      refreshTheme,
       setArt,
       setImage,
       setPlaying,
@@ -890,6 +987,8 @@
     luminance,
     contrastRatio,
     legibilityAlpha,
+    groundAlpha,
+    mix,
     glowColor,
     companionColor,
     hazeColor,

@@ -9,7 +9,7 @@ and Safari are not supported.
 ### What’s new in 1.6.0
 
 - **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
-- **Visuals** — Cover glow, Horizon, Blurred artwork, Toolkit theme or your own image, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
+- **Visuals** — Glow, Horizon, Blurred artwork or your own image, in the cover's or your theme's colors, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
 - **Your own image** — chosen in the popup, stored on this device only
 
 ### What’s new in 1.5.4
@@ -129,15 +129,18 @@ title, artist and length are sent to LRCLIB (see PRIVACY.md).
 | Escape | Cancel a drag, close the track menu, then the Visuals panel, then the player (in true fullscreen, the browser exits fullscreen first) |
 | Tab | Moves between player controls only |
 
-**Visuals** (sliders icon): background (Cover glow, Horizon, Blurred artwork, Toolkit
-theme, My image), motion (Still, Drift, Contours, Spectrum, Scope, Warp), speed, intensity,
-background dimming and player size (75–200%). The size applies to the artwork, details,
+**Visuals** (sliders icon): colors (Cover or Theme), background (Glow,
+Horizon, Blurred artwork, My image), motion (Still, Drift, Contours, Spectrum, Scope, Warp), speed, intensity,
+background dimming and player size (75–200%). Colors applies to the background
+and the motion together: Cover takes them from the playing track's artwork, Theme
+from the toolkit theme, which then also sets the text; your own image is never
+tinted, only the motion over it. The size applies to the artwork, details,
 lyrics and queue together, and stops growing where the player with its lyrics
 would no longer fit the window (needs Chrome 128 or newer). Spectrum, Scope and Warp are Winamp-style visuals that
 follow the playing sound; if it can't be read (protected tracks, or a tab
 opened before the extension was installed or updated) a simulated beat stands
 in. Motion pauses while playback is paused, while the tab is hidden and when
-the system asks for reduced motion. Cover glow and Horizon colours are
+the system asks for reduced motion. Cover colors are
 sampled from artwork on `i1.sndcdn.com`, which allows cross-origin reads, so
 no extra permission is requested; if a cover cannot be read the player falls
 back to a neutral glow. The player never shows a permission prompt.

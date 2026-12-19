@@ -194,6 +194,15 @@ test("legibilityAlpha keeps #f5f5f7 text at 4.5:1 over bright and dark colours",
   assert.equal(color.legibilityAlpha(null), 0);
 });
 
+test("groundAlpha keeps theme text at 4.5:1 over its accent, on dark and pale themes", () => {
+  const { color } = loadPlayerPure();
+  for (const [text, ground, accent] of [["#f5f7fb", "#0b0d12", "#ff5a1f"], ["#fafafa", "#0a0a0a", "#fafafa"], ["#121212", "#f2f2f2", "#ff5500"], ["#121212", "#f2f2f2", "#1a1a80"]]) {
+    const [t, g, a] = [text, ground, accent].map(color.parseCssColor);
+    const shaded = color.mix(a, g, color.groundAlpha(t, g, a));
+    assert.ok(color.contrastRatio(color.luminance(t), color.luminance(shaded)) >= 4.5, `${text} on ${accent}`);
+  }
+});
+
 test("glowColor keeps hue but bounds lightness for dark and bright artwork", () => {
   const { color } = loadPlayerPure();
   for (const rgb of [
@@ -356,6 +365,7 @@ test("player settings have documented defaults and sanitize enums and ranges", (
   const { S } = loadSettings();
   const merged = S.mergeWithDefaults({
     playerBackground: "shader",
+    playerColors: "rainbow",
     playerMotion: "<script>",
     playerSpeed: 99,
     playerIntensity: -4,
@@ -364,6 +374,7 @@ test("player settings have documented defaults and sanitize enums and ranges", (
   });
   assert.equal(merged.playerEnabled, true);
   assert.equal(merged.playerBackground, "glow");
+  assert.equal(merged.playerColors, "cover");
   assert.equal(merged.playerMotion, "drift");
   assert.equal(merged.playerSpeed, 1.5);
   assert.equal(merged.playerIntensity, 0);
@@ -383,6 +394,19 @@ test("player settings have documented defaults and sanitize enums and ranges", (
     assert.equal(S.sanitizePlayerMotion(id), id);
     assert.ok(S.PLAYER_MOTION_LABELS[id]);
   }
+});
+
+test("the former Toolkit theme background becomes Glow in theme colours, once", async () => {
+  const store = { scxSettings: { ...legacySettings(), playerBackground: "theme", playerMotion: "warp" } };
+  const { S, writes } = loadSettings(store);
+  const first = await S.getSettings();
+  assert.deepEqual([first.playerBackground, first.playerColors, first.playerMotion], ["glow", "theme", "warp"]);
+  assert.equal(store.scxSettings.playerBackground, "glow");
+  assert.equal(writes.length, 1);
+  await S.setSettings({ playerColors: "cover" });
+  assert.equal((await S.getSettings()).playerColors, "cover", "the migration does not come back");
+  assert.ok(!S.PLAYER_BACKGROUNDS.includes("theme"));
+  assert.deepEqual(Object.keys(S.PLAYER_COLORS_LABELS), [...S.PLAYER_COLORS]);
 });
 
 test("a 1.5.4 settings object with custom presets migrates once, then rereads clean", async () => {

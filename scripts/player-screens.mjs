@@ -31,17 +31,27 @@ const LYRICS = [
   .map((line, i) => `[0${Math.floor((i * 24) / 60)}:${String((i * 24) % 60).padStart(2, "0")}.00] ${line}`)
   .join("\n");
 
+const PALE = { background: "#f4f1ea", surface: "#ffffff", accent: "#d6336c", text: "#1c1917" };
+
 const SHOTS = [
   { name: "glow-drift-1440", viewport: [1440, 900], settings: { playerBackground: "glow", playerMotion: "drift" } },
   { name: "blur-still-1440", viewport: [1440, 900], track: 2, settings: { playerBackground: "blur", playerMotion: "still" } },
-  { name: "theme-contours-1440", viewport: [1440, 900], settings: { theme: "midnight", playerBackground: "theme", playerMotion: "contours", playerIntensity: 70 } },
+  { name: "theme-contours-1440", viewport: [1440, 900], settings: { theme: "midnight", playerBackground: "glow", playerColors: "theme", playerMotion: "contours", playerIntensity: 70 } },
   { name: "horizon-drift-1440", viewport: [1440, 900], settings: { playerBackground: "horizon", playerMotion: "drift" } },
   { name: "bright-art-horizon-1440", viewport: [1440, 900], artUrl: "fixtureBright", settings: { playerBackground: "horizon", playerMotion: "drift", playerDim: 0 } },
   { name: "horizon-editor-390x844", viewport: [390, 844], editor: true, settings: { playerBackground: "horizon", playerMotion: "still" } },
   { name: "image-contours-1440", viewport: [1440, 900], image: true, settings: { playerBackground: "image", playerMotion: "contours", playerDim: 30 } },
-  { name: "theme-spectrum-1440", viewport: [1440, 900], settings: { theme: "midnight", playerBackground: "theme", playerMotion: "spectrum", playerIntensity: 70 } },
+  { name: "theme-spectrum-1440", viewport: [1440, 900], settings: { theme: "midnight", playerBackground: "glow", playerColors: "theme", playerMotion: "spectrum", playerIntensity: 70 } },
   { name: "glow-scope-1440", viewport: [1440, 900], settings: { playerBackground: "glow", playerMotion: "scope", playerIntensity: 70 } },
-  { name: "theme-warp-1440", viewport: [1440, 900], editor: true, settings: { theme: "midnight", playerBackground: "theme", playerMotion: "warp", playerIntensity: 80 } },
+  { name: "theme-warp-1440", viewport: [1440, 900], editor: true, settings: { theme: "midnight", playerBackground: "glow", playerColors: "theme", playerMotion: "warp", playerIntensity: 80 } },
+  { name: "theme-horizon-drift-1440", viewport: [1440, 900], settings: { theme: "azure", playerBackground: "horizon", playerColors: "theme", playerMotion: "drift" } },
+  { name: "theme-blur-still-1440", viewport: [1440, 900], editor: true, settings: { theme: "cyberpunk", playerBackground: "blur", playerColors: "theme", playerMotion: "still" } },
+  ...["glow", "horizon", "blur"].map((bg, i) => ({
+    name: `pale-theme-${bg}-1440`,
+    viewport: [1440, 900],
+    editor: true,
+    settings: { theme: "custom", customPalette: PALE, playerBackground: bg, playerColors: "theme", playerMotion: ["contours", "scope", "warp"][i], playerIntensity: 70 },
+  })),
   { name: "narrow-spectrum-390x844", viewport: [390, 844], settings: { playerBackground: "glow", playerMotion: "spectrum", playerIntensity: 70 } },
   { name: "editor-open-1440", viewport: [1440, 900], editor: true, settings: { playerBackground: "glow", playerMotion: "drift" } },
   { name: "bright-art-glow-1440", viewport: [1440, 900], artUrl: "fixtureBright", settings: { playerBackground: "blur", playerMotion: "still", playerDim: 0 } },
