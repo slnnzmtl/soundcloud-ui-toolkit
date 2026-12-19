@@ -58,34 +58,47 @@ Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
 | Field | Value |
 | ----- | ----- |
 | **Name** | SoundCloud UI Toolkit |
-| **Short description** (manifest / store summary, ≤132 chars) | Themes, fonts, rounding, hero styles, and an enlarged queue for SoundCloud. Toolbar toggles; master switch restores stock UI. |
+| **Short description** (manifest / store summary, ≤132 chars) | Standalone player with karaoke lyrics, custom themes and fonts, a wider layout and a larger queue for SoundCloud. |
 | **Category** | Productivity |
 | **Language** | English |
 
 ### Detailed description
 
 ```
-SoundCloud UI Toolkit customizes soundcloud.com for larger screens and personal taste.
+SoundCloud UI Toolkit gives SoundCloud more space, a look that suits you, and a player worth leaving on screen. Open the playing track in a standalone player, sing along in karaoke mode, expand the desktop layout, and restyle everything with built-in themes or your own.
 
-Features
-• Master enable switch — turn all styles off to restore stock SoundCloud without clearing your other settings
-• Enlarged queue — make the play queue panel larger and easier to browse
-• Hide artist tools — optionally hide credit tracker, alerts, sidebar/header upsells, and quota meter
-• Hero section — background and elements styles for listen/track heroes and waveforms
-• Appearance presets — Classic, Accent, Style, and Homage color groups (Default keeps native SoundCloud colors); save custom presets
-• Font — categorized Google Font picker applied on SoundCloud and in the popup preview
-• Rounding scale — adjust corner radius for artwork, buttons, and the play control
-• Standalone player — open the playing track full-tab from the bottom bar, with cover-tinted or blurred-artwork backgrounds, gentle motion and your own image; SoundCloud keeps playing the audio
-• Toolbar control center — turn each feature on or off; preferences sync via Chrome sync
+Standalone player
 
-Layout and appearance toggles default on after install (Hide artist tools defaults off). The extension only runs on https://soundcloud.com/. It is not affiliated with SoundCloud. It does not play, stream or modify audio itself (the standalone player only presses SoundCloud's own controls), does not inject ads, and does not collect personal data.
+• Full-tab player: open the playing track from a button in SoundCloud’s bottom bar, then go fullscreen if you like. SoundCloud keeps playing while you watch.
+• Karaoke mode: press the microphone button to see live lyrics. The current line is large, the word being sung lights up, and you can click any line to jump to it.
+• Moving visuals: choose a glow, horizon or blurred artwork background, or use your own image. Add one of five motions, including Winamp-style Spectrum, Scope and Warp visuals that react to the music.
+• Colors that match: take them from the track’s cover or from your theme.
+• Queue in the player: see what’s next, play any track, drag to reorder, and like or add tracks to playlists.
 
-Open the extension icon while on SoundCloud to adjust settings.
+SoundCloud, your way
+
+• Wider layout: expand the main content area up to 1,800 px to make better use of your screen.
+• Larger play queue: give long track names, remix titles and DJ mix names more room. Hover over a title to see all of it.
+• Built-in themes: pick from 22 Classic, Accent, Style and Homage themes, or keep SoundCloud’s native colors with Default.
+• Custom themes: create your own colors and save up to six presets.
+• Fonts: choose from 38 Google Fonts.
+• Rounded corners: adjust the rounding of artwork, buttons and the play control.
+• Hide artist tools and banners: remove interface elements you don’t need.
+• Statistics unblur: keep plays, likes and reposts readable on track statistics cards.
+• Simple toolbar controls: adjust each feature on its own, or switch everything off at once. Your preferences sync through Chrome sync.
+
+Open SoundCloud, click the extension icon, and choose your layout, theme and font. To open the player, start a track and press the expand button at the right of the bottom bar.
+
+Good to know
+
+• Lyrics are off until you turn them on. While they are on, the playing track’s title, artist and length are sent to LRCLIB, a free public lyrics database, to find the words. Not every track has lyrics, and some have text without timing. Word highlighting is estimated when a song has no word-by-word timing.
+• The extension works only on https://soundcloud.com/. It does not change the audio, inject ads or collect personal data.
+• SoundCloud UI Toolkit is an independent extension and is not affiliated with SoundCloud.
 ```
 
 ### Single purpose
 
-Customize SoundCloud’s web UI with layout, queue, hero, appearance, and rounding controls.
+Customize SoundCloud’s web UI: its layout, queue and appearance, and how the playing track is displayed.
 
 ## Permission justifications (Privacy practices)
 
@@ -117,7 +130,7 @@ Use these answers in the dashboard Privacy tab.
 | Marquee promo | `store/promo-marquee.png` | 1400×560 | Optional |
 | Screenshots | `store/screenshots/*.png` | 1280×800 | Yes (≥1) |
 
-Sources: `store/promo-small.svg`, `store/promo-marquee.svg` (regenerate PNGs with `rsvg-convert`).
+Source: the “SoundCloud UI Toolkit promo tiles” design canvas (https://claude.ai/artifact/MCn8TN4HDUSco2Da3wMZFW); export each artboard as PNG. The `.svg` files here are an older design.
 
 ### Screenshots (upload in this order)
 
