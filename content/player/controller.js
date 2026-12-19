@@ -24,6 +24,8 @@
   }
 
   const LAUNCHER_ATTR = "data-scx-player-launcher";
+  const BAR_VOLUME_ATTR = "data-scx-bar-volume";
+  const BAR_VOLUME_KEY_STEP = 0.05;
   const WRITE_COALESCE_MS = 400;
   const MISSING_TRACK_CLOSE_MS = 4000;
   const STALE_ART_MS = 700;
@@ -76,6 +78,10 @@
     let adapter = null;
     let adapterOffs = [];
     let launcher = null;
+    /** Inline volume slider in the native bar; replaces the hover popup. */
+    let barVolume = null;
+    let barVolumeDragging = false;
+    let barVolumeShown = null;
     let session = null;
     /** Removes a closed player that is still fading out. */
     let finishClosing = null;
@@ -151,6 +157,153 @@
     }
 
     // -------------------------------------------------------------------------
+    // Bar volume: a horizontal slider beside the speaker icon. It writes
+    // through the adapter (the native slider stays the source of truth).
+
+    function showBarVolume(level) {
+      if (!barVolume) {
+        return;
+      }
+      const percent = Math.round(Math.min(1, Math.max(0, level)) * 100);
+      // The bar observer watches style and aria-valuenow: write only changes.
+      if (percent === barVolumeShown) {
+        return;
+      }
+      barVolumeShown = percent;
+      barVolume.style.setProperty("--scx-bar-volume", `${percent}%`);
+      barVolume.setAttribute("aria-valuenow", String(percent));
+      barVolume.setAttribute("aria-valuetext", `${percent}%`);
+    }
+
+    function writeBarVolume(level) {
+      const target = Math.min(1, Math.max(0, level));
+      showBarVolume(target);
+      if (adapter) {
+        adapter.dispatch("volume", target);
+      }
+    }
+
+    function buildBarVolume() {
+      const slider = doc.createElement("div");
+      slider.className = "scx-bar-volume";
+      slider.setAttribute(BAR_VOLUME_ATTR, "");
+      slider.setAttribute("role", "slider");
+      slider.setAttribute("tabindex", "0");
+      slider.setAttribute("aria-label", "Volume");
+      slider.setAttribute("aria-orientation", "horizontal");
+      slider.setAttribute("aria-valuemin", "0");
+      slider.setAttribute("aria-valuemax", "100");
+      const rail = doc.createElement("span");
+      rail.className = "scx-bar-volume__rail";
+      const fill = doc.createElement("span");
+      fill.className = "scx-bar-volume__fill";
+      rail.appendChild(fill);
+      const knob = doc.createElement("span");
+      knob.className = "scx-bar-volume__knob";
+      slider.append(rail, knob);
+
+      const levelAt = (event) => {
+        const rect = rail.getBoundingClientRect();
+        return rect.width ? (event.clientX - rect.left) / rect.width : 0;
+      };
+      slider.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0) {
+          return;
+        }
+        event.preventDefault();
+        barVolumeDragging = true;
+        try {
+          slider.setPointerCapture(event.pointerId);
+        } catch {
+          /* synthetic pointers cannot be captured */
+        }
+        slider.focus({ preventScroll: true });
+        writeBarVolume(levelAt(event));
+      });
+      slider.addEventListener("pointermove", (event) => {
+        if (barVolumeDragging) {
+          writeBarVolume(levelAt(event));
+        }
+      });
+      const endDrag = () => {
+        barVolumeDragging = false;
+      };
+      slider.addEventListener("pointerup", endDrag);
+      slider.addEventListener("pointercancel", endDrag);
+      slider.addEventListener("lostpointercapture", endDrag);
+      slider.addEventListener("keydown", (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) {
+          return;
+        }
+        const now = (barVolumeShown ?? 0) / 100;
+        let next = null;
+        if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+          next = now + BAR_VOLUME_KEY_STEP;
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+          next = now - BAR_VOLUME_KEY_STEP;
+        } else if (event.key === "Home") {
+          next = 0;
+        } else if (event.key === "End") {
+          next = 1;
+        }
+        if (next == null) {
+          return;
+        }
+        // Arrow keys are SoundCloud hotkeys (seek / volume) elsewhere.
+        event.preventDefault();
+        event.stopPropagation();
+        writeBarVolume(next);
+      });
+      return slider;
+    }
+
+    function syncBarVolumeState(snap) {
+      if (!barVolume) {
+        return;
+      }
+      const available = Boolean(snap && snap.capabilities.volume && snap.volume != null);
+      barVolume.hidden = !available;
+      if (available && !barVolumeDragging) {
+        showBarVolume(snap.muted ? 0 : snap.volume);
+      }
+    }
+
+    function placeBarVolume() {
+      if (!adapter) {
+        return;
+      }
+      const slot = adapter.barVolumeSlot();
+      if (!slot) {
+        return;
+      }
+      if (!barVolume) {
+        barVolume = buildBarVolume();
+        barVolumeShown = null;
+      }
+      if (barVolume.parentNode !== slot.parent || barVolume.previousElementSibling !== slot.after) {
+        for (const stray of doc.querySelectorAll(`[${BAR_VOLUME_ATTR}]`)) {
+          if (stray !== barVolume) {
+            stray.remove();
+          }
+        }
+        slot.after.after(barVolume);
+      }
+      syncBarVolumeState(adapter.readSnapshot());
+    }
+
+    function removeBarVolume() {
+      if (barVolume) {
+        barVolume.remove();
+      }
+      for (const stray of doc.querySelectorAll(`[${BAR_VOLUME_ATTR}]`)) {
+        stray.remove();
+      }
+      barVolume = null;
+      barVolumeDragging = false;
+      barVolumeShown = null;
+    }
+
+    // -------------------------------------------------------------------------
     // Adapter wiring
 
     function ensureAdapter() {
@@ -159,20 +312,28 @@
       }
       adapter = NS.createAdapter({ document: doc });
       adapterOffs = [
-        adapter.onBarChange(() => placeLauncher()),
+        adapter.onBarChange(() => {
+          placeLauncher();
+          placeBarVolume();
+        }),
         adapter.onFlush(() => {
           if (!launcher || !launcher.isConnected) {
             placeLauncher();
           }
+          if (!barVolume || !barVolume.isConnected) {
+            placeBarVolume();
+          }
         }),
         adapter.subscribe((snap, prev) => {
           syncLauncherState(snap);
+          syncBarVolumeState(snap);
           if (session) {
             session.onSnapshot(snap, prev);
           }
         }),
       ];
       placeLauncher();
+      placeBarVolume();
     }
 
     function dropAdapter() {
@@ -1280,6 +1441,7 @@
         finishClosing();
       }
       removeLauncher();
+      removeBarVolume();
       dropAdapter();
     }
 
@@ -1300,13 +1462,16 @@
         session: session ? session.debug() : null,
         adapterObservers: adapter ? adapter.observerCount() : 0,
         launcher: Boolean(launcher && launcher.isConnected),
+        barVolume: Boolean(barVolume && barVolume.isConnected),
       }),
     };
   }
 
   // Remove nodes an orphaned context may have left (no live controller).
   if (global.document) {
-    for (const stray of global.document.querySelectorAll("[data-scx-player-launcher], #scx-player-host")) {
+    for (const stray of global.document.querySelectorAll(
+      "[data-scx-player-launcher], [data-scx-bar-volume], #scx-player-host"
+    )) {
       stray.remove();
     }
   }
