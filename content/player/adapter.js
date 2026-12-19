@@ -820,6 +820,14 @@
         const badge = elements.querySelector(".playControls__soundBadge");
         return { parent: elements, after: badge || null };
       },
+      /** Bar volume slot: insert right after the native volume control. */
+      barVolumeSlot() {
+        if (!elements || !elements.isConnected) {
+          return null;
+        }
+        const volume = elements.querySelector(".playControls__volume");
+        return volume && volume.parentNode === elements ? { parent: elements, after: volume } : null;
+      },
       blockingPromptVisible: () => blockingPromptVisible(doc),
       /** Debug/test hook: number of live observers owned by this adapter. */
       observerCount: () =>

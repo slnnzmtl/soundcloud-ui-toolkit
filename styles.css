@@ -468,3 +468,290 @@ html.scx-enabled.scx-player .scx-player-launcher:disabled {
   opacity: 0.4;
   cursor: default;
 }
+
+/*
+ * Player bar polish — html.scx-enabled
+ * Taller bar, larger hit areas, a readable timeline, clearer shuffle/repeat
+ * state and a larger now-playing badge. Colours follow SoundCloud's own
+ * variables (themes.css remaps them), so every theme and Default pick it up.
+ */
+html.scx-enabled {
+  --scx-bar-height: 56px;
+  --play-controls-height: var(--scx-bar-height);
+}
+
+html.scx-enabled .playControls__inner {
+  height: var(--scx-bar-height) !important;
+}
+
+html.scx-enabled .playControls__soundBadge {
+  height: var(--scx-bar-height) !important;
+}
+
+/* Stock offsets assume a 48px bar. */
+html.scx-enabled .playControls__queue {
+  bottom: calc(var(--scx-bar-height) + 8px) !important;
+}
+
+html.scx-enabled .volume__button.volume__speakerIcon {
+  padding-top: 20px !important;
+  padding-bottom: 20px !important;
+}
+
+html.scx-enabled .volume__sliderWrapper {
+  bottom: calc(var(--scx-bar-height) + 2px) !important;
+}
+
+/* Larger targets need the room of a desktop-width bar. */
+@media (min-width: 901px) {
+  /* Transport: 40px targets */
+  html.scx-enabled .playControls__prev,
+  html.scx-enabled .playControls__next {
+    box-sizing: border-box !important;
+    width: 40px !important;
+    height: 40px !important;
+    padding: 8px !important;
+    justify-content: center;
+    align-items: center;
+  }
+
+  html.scx-enabled .playControls__play {
+    box-sizing: border-box !important;
+    width: 40px !important;
+    height: 40px !important;
+    padding: 10px !important;
+  }
+
+  html.scx-enabled .playControls__prev,
+  html.scx-enabled .playControls__play {
+    margin-right: 4px !important;
+  }
+
+  /* Even ~24px between the glyphs of neighbouring groups. */
+  html.scx-enabled .playControls__next {
+    margin-right: 6px !important;
+  }
+
+  html.scx-enabled .playControls__timeline {
+    margin-left: 14px !important;
+  }
+
+  /* Shuffle / repeat: 36px targets, dimmed when off, dot when on */
+  html.scx-enabled .playControls__shuffle,
+  html.scx-enabled .playControls__repeat {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  html.scx-enabled .playControls__shuffle button,
+  html.scx-enabled .playControls__repeat button {
+    position: relative;
+    box-sizing: border-box !important;
+    width: 36px !important;
+    height: 36px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    justify-content: center;
+    align-items: center;
+  }
+
+  html.scx-enabled .playControls__shuffle button:not(.m-shuffling) svg,
+  html.scx-enabled .playControls__repeat button:not(.m-one):not(.m-all) svg {
+    opacity: 0.6;
+    transition: opacity 0.15s;
+  }
+
+  html.scx-enabled .playControls__shuffle button:hover svg,
+  html.scx-enabled .playControls__repeat button:hover svg {
+    opacity: 1;
+  }
+
+  html.scx-enabled .playControls__shuffle button.m-shuffling::after,
+  html.scx-enabled .playControls__repeat button.m-one::after,
+  html.scx-enabled .playControls__repeat button.m-all::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 3px;
+    width: 4px;
+    height: 4px;
+    margin-left: -2px;
+    border-radius: 50%;
+    background-color: var(--scx-accent, var(--special-color, #f50));
+  }
+
+  html.scx-enabled .playControls__prev:not(.disabled):hover,
+  html.scx-enabled .playControls__next:not(.disabled):hover,
+  html.scx-enabled .playControls__shuffle button:hover,
+  html.scx-enabled .playControls__repeat button:hover {
+    background-color: rgba(var(--primary-rgb, 128, 128, 128), 0.1) !important;
+  }
+}
+
+/* Timeline: thicker track that grows on hover, larger handle, steady digits.
+   Stock geometry centres a 2px track 13px down the 24px wrapper. */
+html.scx-enabled .playbackTimeline__progressBackground,
+html.scx-enabled .playbackTimeline__progressBar {
+  height: 4px !important;
+  margin-top: -1px;
+  border-radius: 3px;
+  transition:
+    height 0.15s,
+    margin-top 0.15s;
+}
+
+html.scx-enabled .playbackTimeline.is-scrubbable .playbackTimeline__progressWrapper:hover .playbackTimeline__progressBackground,
+html.scx-enabled .playbackTimeline.is-scrubbable .playbackTimeline__progressWrapper:hover .playbackTimeline__progressBar,
+html.scx-enabled .playbackTimeline.is-dragging .playbackTimeline__progressBackground,
+html.scx-enabled .playbackTimeline.is-dragging .playbackTimeline__progressBar {
+  height: 6px !important;
+  margin-top: -2px;
+}
+
+html.scx-enabled .playbackTimeline:not(.abla) .playbackTimeline__progressHandle {
+  width: 12px !important;
+  height: 12px !important;
+  margin-top: -5px !important;
+  margin-left: -6px !important;
+}
+
+html.scx-enabled .playbackTimeline__timePassed,
+html.scx-enabled .playbackTimeline__duration {
+  font-size: 13px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html.scx-enabled .playbackTimeline__duration {
+  min-width: 38px !important;
+  opacity: 0.75;
+}
+
+/* Now playing: divider, larger artwork and title */
+html.scx-enabled .playControls__soundBadge {
+  width: 345px !important;
+  margin-left: 16px !important;
+  padding-left: 16px !important;
+  border-left: 1px solid rgba(var(--primary-rgb, 128, 128, 128), 0.14) !important;
+}
+
+html.scx-enabled .playbackSoundBadge__avatar .image,
+html.scx-enabled .playbackSoundBadge__avatar .image__full {
+  width: 36px !important;
+  height: 36px !important;
+}
+
+html.scx-enabled .playbackSoundBadge__lightLink,
+html.scx-enabled .playbackSoundBadge__title {
+  height: 19px !important;
+}
+
+html.scx-enabled .playbackSoundBadge__titleLink {
+  font-size: 14px !important;
+  font-weight: 600 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.scx-enabled .playbackTimeline__progressBackground,
+  html.scx-enabled .playbackTimeline__progressBar,
+  html.scx-enabled .playControls__shuffle button svg,
+  html.scx-enabled .playControls__repeat button svg {
+    transition: none;
+  }
+}
+
+/* Bar volume: inline slider built by content/player/controller.js. It writes
+   through SoundCloud's own slider, so the popup keeps its layout and only
+   goes invisible. */
+html:not(.scx-enabled) .scx-bar-volume,
+html:not(.scx-player) .scx-bar-volume,
+.scx-bar-volume[hidden] {
+  display: none !important;
+}
+
+html.scx-enabled.scx-player .scx-bar-volume {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  align-self: center;
+  width: 72px;
+  height: 40px;
+  /* The speaker button already carries 4px of side padding. */
+  margin: 0 0 0 4px;
+  cursor: pointer;
+  outline: 0;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Full width drops the badge box (and its divider): keep the slider clear of
+   the artwork, which brings 10px of its own. */
+html.scx-enabled.scx-player.scx-full-width .scx-bar-volume {
+  margin-right: 14px;
+}
+
+html.scx-enabled.scx-player .scx-bar-volume__rail {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 3px;
+  background-color: rgba(var(--primary-rgb, 128, 128, 128), 0.15);
+}
+
+html.scx-enabled.scx-player .scx-bar-volume__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--scx-bar-volume, 0%);
+  border-radius: 3px;
+  background-color: var(--scx-accent, var(--special-color, #f50));
+}
+
+html.scx-enabled.scx-player .scx-bar-volume__knob {
+  position: absolute;
+  top: 50%;
+  left: var(--scx-bar-volume, 0%);
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background-color: var(--scx-accent, var(--special-color, #f50));
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+html.scx-enabled.scx-player .scx-bar-volume:hover .scx-bar-volume__knob,
+html.scx-enabled.scx-player .scx-bar-volume:active .scx-bar-volume__knob,
+html.scx-enabled.scx-player .scx-bar-volume:focus-visible .scx-bar-volume__knob {
+  opacity: 1;
+}
+
+html.scx-enabled.scx-player .scx-bar-volume:focus-visible .scx-bar-volume__rail {
+  outline: 2px solid var(--scx-focus, var(--special-color, #f50));
+  outline-offset: 3px;
+}
+
+@media (min-width: 901px) {
+  html.scx-enabled.scx-player .playControls__volume:has(+ .scx-bar-volume:not([hidden])) .volume__sliderWrapper {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
+/* No room in a narrow window: the slider steps aside and the popup returns. */
+@media (max-width: 900px) {
+  html.scx-enabled.scx-player .scx-bar-volume {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.scx-enabled.scx-player .scx-bar-volume__knob {
+    transition: none;
+  }
+}

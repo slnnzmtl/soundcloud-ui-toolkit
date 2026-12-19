@@ -298,6 +298,49 @@ test("volume writes through the native slider and survives close and reopen", as
   noErrors(errors);
 });
 
+test("the bar volume slider writes through the native slider and leaves with the player", async (t) => {
+  const { page, errors } = await setup(t);
+  await load(page, 0);
+  const slider = page.locator("[data-scx-bar-volume]");
+  assert.equal(await slider.count(), 1);
+  assert.equal(await slider.getAttribute("aria-valuenow"), "100");
+  const rail = await page.evaluate(() => {
+    const el = document.querySelector("[data-scx-bar-volume]");
+    if (!el.firstElementChild.getBoundingClientRect().width) {
+      // The fixture runs without styles.css.
+      el.style.cssText = "display:block;width:72px;height:40px";
+      el.firstElementChild.style.cssText = "display:block;width:100%;height:4px;margin-top:18px";
+    }
+    const rect = el.firstElementChild.getBoundingClientRect();
+    return { x: rect.left, y: rect.top + rect.height / 2, width: rect.width };
+  });
+  await page.mouse.click(rail.x + rail.width * 0.4, rail.y);
+  await page.waitForTimeout(300);
+  const clicked = (await sim(page)).volume;
+  assert.ok(Math.abs(clicked - 0.4) <= 0.04, `volume ${clicked}`);
+  assert.ok(Math.abs(Number(await slider.getAttribute("aria-valuenow")) - 40) <= 4);
+
+  const before = await counts(page);
+  await slider.focus();
+  await page.keyboard.press("End");
+  await page.waitForTimeout(300);
+  assert.ok((await sim(page)).volume >= 0.97);
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(300);
+  const stepped = (await sim(page)).volume;
+  assert.ok(Math.abs(stepped - 0.95) <= 0.03, `volume ${stepped}`);
+  const after = await counts(page);
+  assert.equal(after.seek, before.seek);
+  assert.equal(after.hotkey, before.hotkey);
+
+  await page.evaluate(() => {
+    const current = window.__stub.stores.sync.scxSettings || {};
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerEnabled: false } });
+  });
+  await page.waitForFunction(() => !document.querySelector("[data-scx-bar-volume]"));
+  noErrors(errors);
+});
+
 test("Escape closes the editor first, then the player, restoring focus, scroll and overflow", async (t) => {
   const { page, errors } = await setup(t);
   await page.evaluate(() => {
