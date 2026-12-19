@@ -1233,7 +1233,7 @@ test("hero background styles and enlarged hero layout are class-gated", () => {
     /html\.scx-enabled\.scx-hero-bg-cover\s*\{[\s\S]*?--scx-hero-cover:\s*transparent/
   );
   assert.match(styles, /--scx-hero-bg-transition/);
-  assert.match(styles, /--scx-hero-mix/);
+  assert.match(styles, /--scx-hero-gradient/);
   assert.match(
     styles,
     /html\.scx-enabled\.scx-full-width\s+\.fullHero,\s*\n\s*html\.scx-enabled\.scx-full-width\s+\.fullListenHero/
