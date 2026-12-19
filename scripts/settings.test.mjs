@@ -1507,7 +1507,8 @@ test("whats-new dialog shows once per version after upgrade", () => {
     "utf8"
   );
   const privacy = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8");
-  assert.equal(manifest.version, "1.6.0");
+  assert.equal(manifest.version, "1.6.1");
+  assert.ok(whatsNewJs.includes(`"${manifest.version}": [`), "the current version has notes");
   assert.match(popupHtml, /id="whats-new-prompt"/);
   assert.match(popupHtml, /id="whats-new-dismiss"/);
   assert.match(popupHtml, /Got it/);

@@ -1,6 +1,12 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    "1.6.1": [
+      "Added a standalone player: open the playing track from the button in the bottom bar.",
+      "Pick a background, motion and dimming in the player's Visuals panel, or use your own image from this popup.",
+      "See what plays next in the player's queue, or follow along with live lyrics.",
+      "Lyrics match the right artist and version more reliably, and sit centered below the player.",
+    ],
     "1.6.0": [
       "Added a standalone player: open the playing track from the button in the bottom bar.",
       "Pick a background, motion and dimming in the player's Visuals panel, or use your own image from this popup.",
