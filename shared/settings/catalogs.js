@@ -13,6 +13,7 @@
   const HIDE_ARTIST_TOOLS_CLASS = "scx-hide-artist-tools";
   const HIDE_AVATAR_PLACEHOLDER_CLASS = "scx-hide-avatar-placeholder";
   const PLAYER_CLASS = "scx-player";
+  const ENHANCED_BAR_CLASS = "scx-enhanced-bar";
   const HERO_BG_CLASS = "scx-hero-bg";
   const HERO_WAVEFORM_CLASS = "scx-hero-waveform";
   const THEME_CLASS = "scx-theme";
@@ -521,6 +522,7 @@
     font: "default",
     customPalette: DEFAULT_CUSTOM_PALETTE,
     customPresets: Object.freeze([]),
+    enhancedPlayerBar: true,
     playerEnabled: true,
     playerQueue: false,
     playerLyrics: false,
@@ -551,6 +553,7 @@
     enlargedQueue: ENLARGED_QUEUE_CLASS,
     hideArtistTools: HIDE_ARTIST_TOOLS_CLASS,
     hideAvatarPlaceholder: HIDE_AVATAR_PLACEHOLDER_CLASS,
+    enhancedPlayerBar: ENHANCED_BAR_CLASS,
     playerEnabled: PLAYER_CLASS,
   });
 

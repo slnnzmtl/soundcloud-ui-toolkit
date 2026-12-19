@@ -191,7 +191,7 @@ a:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 44px;
+  height: 36px;
   padding: 0 12px 0 14px;
   cursor: pointer;
   user-select: none;
@@ -930,6 +930,11 @@ a:focus-visible {
 .mini[data-enlarged-queue] .mini__queue {
   width: 42%;
   height: 92px;
+}
+
+/* Stock player bar is slimmer. */
+.mini:not([data-enhanced-player-bar]) .mini__bar {
+  height: 16px;
 }
 
 .mini[data-hide-artist-tools] :is(.mini__tool, .mini__card--tool),

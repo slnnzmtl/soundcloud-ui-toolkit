@@ -268,7 +268,12 @@
       }
     }
 
+    /** The inline slider is part of the enhanced bar; the default bar keeps its popup. */
     function placeBarVolume() {
+      if (!latest || !latest.enhancedPlayerBar) {
+        removeBarVolume();
+        return;
+      }
       if (!adapter) {
         return;
       }
@@ -1427,6 +1432,7 @@
         return;
       }
       ensureAdapter();
+      placeBarVolume();
       if (session) {
         session.applySettings(settings);
       }
