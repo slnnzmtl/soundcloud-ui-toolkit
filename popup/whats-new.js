@@ -4,6 +4,7 @@
     "1.6.0": [
       "Added a standalone player: open the playing track from the button in the bottom bar.",
       "Pick a background, motion and dimming in the player's Visuals panel, or use your own image from this popup.",
+      "See what plays next in the player's queue, or follow along with live lyrics.",
     ],
     "1.5.4": [
       "Added a new Hero background style: Cover matching tints the hero from the current track.",
