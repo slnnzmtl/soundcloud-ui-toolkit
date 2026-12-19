@@ -230,13 +230,15 @@
 
 /* Positioned so the artwork shadow (a positioned sibling) paints beneath the text. */
 .meta { position: relative; flex: 1 1 360px; min-width: 0; max-width: 580px; }
-/* Two title lines are always reserved so the stage does not jump when a
-   one-line title follows a two-line one; short titles sit on the baseline. */
+/* The title always takes exactly two lines and the artist one, whatever the
+   text or script, so the player never moves between tracks. Short titles sit
+   on the baseline; longer ones are cut, with the full text in the tooltip. */
 .title-row {
   display: flex;
   align-items: flex-end;
   font-size: 17px;
-  min-height: calc(2 * 1.3em);
+  height: calc(2 * 1.3em);
+  overflow: hidden;
 }
 .title {
   margin: 0;
@@ -247,7 +249,8 @@
   font-weight: 600;
   overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 2;
+  max-height: calc(2 * 1.3em);
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -258,15 +261,16 @@
 }
 .title a:hover, .artist:hover { text-decoration: underline; text-underline-offset: 3px; }
 .artist {
-  display: inline-block;
+  display: block;
+  width: fit-content;
   max-width: 100%;
+  height: 1.4em;
   margin-top: 4px;
   color: var(--ink-muted);
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  vertical-align: top;
 }
 
 .seek { margin-top: 20px; }

@@ -1836,6 +1836,47 @@ test("lyrics follow the audio's own position where it agrees with the bar", asyn
   noErrors(errors);
 });
 
+test("the player keeps its place and size whatever the title", async (t) => {
+  const titles = ["A", "Two lines of a title that is long enough to wrap once on every window size", "Very long ".repeat(40).trim(), "W".repeat(300), "第三曲 · Третий трек 🎧 ประเทศไทย"];
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    for (const panel of [null, ".lyrics-toggle", ".queue-toggle"]) {
+      const { page, errors } = await setup(t, { viewport, reducedMotion: "reduce" });
+      await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+      await openPlayer(page, 1);
+      if (panel) {
+        await page.locator(panel).click();
+        // Open and at rest: the layout differs for a frame while it applies.
+        await until(page, (root) => {
+          const at = (sel) => getComputedStyle(root.querySelector(sel));
+          const open = root.querySelector(".player").matches(".lyrics-on, .queue-on");
+          const still = [".top", ".stage"].every((sel) => root.querySelector(sel).getAnimations().length === 0);
+          return open && still && at(".stage").paddingBottom === "0px";
+        });
+      }
+      let first;
+      for (const title of titles) {
+        await page.evaluate((value) => {
+          Object.assign(window.sim.track, { title: value, artist: value });
+          window.sim.q(".playbackSoundBadge").dataset.key = ""; // redraw the badge
+          window.sim.sync();
+        }, title);
+        await until(page, (root, want) => root.querySelector(".title").textContent === want, title);
+        const boxes = await inPlayer(page, async (root) => {
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return [".art-wrap", ".meta", ".title-row", ".rail", ".controls"].map((sel) => {
+            const { x, y, width, height } = root.querySelector(sel).getBoundingClientRect();
+            return [sel, x, y, width, height].join(" ");
+          });
+        });
+        first ??= boxes;
+        assert.deepEqual(boxes, first, JSON.stringify({ viewport, panel, title: title.slice(0, 30) }));
+        assert.equal(await inPlayer(page, (root) => root.querySelector(".title a").title), title, "the full title is in the tooltip");
+      }
+      noErrors(errors);
+    }
+  }
+});
+
 const scaleOf = (page) => inPlayer(page, (root) => Number(root.querySelector(".player").style.getPropertyValue("--scale")));
 
 test("the player size scales the player and its lyrics together and is saved", async (t) => {
