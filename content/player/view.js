@@ -76,13 +76,16 @@
     spectrum: [["M5 20v-7M9.7 20V6M14.3 20v-10M19 20v-4"], ["M5 9.5h.01M9.7 2.8h.01M14.3 6.5h.01M19 12.5h.01"]],
     scope: [["M3 12h2.5l2-6 3.5 13 3-10 2 5 1.5-2H21"]],
     warp: [["M12 12a1.6 1.6 0 0 1 2.6 1.3c0 2-2.4 3-4.3 2.2-2.6-1-3.1-4.400-1.500-6.500 2.100-2.800 6.400-2.800 8.700-.5 3 3 2.500 8-.600 10.500"]],
+    lyrics: [["M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"]],
     queue: [["M4 6h16M4 12h9M4 18h9"], ["M17 13.2v6.6a.5.5 0 0 0 .77.42l5-3.3a.5.5 0 0 0 0-.84l-5-3.3a.5.5 0 0 0-.77.42z", true]],
     grip: [["M5 9h14M5 15h14"]],
     more: [["M5 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM19 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z", true]],
     nowPlaying: [["M4 11h3v9H4zM10.5 4h3v16h-3zM17 8h3v12h-3z", true]],
     repost: [["M7 17.5V7M3.5 10.5L7 7l3.5 3.5M11 6.5h6V17M13.5 13.5L17 17l3.5-3.5"]],
     share: [["M12 15V3.5M8 7.2l4-4 4 4M5 11v8.5h14V11"]],
+    add: [["M12 6v12M6 12h12"]],
     addNext: [["M4 19h16M4 14h16M4 9.5V8a2.5 2.5 0 0 1 2.5-2.5H11M8.5 3L11 5.5 8.5 8M15 9h5"]],
+    playNext: [["M5 4.5h14M12 20V9.5M7 14l5-5 5 5"]],
     addPlaylist: [["M4 19h16M4 14h16M6.5 4v6M3.5 7h6M13 9h7"]],
     station: [["M12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", true], ["M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 6a8.5 8.5 0 0 0 0 12M18.5 6a8.5 8.5 0 0 1 0 12"]],
     launcher: [["M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5"]],
@@ -109,6 +112,25 @@
     }
     return svg;
   }
+
+  /**
+   * The player is sized with CSS zoom. Chrome 128 is the first to measure
+   * zoomed boxes in viewport pixels, and the first with currentCSSZoom; before
+   * it the player keeps its normal size.
+   */
+  const CAN_SCALE = Boolean(global.Element && "currentCSSZoom" in global.Element.prototype);
+  /** Viewport pixels per CSS pixel inside `node`. */
+  NS.zoomOf = (node) => node.currentCSSZoom || 1;
+  /** One-word names under the background thumbnails; the full name is beside the heading. */
+  const BACKGROUND_SHORT = Object.freeze({ glow: "Glow", horizon: "Horizon", blur: "Blur", image: "Image" });
+  /** A little longer than the size transition in styles.js. */
+  const SIZING_MS = 450;
+  /** Space the player with open lyrics takes at 100%, beside or above its details, below the top bar. */
+  const FIT = Object.freeze({
+    top: 66,
+    wide: Object.freeze({ width: 676, height: 520 }),
+    stacked: Object.freeze({ width: 340, height: 756 }),
+  });
 
   function el(doc, tag, attrs, children) {
     const node = doc.createElement(tag);
@@ -176,13 +198,17 @@
    *   onIntent: (action: string, value?: number) => void,
    *   onVisualChange: (partial: object, commit: boolean) => void,
    *   onResetVisuals: () => void,
+   *   visualDefaults: object, what "Reset" goes back to
    *   onClose: () => void,
    *   onToggleFullscreen: () => void,
    *   onNavigate: (target: "track" | "artist") => void,
+   *   onLyricsToggle: (open: boolean) => void,
+   *   onLyricsRetry: () => void,
    *   onQueueToggle: (open: boolean) => void,
-   *   onQueueAction: (action: string, id: string) => void,
-   *   onQueueMove: (row: object, to: number) => void,
-   *   onQueueClear: () => void,
+   *   onQueueAction: (action: string, id: string) => Promise<boolean>,
+   *   onQueueMove: (row: object, to: number) => Promise<boolean>,
+   *   onQueueClear: () => boolean,
+   *   canQueueWait: () => boolean,
    *   onQueueScroll: (top: number) => void,
    * }} options
    */
@@ -296,7 +322,11 @@
       "aria-expanded": "false",
       "aria-controls": "scx-queue",
     });
-    const controls = el(doc, "div", { className: "controls" }, [volumeGroup, queueBtn]);
+    const lyricsBtn = iconButton(doc, "lyrics", "Show lyrics", "sm lyrics-toggle chrome", {
+      "aria-expanded": "false",
+      "aria-controls": "scx-lyrics",
+    });
+    const controls = el(doc, "div", { className: "controls" }, [volumeGroup, lyricsBtn, queueBtn]);
     const modes = el(doc, "div", { className: "modes" }, [likeBtn, shuffleBtn, repeatBtn]);
     // Shown over the artwork on hover or keyboard focus (always on touch).
     const cover = el(doc, "div", { className: "cover chrome" }, [transport, modes]);
@@ -339,6 +369,7 @@
       onAction: options.onQueueAction,
       onMove: options.onQueueMove,
       onClear: options.onQueueClear,
+      canWait: options.canQueueWait,
       onScroll: options.onQueueScroll,
       onMenuChange: () => {
         wakeCursor();
@@ -349,53 +380,83 @@
     player.insertBefore(queue.menu, notice);
     queueBtn.addEventListener("click", () => options.onQueueToggle(!queue.isOpen()));
 
+    // --- Lyrics ----------------------------------------------------------------
+    const lyrics = NS.createLyricsPanel({
+      document: doc,
+      player,
+      onSeek: (seconds) => options.onIntent("seek", seconds),
+      onRetry: options.onLyricsRetry,
+    });
+    fg.appendChild(lyrics.node);
+    lyricsBtn.addEventListener("click", () => options.onLyricsToggle(!lyrics.isOpen()));
+
     let stageGlide = null;
 
-    /** The stage glides to its new place when the queue appears or leaves. */
-    function setQueueOpen(open, animate) {
+    /** The stage glides to its new place when a panel below it appears or leaves. */
+    function setPanelOpen(panel, button, name, open, animate) {
+      const other = panel === queue ? lyrics : queue;
       const from = artWrap.getBoundingClientRect().top;
       if (stageGlide) {
         stageGlide.cancel();
         stageGlide = null;
       }
-      queue.setOpen(open, animate);
+      panel.setOpen(open, animate);
       if (animate && !player.classList.contains("reduced")) {
         const shift = from - artWrap.getBoundingClientRect().top;
         if (Math.abs(shift) >= 1) {
-          stageGlide = stage.animate([{ transform: `translateY(${shift}px)` }, { transform: "none" }], GLIDE);
-          queue.travel(shift);
+          stageGlide = stage.animate([{ transform: `translateY(${shift / NS.zoomOf(stage)}px)` }, { transform: "none" }], GLIDE);
+          panel.travel(shift);
+        } else if (open) {
+          other.travel(0); // one panel replaces the other: the stage stays, so it fades in place
         }
       }
-      const label = open ? "Hide queue" : "Show queue";
-      queueBtn.setAttribute("aria-expanded", String(open));
-      queueBtn.setAttribute("aria-label", label);
-      queueBtn.setAttribute("title", label);
+      const label = `${open ? "Hide" : "Show"} ${name}`;
+      button.setAttribute("aria-expanded", String(open));
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
     }
 
+    const setQueueOpen = (open, animate) => setPanelOpen(queue, queueBtn, "queue", open, animate);
+    const setLyricsOpen = (open, animate) => setPanelOpen(lyrics, lyricsBtn, "lyrics", open, animate);
+
     function buildEditor() {
-      const closeEditor = iconButton(doc, "close", "Close visuals", "sm");
+      const closeEditor = iconButton(doc, "close", "Close visuals");
+      const reset = el(doc, "button", { type: "button", className: "reset", "aria-label": "Reset visuals", text: "Reset" });
       const head = el(doc, "div", { className: "editor-head" }, [
         el(doc, "h2", { id: "scx-visuals-title", text: "Visuals" }),
+        reset,
         closeEditor,
       ]);
 
+      const colorInputs = new Map();
+      const palette = el(doc, "div", { className: "palette", role: "radiogroup", "aria-labelledby": "scx-colors-title" }, [
+        el(doc, "span", { id: "scx-colors-title", text: "Colors" }),
+      ]);
+      for (const [id, label] of Object.entries(options.labels.colors)) {
+        const input = el(doc, "input", { type: "radio", name: "scx-colors", value: id });
+        const card = el(doc, "span", { className: "card" }, [
+          el(doc, "span", { className: `swatch swatch-${id}` }),
+          el(doc, "span", { className: "label", text: label }),
+        ]);
+        const title = id === "theme" ? "Use your Toolkit theme's colors" : "Use the track cover's colors";
+        palette.appendChild(el(doc, "label", { className: "choice", title }, [input, card]));
+        colorInputs.set(id, input);
+      }
+
       const bgInputs = new Map();
       const bgThumbs = {};
+      const bgName = el(doc, "span", { className: "current", "aria-hidden": "true" });
       const bgChoices = el(doc, "div", { className: "choices" });
-      for (const id of ["glow", "blur", "theme", "image"]) {
-        const input = el(doc, "input", { type: "radio", name: "scx-bg", value: id });
+      for (const id of Object.keys(BACKGROUND_SHORT)) {
+        const name = options.labels.backgrounds[id] || id;
+        const input = el(doc, "input", { type: "radio", name: "scx-bg", value: id, "aria-label": name });
         const thumbNode = el(doc, "div", { className: `thumbnail thumb-${id}` });
         bgThumbs[id] = thumbNode;
-        const check = icon(doc, "check");
-        check.classList.add("check");
         const card = el(doc, "span", { className: "card" }, [
           thumbNode,
-          el(doc, "span", { className: "label" }, [
-            el(doc, "span", { text: options.labels.backgrounds[id] || id }),
-            check,
-          ]),
+          el(doc, "span", { className: "label", text: BACKGROUND_SHORT[id] }),
         ]);
-        bgChoices.appendChild(el(doc, "label", { className: "choice" }, [input, card]));
+        bgChoices.appendChild(el(doc, "label", { className: "choice", title: name }, [input, card]));
         bgInputs.set(id, input);
       }
       const imageHint = el(doc, "p", { className: "hint", hidden: true });
@@ -406,34 +467,33 @@
         const input = el(doc, "input", { type: "radio", name: "scx-motion", value: id });
         const glyph = icon(doc, id);
         glyph.classList.add("glyph");
-        const check = icon(doc, "check");
-        check.classList.add("check");
         const card = el(doc, "span", { className: "card" }, [
           glyph,
-          el(doc, "span", { className: "label" }, [
-            el(doc, "span", { text: options.labels.motions[id] || id }),
-            check,
-          ]),
+          el(doc, "span", { className: "label", text: options.labels.motions[id] || id }),
         ]);
         motionChoices.appendChild(el(doc, "label", { className: "choice" }, [input, card]));
         motionInputs.set(id, input);
       }
 
-      function slider(key, label, min, max, step, format) {
+      function slider(key, label, min, max, step, format, name) {
         const id = `scx-${key}`;
-        const input = el(doc, "input", { type: "range", id, min, max, step });
+        const input = el(doc, "input", { type: "range", id, min, max, step, "aria-label": name });
+        const rest = options.visualDefaults[key] * (key === "playerSpeed" ? 100 : 1);
+        input.style.setProperty("--rest", String((rest - min) / (max - min)));
         const output = el(doc, "output", { for: id });
         const field = el(doc, "div", { className: "field" }, [
           el(doc, "label", { for: id, text: label }),
-          output,
           input,
+          output,
         ]);
         return { key, input, output, field, format };
       }
       const speed = slider("playerSpeed", "Speed", "50", "150", "5", (v) => `${Number((v / 100).toFixed(2))}×`);
       const intensity = slider("playerIntensity", "Intensity", "0", "100", "1", (v) => `${v}%`);
-      const dim = slider("playerDim", "Background dimming", "0", "100", "1", (v) => `${v}%`);
-      const reset = el(doc, "button", { type: "button", className: "reset", text: "Reset visuals" });
+      const dim = slider("playerDim", "Dimming", "0", "100", "1", (v) => `${v}%`, "Background dimming");
+      const size = slider("playerScale", "Player size", "75", "200", "5", (v) => `${v}%`);
+      size.field.hidden = !CAN_SCALE;
+      const sizeHint = el(doc, "p", { className: "hint", hidden: true });
 
       const node = el(
         doc,
@@ -441,24 +501,29 @@
         { className: "editor", id: "scx-visuals", "aria-labelledby": "scx-visuals-title", hidden: true },
         [
           head,
-          el(doc, "fieldset", {}, [el(doc, "legend", { text: "Background" }), bgChoices]),
+          palette,
+          el(doc, "fieldset", {}, [el(doc, "legend", { text: "Background" }), bgName, bgChoices]),
           imageHint,
+          dim.field,
           el(doc, "fieldset", {}, [el(doc, "legend", { text: "Motion" }), motionChoices]),
           speed.field,
           intensity.field,
-          dim.field,
-          reset,
+          size.field,
+          sizeHint,
         ]
       );
 
       return {
         node,
         closeEditor,
+        colorInputs,
         bgInputs,
         bgThumbs,
+        bgName,
         motionInputs,
         imageHint,
-        sliders: [speed, intensity, dim],
+        sliders: [speed, intensity, dim, size],
+        sizeHint,
         speed,
         intensity,
         dim,
@@ -671,18 +736,55 @@
 
     // --- Visual settings ---------------------------------------------------------
 
+    /**
+     * Size the stage and the panel below it together. Enlarging stops where
+     * the player with its lyrics still fits the window; the same limit holds
+     * with the panels closed, so opening one never changes the size.
+     * @param {boolean} [smooth] ease to the new size; a window resize does not
+     */
+    let sizingTimer = null;
+    function applyScale(smooth) {
+      const wanted = CAN_SCALE && visual ? (visual.playerScale || 100) / 100 : 1;
+      const width = player.clientWidth;
+      const height = player.clientHeight;
+      if (!width || !height) {
+        return; // not laid out yet; the observer calls again
+      }
+      const wide = width >= FIT.wide.width;
+      const fit = wide ? FIT.wide : FIT.stacked;
+      const limit = Math.max(1, Math.min(width / fit.width, (height - FIT.top) / fit.height));
+      const scale = Math.min(wanted, limit);
+      const before = player.style.getPropertyValue("--scale");
+      if (smooth && before && before !== scale.toFixed(3) && !player.classList.contains("reduced")) {
+        player.classList.add("sizing");
+        clearLater(sizingTimer);
+        sizingTimer = later(() => player.classList.remove("sizing"), SIZING_MS);
+      }
+      player.style.setProperty("--scale", scale.toFixed(3));
+      player.classList.toggle("stacked", width / scale < FIT.wide.width);
+      const capped = wanted > scale + 0.005;
+      editor.sizeHint.hidden = !capped;
+      editor.sizeHint.textContent = capped ? `This window has room for ${Math.floor(scale * 100)}%.` : "";
+    }
+    const sizeObserver = new view.ResizeObserver(() => applyScale(false));
+    sizeObserver.observe(player);
+
     function setVisualSettings(next, extra) {
       visual = { ...next };
+      applyScale(true);
       imageAvailable = Boolean(extra && extra.imageAvailable);
       for (const [id, input] of editor.bgInputs) {
         input.checked = id === next.playerBackground;
       }
+      for (const [id, input] of editor.colorInputs) {
+        input.checked = id === next.playerColors;
+      }
+      editor.node.dataset.colors = next.playerColors; // recolours the thumbnails
       for (const [id, input] of editor.motionInputs) {
         input.checked = id === next.playerMotion;
       }
-      const still = next.playerMotion === "still";
-      editor.speed.field.hidden = still;
-      editor.intensity.field.hidden = still;
+      editor.bgName.textContent = options.labels.backgrounds[next.playerBackground] || "";
+      renderEditorState();
       for (const s of editor.sliders) {
         const raw = s.key === "playerSpeed" ? Math.round(next[s.key] * 100) : next[s.key];
         if (doc.activeElement !== host || root.activeElement !== s.input) {
@@ -691,17 +793,17 @@
         s.output.textContent = s.format(raw);
         const min = Number(s.input.min);
         const max = Number(s.input.max);
-        s.input.style.setProperty("--fill", `${((raw - min) / (max - min)) * 100}%`);
+        s.input.style.setProperty("--at", String((raw - min) / (max - min)));
       }
       const imageSelected = next.playerBackground === "image";
       editor.imageHint.hidden = !imageSelected;
       editor.imageHint.textContent = imageAvailable
         ? "Choose or replace your image in the toolbar popup under Standalone player. It stays on this device."
-        : "No image on this device yet, so Cover glow is shown. Choose one in the toolbar popup under Standalone player.";
+        : "No image on this device yet, so Glow is shown. Choose one in the toolbar popup under Standalone player.";
       const thumbImage = editor.bgThumbs.image;
       if (!imageAvailable) {
         thumbImage.classList.add("empty");
-        thumbImage.replaceChildren(el(doc, "span", { text: "Add in popup" }));
+        thumbImage.replaceChildren(icon(doc, "add"));
       }
     }
 
@@ -712,29 +814,44 @@
       if (canvas) {
         thumbImage.appendChild(canvas);
       } else {
-        thumbImage.appendChild(el(doc, "span", { text: "Add in popup" }));
+        thumbImage.appendChild(icon(doc, "add"));
       }
     }
 
     function setGlowColor(rgb) {
-      editor.bgThumbs.glow.style.setProperty("--c", rgb ? `${rgb.r} ${rgb.g} ${rgb.b}` : "255 85 0");
+      editor.node.style.setProperty("--c", rgb ? `${rgb.r} ${rgb.g} ${rgb.b}` : "255 85 0");
+    }
+
+    /** Still has no speed or intensity, and Reset only works once something differs. */
+    function renderEditorState() {
+      const still = visual.playerMotion === "still";
+      for (const s of [editor.speed, editor.intensity]) {
+        s.input.disabled = still;
+        s.field.classList.toggle("off", still);
+      }
+      const defaults = options.visualDefaults;
+      editor.reset.disabled = Object.keys(defaults).every((key) => visual[key] === defaults[key]);
     }
 
     function emitVisual(partial, commit) {
       visual = { ...visual, ...partial };
+      renderEditorState();
+      if ("playerScale" in partial) {
+        applyScale(true);
+      }
       options.onVisualChange(partial, commit);
     }
 
     for (const [id, input] of editor.bgInputs) {
       input.addEventListener("change", () => input.checked && emitVisual({ playerBackground: id }, true));
     }
+    for (const [id, input] of editor.colorInputs) {
+      input.addEventListener("change", () => input.checked && emitVisual({ playerColors: id }, true));
+    }
     for (const [id, input] of editor.motionInputs) {
       input.addEventListener("change", () => {
         if (input.checked) {
           emitVisual({ playerMotion: id }, true);
-          const still = id === "still";
-          editor.speed.field.hidden = still;
-          editor.intensity.field.hidden = still;
         }
       });
     }
@@ -744,13 +861,21 @@
         s.output.textContent = s.format(raw);
         const min = Number(s.input.min);
         const max = Number(s.input.max);
-        s.input.style.setProperty("--fill", `${((raw - min) / (max - min)) * 100}%`);
+        s.input.style.setProperty("--at", String((raw - min) / (max - min)));
         return s.key === "playerSpeed" ? raw / 100 : raw;
       };
       s.input.addEventListener("input", () => emitVisual({ [s.key]: read() }, false));
       s.input.addEventListener("change", () => emitVisual({ [s.key]: read() }, true));
     }
-    editor.reset.addEventListener("click", () => options.onResetVisuals());
+    editor.reset.addEventListener("click", () => {
+      options.onResetVisuals();
+      focusBackground(); // Reset is disabled now and would drop the focus
+    });
+
+    function focusBackground() {
+      const checked = [...editor.bgInputs.values()].find((input) => input.checked);
+      (checked || editor.closeEditor).focus();
+    }
 
     function setEditorOpen(open, focusTarget) {
       editorOpen = Boolean(open);
@@ -760,8 +885,7 @@
       if (editorOpen) {
         renderBlurThumb();
         reveal(true);
-        const checked = [...editor.bgInputs.values()].find((input) => input.checked);
-        (checked || editor.closeEditor).focus();
+        focusBackground();
       } else if (focusTarget !== false) {
         visualsBtn.focus();
       }
@@ -1180,6 +1304,7 @@
         img.removeAttribute("src");
       }
       artImages = [];
+      sizeObserver.disconnect();
       queue.destroy();
       host.remove();
     }
@@ -1202,8 +1327,13 @@
       setEditorOpen,
       isEditorOpen: () => editorOpen,
       setQueueOpen,
+      setLyricsOpen,
+      renderLyrics: lyrics.render,
+      setLyricsTime: lyrics.setTime,
+      lyricsSynced: lyrics.isSynced,
       renderQueue: queue.render,
       showQueueUnavailable: queue.showUnavailable,
+      settleQueue: queue.settle,
       closeQueueMenu: () => queue.cancelDrag() || queue.closeMenu(true),
       showNotice,
       focusInitial,

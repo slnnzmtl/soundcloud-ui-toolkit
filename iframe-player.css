@@ -15,6 +15,7 @@ html.scx-enabled.scx-full-width main.MuiBox-root {
  * Two-column grid on the track *body* parent (the MuiStack after the two
  * Track header sections — e.g. .mui-xh7knn), matching .l-fluid-fixed.
  * Do not key this off the aside; the sidebar is only a grid item.
+ * The sidebar column shares --scx-sidebar-width with the cover above it.
  * Breakpoint matches classic listen (.l-fluid-fixed) at 1200px.
  */
 @media (min-width: 1200px) {
@@ -25,7 +26,7 @@ html.scx-enabled.scx-full-width main.MuiBox-root {
     + section[aria-label="Track header"]
     + .MuiStack-root {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) 30% !important;
+    grid-template-columns: minmax(0, 1fr) var(--scx-sidebar-width) !important;
     gap: 30px !important;
     width: 100% !important;
     max-width: 100% !important;

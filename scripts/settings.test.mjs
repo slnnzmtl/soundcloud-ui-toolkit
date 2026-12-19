@@ -138,11 +138,14 @@ function loadScxSettings(options = {}) {
 const PLAYER_CANONICAL = Object.freeze({
   playerEnabled: true,
   playerQueue: false,
+  playerLyrics: false,
   playerBackground: "glow",
+  playerColors: "cover",
   playerMotion: "drift",
   playerSpeed: 1,
   playerIntensity: 35,
   playerDim: 45,
+  playerScale: 100,
 });
 
 test("getSettings migrates legacy theme aliases into sync storage", async () => {
@@ -1007,6 +1010,8 @@ test("ScxSettings export matches content + popup usage", () => {
       "writePageCache",
       "PLAYER_BACKGROUNDS",
       "PLAYER_BACKGROUND_LABELS",
+      "PLAYER_COLORS",
+      "PLAYER_COLORS_LABELS",
       "PLAYER_IMAGE_KEY",
       "PLAYER_MOTIONS",
       "PLAYER_MOTION_LABELS",
@@ -1228,7 +1233,7 @@ test("hero background styles and enlarged hero layout are class-gated", () => {
     /html\.scx-enabled\.scx-hero-bg-cover\s*\{[\s\S]*?--scx-hero-cover:\s*transparent/
   );
   assert.match(styles, /--scx-hero-bg-transition/);
-  assert.match(styles, /--scx-hero-mix/);
+  assert.match(styles, /--scx-hero-gradient/);
   assert.match(
     styles,
     /html\.scx-enabled\.scx-full-width\s+\.fullHero,\s*\n\s*html\.scx-enabled\.scx-full-width\s+\.fullListenHero/
@@ -1394,6 +1399,21 @@ test("content paintRoot applies and clears custom variables", () => {
   assert.match(content, /applyDocumentHero\(root, settings\)/);
   assert.match(content, /paintDocumentFont\(root, settings/);
   assert.match(content, /isCustomThemeId\(theme\)/);
+});
+
+// Chrome disables an extension on update, until the user accepts again, when
+// the new version asks for more at install time. Anything new must be optional.
+test("install-time permissions are the ones 1.5.1 shipped with", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.deepEqual(manifest.permissions, ["storage", "scripting", "webNavigation"]);
+  assert.deepEqual(manifest.host_permissions, [
+    "https://soundcloud.com/*",
+    "https://fonts.googleapis.com/*",
+    "https://fonts.gstatic.com/*",
+  ]);
+  for (const entry of manifest.content_scripts) {
+    assert.deepEqual(entry.matches, ["https://soundcloud.com/*"]);
+  }
 });
 
 test("manifest allows Google Fonts host permissions", () => {

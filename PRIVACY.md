@@ -32,7 +32,7 @@ when to show an optional Chrome Web Store review dialog in the toolbar popup,
 and the last version whose What’s new dialog was handled (`scxWhatsNewSeen`).
 These values do not sync and are not personal data.
 
-Standalone player: its on/off switch, whether its queue is shown, and visual
+Standalone player: its on/off switch, whether its queue or its lyrics are shown, and visual
 choices (background, motion, speed, intensity and dimming) are stored with the other preferences in
 `chrome.storage.sync`. If you choose your own background image in the popup,
 the extension stores a resized JPEG copy (`scxPlayerImage`: image data,
@@ -51,6 +51,15 @@ optional `https://*.sndcdn.com/*` permission, if you granted it for Cover
 matching, may also be used for this in the background worker. The player never
 requests that permission itself.
 
+Lyrics in the standalone player are off until you press its lyrics button.
+While they are on, the extension sends the playing track's title, artist name
+and length in seconds to LRCLIB (`https://lrclib.net`), a free public lyrics
+database, to look up the words, once per track. The request carries no cookies,
+no referrer, no account or device identifier and nothing else from the page;
+like any web request it reaches LRCLIB from your IP address. The answer is kept
+in memory while the player is open and is not stored. With lyrics off, nothing
+is sent. LRCLIB is not operated by the extension's authors.
+
 While one of the Spectrum, Scope or Warp visuals is running, the extension
 reads the momentary sound levels and waveform of the track playing in that tab
 to draw it. This happens on your device, frame by frame: the audio is not
@@ -62,7 +71,8 @@ player closed, the sound is not read.
 - No analytics or telemetry
 - No remote configuration or remotely hosted code
 - No cookies set by the extension
-- No transmission of SoundCloud page content to third parties
+- No transmission of SoundCloud page content to third parties, except the
+  track title, artist and length sent to LRCLIB while the player's lyrics are on
 
 ## Permissions
 
@@ -76,7 +86,8 @@ player closed, the sound is not read.
 
 ## Sharing and sale of data
 
-We do not sell, rent, or share user data. The extension has no advertising SDK
+We do not sell, rent, or share user data. The only data that leaves your
+browser is the lyrics lookup described above, and only while lyrics are on. The extension has no advertising SDK
 and no third-party trackers.
 
 ## Changes

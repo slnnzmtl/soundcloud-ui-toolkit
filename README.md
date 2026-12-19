@@ -9,7 +9,8 @@ and Safari are not supported.
 ### What’s new in 1.6.0
 
 - **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
-- **Visuals** — Cover glow, Blurred artwork, Toolkit theme or your own image, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
+- **Visuals** — Glow, Horizon, Blurred artwork or your own image, in the cover's or your theme's colors, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
+- **Queue and lyrics** — the player lists Next up (play, reorder, like, add to playlist) or shows live lyrics from LRCLIB that follow the vocals; lyrics stay off until you press the button
 - **Your own image** — chosen in the popup, stored on this device only
 
 ### What’s new in 1.5.4
@@ -97,12 +98,28 @@ previous/next, like, shuffle and repeat appear over the artwork on hover or
 keyboard focus (always on touch screens). SoundCloud's bar exposes no waveform
 data, so the bars are a decorative pattern, stable per track, not the audio.
 
-**Queue** (list icon, right of the volume) shows SoundCloud's Next up below the
-player; the choice is remembered and starts off. Click a row to play it,
-drag it to reorder (on touch, by its number); the playing track stays put. "…" or
-a right-click opens a menu: like, repost, share, add to Next up, add to
-playlist, station, remove. Each action presses SoundCloud's own control; when
-that needs a SoundCloud dialog or page, the player closes to show it.
+**Queue** (list icon, right of the volume) lists the tracks after the playing one
+below the player; the choice is remembered and starts off. "Show … played" folds
+the earlier tracks out. Click a row to play it, drag it to reorder (on touch, by
+its number); the playing track stays put. "…" or a right-click opens a menu: play
+next, like, repost, share, add to Next up, add to playlist, station, remove. Each
+action presses SoundCloud's own control; when that needs a SoundCloud dialog or
+page, the player closes to show it. Play next, remove and Clear can be undone for
+7 seconds. SoundCloud has no undo, so removing and clearing only reach it after
+that time, or earlier when you make another change, skip, seek or close the
+player. Near the end of a track they take effect at once.
+
+**Lyrics** (microphone icon, next to the queue button) shows the song's words
+below the player, five lines at a time: the line being sung is large with its
+current word lit, the one before is dimmed and the three after get darker one by one. The list glides
+along with the song; scroll it yourself to read ahead and it follows again a few
+seconds later. Click a line to jump there. Lyrics come from
+[LRCLIB](https://lrclib.net). Word timing uses the lyrics' own word stamps when
+they have them and is otherwise estimated from each line's length. When LRCLIB
+only has unsynced text, it is shown as a plain scrolling list without
+highlighting. Lyrics and the queue take each other's
+place; the choice is remembered and starts off. While lyrics are on, the track's
+title, artist and length are sent to LRCLIB (see PRIVACY.md).
 
 | Key | In the player |
 | --- | ------------- |
@@ -113,13 +130,20 @@ that needs a SoundCloud dialog or page, the player closes to show it.
 | Escape | Cancel a drag, close the track menu, then the Visuals panel, then the player (in true fullscreen, the browser exits fullscreen first) |
 | Tab | Moves between player controls only |
 
-**Visuals** (sliders icon): background (Cover glow, Blurred artwork, Toolkit
-theme, My image), motion (Still, Drift, Contours, Spectrum, Scope, Warp), speed, intensity
-and background dimming. Spectrum, Scope and Warp are Winamp-style visuals that
+**Visuals** (sliders icon): colors (Cover or Theme), background (Glow,
+Horizon, Blurred artwork, My image), motion (Still, Drift, Contours, Spectrum, Scope, Warp), speed, intensity,
+background dimming and player size (75–200%). Colors applies to the background
+and the motion together: Cover takes them from the playing track's artwork, Theme
+from the toolkit theme, which then also sets the text; your own image is never
+tinted, only the motion over it. The size applies to the artwork, details,
+lyrics and queue together, and stops growing where the player with its lyrics
+would no longer fit the window (needs Chrome 128 or newer). Spectrum, Scope and Warp are Winamp-style visuals that
 follow the playing sound; if it can't be read (protected tracks, or a tab
 opened before the extension was installed or updated) a simulated beat stands
-in. Motion pauses while playback is paused, while the tab is hidden and when
-the system asks for reduced motion. Cover glow colours are
+in. Drift and Contours move on their own and never read the sound. Speed sets
+the pace of a motion, Intensity how bright it is and how far it moves, and one
+motion fades into the next. Motion pauses while playback is paused, while the tab is hidden and when
+the system asks for reduced motion. Cover colors are
 sampled from artwork on `i1.sndcdn.com`, which allows cross-origin reads, so
 no extra permission is requested; if a cover cannot be read the player falls
 back to a neutral glow. The player never shows a permission prompt.
@@ -157,7 +181,8 @@ queue, hero and player-button settings, and outlines the part a change affects.
 
 Standalone player code lives in `content/player/`: `adapter.js` (player bar)
 and `queue.js` (Next up) are the only modules with SoundCloud selectors;
-`view.js`, `queue-view.js` + `styles.js` (closed shadow root),
+`lyrics.js` (LRC parsing and the lyrics request, answered by `background.js`);
+`view.js`, `queue-view.js`, `lyrics-view.js` + `styles.js` (closed shadow root),
 `visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
 world and hangs a silent analyser off SoundCloud's own Web Audio source while a
 Winamp-style visual is running. The popup’s image pipeline is

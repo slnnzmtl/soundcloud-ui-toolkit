@@ -1,9 +1,10 @@
 /**
  * Standalone player — Winamp-style visuals.
  *
- * Three painters behind one small interface (canvas, resize, recolor, draw,
- * dispose): Spectrum (segmented analyser with falling peaks), Scope
- * (oscilloscope trace) and Warp (MilkDrop-like feedback tunnel, WebGL 2).
+ * Three painters behind one small interface (canvas, resize, recolor,
+ * setAmount, draw, dispose): Spectrum (mirrored segmented analyser with falling
+ * peaks), Scope (oscilloscope trace) and Warp (MilkDrop-like feedback tunnel,
+ * WebGL 2). `amount` is how far things move, about 0.45 to 1.2.
  *
  * They follow the playing sound through audio-tap.js. When that can't be read
  * (protected tracks, a tab opened before the extension) a synthetic beat stands
@@ -221,79 +222,139 @@
   // ---------------------------------------------------------------------------
   // Spectrum
 
+  /** Bass at both edges, treble in the middle, so the bars are lowest under the player. */
   function createSpectrum(canvas, signal) {
     const ctx = context2d(canvas);
     let dpr = 1;
-    let levels = new Float32Array(0);
+    let levels = new Float32Array(0); // one per band; every band draws two bars
     let peaks = new Float32Array(0);
     let holds = new Float32Array(0);
-    let gradient = null;
+    let falls = new Float32Array(0); // speed of each falling peak
+    let body = null;
+    let lit = null;
     let pitch = 0; // bar + gap, device px
     let gap = 0;
     let segment = 0; // segment + gap, device px
     let rows = 0;
+    let amount = 1;
+    let colors = { main: { r: 255, g: 85, b: 0 }, second: { r: 0, g: 255, b: 85 } };
+
+    /** The analyser's ramp, from a deep main colour up to the second one. */
+    function ramp(from, to) {
+      const { main, second } = colors;
+      const gradient = ctx.createLinearGradient(0, canvas.height, 0, canvas.height - rows * segment);
+      gradient.addColorStop(0, rgba({ r: main.r * 0.7, g: main.g * 0.7, b: main.b * 0.7 }, from));
+      gradient.addColorStop(0.5, rgba(main, (from + to) / 2));
+      gradient.addColorStop(1, rgba(second, to));
+      return gradient;
+    }
+
+    function paintRamps() {
+      body = ramp(0.7, 0.95);
+      lit = ramp(1, 1);
+    }
+
+    function target(band) {
+      return clamp01(signal.band(band, levels.length) * (0.55 + 0.6 * amount));
+    }
+
+    function advance(band, dt) {
+      const to = target(band);
+      levels[band] += (to - levels[band]) * (1 - Math.exp(-(to > levels[band] ? 28 : 7) * dt));
+      if (levels[band] >= peaks[band]) {
+        peaks[band] = levels[band];
+        holds[band] = 0.35;
+        falls[band] = 0;
+      } else if (holds[band] > 0) {
+        holds[band] -= dt;
+      } else {
+        falls[band] += 2.4 * dt;
+        peaks[band] = Math.max(levels[band], peaks[band] - falls[band] * dt);
+      }
+    }
+
+    /** Calls paint(band, x, width) for both bars of every band. */
+    function eachBar(paint) {
+      const bars = levels.length * 2;
+      for (let i = 0; i < bars; i += 1) {
+        const x = Math.round(i * pitch);
+        paint(Math.min(i, bars - 1 - i), x, Math.round((i + 1) * pitch) - gap - x);
+      }
+    }
 
     return {
       resize(w, h, ratio) {
         dpr = Math.min(MAX_DPR, ratio);
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
-        gap = Math.max(1, Math.round(3 * dpr));
-        const bars = Math.max(16, Math.min(96, Math.round(w / 22)));
-        pitch = (canvas.width + gap) / bars;
+        gap = Math.max(1, Math.round(4 * dpr));
+        const bands = Math.max(8, Math.min(48, Math.round(w / 40)));
+        pitch = (canvas.width + gap) / (bands * 2);
         segment = Math.round(9 * dpr);
-        rows = Math.max(8, Math.floor((canvas.height * 0.6) / segment));
-        if (levels.length !== bars) {
-          levels = new Float32Array(bars);
-          peaks = new Float32Array(bars);
-          holds = new Float32Array(bars);
-          for (let i = 0; i < bars; i += 1) {
-            levels[i] = signal.band(i, bars);
-            peaks[i] = levels[i];
+        rows = Math.max(8, Math.floor((canvas.height * 0.36) / segment));
+        if (levels.length !== bands) {
+          levels = new Float32Array(bands);
+          for (let band = 0; band < bands; band += 1) {
+            levels[band] = target(band);
           }
+          peaks = levels.slice();
+          holds = new Float32Array(bands);
+          falls = new Float32Array(bands);
         }
-        // The classic analyser ramp.
-        gradient = ctx.createLinearGradient(0, canvas.height, 0, canvas.height - rows * segment);
-        gradient.addColorStop(0, "#18841a");
-        gradient.addColorStop(0.35, "#31ce10");
-        gradient.addColorStop(0.6, "#d6b521");
-        gradient.addColorStop(0.8, "#e0701a");
-        gradient.addColorStop(1, "#ef3110");
+        paintRamps();
       },
-      recolor() {},
+      recolor(next) {
+        colors = next;
+        paintRamps();
+      },
+      setAmount(next) {
+        amount = next;
+      },
       draw(dt) {
         signal.update(dt);
         const { width, height } = canvas;
-        const n = levels.length;
-        const line = Math.max(1, Math.round(2 * dpr));
-        ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = gradient;
-        for (let i = 0; i < n; i += 1) {
-          const target = signal.band(i, n);
-          const rate = target > levels[i] ? 28 : 7;
-          levels[i] += (target - levels[i]) * (1 - Math.exp(-rate * dt));
-          if (levels[i] >= peaks[i]) {
-            peaks[i] = levels[i];
-            holds[i] = 0.5;
-          } else if (holds[i] > 0) {
-            holds[i] -= dt;
-          } else {
-            peaks[i] = Math.max(levels[i], peaks[i] - 0.35 * dt);
-          }
-          const x = Math.round(i * pitch);
-          const barHeight = Math.max(1, Math.round(levels[i] * rows)) * segment;
-          ctx.fillRect(x, height - barHeight, Math.round((i + 1) * pitch) - gap - x, barHeight);
+        const line = Math.max(1, Math.round(3 * dpr));
+        for (let band = 0; band < levels.length; band += 1) {
+          advance(band, dt);
         }
+        ctx.clearRect(0, 0, width, height);
+        eachBar((band, x, w) => {
+          const level = Math.max(1, levels[band] * rows);
+          const full = Math.floor(level);
+          ctx.fillStyle = body;
+          ctx.fillRect(x, height - (full - 1) * segment, w, (full - 1) * segment);
+          ctx.fillStyle = lit;
+          ctx.fillRect(x, height - full * segment, w, segment);
+          // The next segment fades in, so bars grow smoothly rather than in steps.
+          ctx.globalAlpha = level - full;
+          ctx.fillRect(x, height - (full + 1) * segment, w, segment);
+          ctx.globalAlpha = 1;
+        });
         // Cut the bars into segments.
-        for (let row = 1; row <= rows; row += 1) {
+        for (let row = 1; row <= rows + 1; row += 1) {
           ctx.clearRect(0, height - row * segment, width, line);
         }
-        ctx.fillStyle = "#c9ced6";
-        for (let i = 0; i < n; i += 1) {
-          const x = Math.round(i * pitch);
-          const y = height - Math.round(peaks[i] * rows * segment) - segment;
-          ctx.fillRect(x, y, Math.round((i + 1) * pitch) - gap - x, line);
+        const cap = Math.max(1, Math.round(2 * dpr));
+        ctx.fillStyle = rgba(colors.second, 1);
+        eachBar((band, x, w) => {
+          ctx.globalAlpha = holds[band] > 0 ? 0.95 : Math.max(0.2, 0.95 - falls[band] * 0.9);
+          ctx.fillRect(x, height - Math.round(peaks[band] * rows * segment) - segment, w, cap);
+        });
+        ctx.globalAlpha = 1;
+        // Light on the floor, behind the bars, following the bass.
+        const lows = Math.min(6, levels.length);
+        let bass = 0;
+        for (let band = 0; band < lows; band += 1) {
+          bass += levels[band] / lows;
         }
+        const reach = height * 0.19;
+        const floor = ctx.createLinearGradient(0, height, 0, height - reach);
+        floor.addColorStop(0, rgba(colors.main, (0.1 + 0.2 * bass).toFixed(3)));
+        floor.addColorStop(1, rgba(colors.main, 0));
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = floor;
+        ctx.fillRect(0, height - reach, width, reach);
+        ctx.globalCompositeOperation = "source-over";
       },
       dispose() {
         canvas.width = 0;
@@ -309,21 +370,51 @@
     const ctx = context2d(canvas);
     let width = 0;
     let height = 0;
-    let history = []; // newest first
-    let color = { r: 255, g: 85, b: 0 };
+    let amount = 1;
+    let colors = { main: { r: 255, g: 85, b: 0 }, near: { r: 255, g: 0, b: 85 } };
+    let beam = null;
 
-    function trace(samples, alpha, lineWidth) {
+    /** Main colour to its neighbour, fading out at both ends. */
+    function paintBeam() {
+      beam = ctx.createLinearGradient(0, 0, Math.max(1, width), 0);
+      beam.addColorStop(0, rgba(colors.main, 0));
+      beam.addColorStop(0.1, rgba(colors.main, 1));
+      beam.addColorStop(0.22, rgba(colors.main, 1));
+      beam.addColorStop(0.78, rgba(colors.near, 1));
+      beam.addColorStop(0.9, rgba(colors.near, 1));
+      beam.addColorStop(1, rgba(colors.near, 0));
+    }
+
+    /** Heights across the window, lightly smoothed: the live samples are coarse. */
+    function readTrace() {
+      const n = Math.max(64, Math.round(width / 6));
+      const raw = Float32Array.from({ length: n + 1 }, (_, i) => signal.wave(i / n));
+      return raw.map((v, i) => {
+        const smooth = (raw[Math.max(0, i - 1)] + 2 * v + raw[Math.min(n, i + 1)]) / 4;
+        // The ends settle on the baseline.
+        return smooth * Math.max(0, Math.sin((Math.PI * i) / n)) ** 0.7;
+      });
+    }
+
+    function trace(samples, scale, alpha, lineWidth) {
       const last = samples.length - 1;
+      const reach = height * 0.24 * amount * scale;
+      let px = 0;
+      let py = 0;
       ctx.beginPath();
       for (let i = 0; i <= last; i += 1) {
-        const y = height * (0.5 + 0.3 * samples[i]);
+        const x = (i / last) * width;
+        const y = height * 0.5 + samples[i] * reach;
         if (i === 0) {
-          ctx.moveTo(0, y);
+          ctx.moveTo(x, y);
         } else {
-          ctx.lineTo((i / last) * width, y);
+          ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
         }
+        px = x;
+        py = y;
       }
-      ctx.strokeStyle = rgba(color, alpha);
+      ctx.lineTo(px, py);
+      ctx.globalAlpha = alpha;
       ctx.lineWidth = lineWidth;
       ctx.stroke();
     }
@@ -337,25 +428,33 @@
         canvas.height = Math.round(h * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.lineJoin = "round";
+        paintBeam();
       },
-      recolor(colors) {
-        color = colors.main;
+      recolor(next) {
+        colors = next;
+        paintBeam();
       },
-      draw(dt) {
+      setAmount(next) {
+        amount = next;
+      },
+      draw(dt, seconds = dt) {
         signal.update(dt);
-        const samples = new Float32Array(Math.max(64, Math.round(width / 3)) + 1);
-        for (let i = 0; i < samples.length; i += 1) {
-          samples[i] = signal.wave(i / (samples.length - 1));
+        if (dt > 0) {
+          // Phosphor: what is on screen decays, in real time at any speed.
+          ctx.globalCompositeOperation = "destination-out";
+          ctx.globalAlpha = 1 - Math.exp(-9 * seconds);
+          ctx.fillRect(0, 0, width, height);
+          ctx.globalCompositeOperation = "source-over";
+        } else {
+          ctx.clearRect(0, 0, width, height);
         }
-        history = dt > 0 ? [samples, ...history.slice(0, 4)] : [samples];
-        ctx.clearRect(0, 0, width, height);
-        // Phosphor afterglow: a few older traces, then the glow and the beam.
-        for (let k = history.length - 1; k >= 1; k -= 1) {
-          trace(history[k], 0.3 - k * 0.055, 1.5);
-        }
-        trace(samples, 0.1, 14);
-        trace(samples, 0.2, 6);
-        trace(samples, 1, 2);
+        const samples = readTrace();
+        const kick = signal.kick();
+        ctx.strokeStyle = beam;
+        trace(samples, -0.45, 0.3, 1.25); // faint mirrored ghost
+        trace(samples, 1, 0.1, 12 + 6 * kick);
+        trace(samples, 1, 1, 2 + 0.9 * kick);
+        ctx.globalAlpha = 1;
       },
       dispose() {
         canvas.width = 0;
@@ -383,6 +482,9 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform float uStep;
 uniform float uKick;
+uniform float uAmount;
+uniform vec2 uSpark;
+uniform vec2 uSparkFrom;
 uniform float uWave[64];
 uniform vec3 uMain;
 uniform vec3 uSecond;
@@ -390,6 +492,16 @@ out vec4 outColor;
 
 float line(float d, float w) {
   return exp(-d * d / (w * w));
+}
+
+float toSegment(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0));
+}
+
+vec2 toUv(vec2 p) {
+  return p * uRes.y / uRes + 0.5;
 }
 
 // Waveform wrapped around the circle (the ends are blended before upload).
@@ -408,16 +520,25 @@ void main() {
   float zoom = 1.0 - uStep * (0.34 + 0.12 * sin(uTime * 0.13) + 0.08 * sin(a * 3.0 + uTime * 0.4) + 0.22 * uKick);
   vec2 q = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * p * zoom;
   q += uStep * 0.045 * vec2(sin(p.y * 7.0 + uTime * 0.9), cos(p.x * 6.0 - uTime * 0.7));
-  vec3 trail = texture(uPrev, q * uRes.y / uRes + 0.5).rgb;
-  trail = max(trail * exp(-uStep * 1.05) - uStep * 0.03, 0.0);
+  // Red and blue spread a little apart, more on a beat.
+  float fringe = uStep * 0.006 * (0.2 + uKick);
+  vec3 trail = vec3(
+    texture(uPrev, toUv(q * (1.0 - fringe))).r,
+    texture(uPrev, toUv(q)).g,
+    texture(uPrev, toUv(q * (1.0 + fringe))).b);
+  trail = max(trail * exp(-uStep * 1.3) - uStep * 0.045, 0.0);
 
-  float wobble = 0.03 * sin(a * 3.0 + uTime * 0.9)
-    + 0.05 * waveAround(a);
-  float ring = line(r - (0.27 + 0.03 * uKick + wobble), 0.0045);
-  vec3 tint = mix(uMain, uSecond, 0.5 + 0.5 * sin(a * 2.0 + uTime * 0.35));
+  // A wide ring around the player; smaller where the window is narrow.
+  float fit = min(1.0, 0.9 * uRes.x / uRes.y);
+  vec2 e = vec2(p.x / 1.32, p.y);
+  float around = atan(e.y, e.x);
+  float wobble = 0.03 * sin(around * 3.0 + uTime * 0.9)
+    + 0.05 * uAmount * waveAround(around);
+  float ring = line(length(e) - fit * (0.36 + 0.03 * uKick + wobble), 0.0046 + 0.002 * uKick);
+  vec3 tint = mix(uMain, uSecond, 0.5 + 0.5 * sin(around * 2.0 + uTime * 0.35));
 
-  vec2 orbit = 0.40 * vec2(cos(uTime * 0.53) * 1.35, sin(uTime * 0.71));
-  float sparks = line(length(p - orbit), 0.011) + line(length(p + orbit), 0.011);
+  float sparks = 0.45 * (line(toSegment(p, uSparkFrom, uSpark), 0.016)
+    + line(toSegment(p, -uSparkFrom, -uSpark), 0.016));
 
   vec3 color = max(trail, tint * ring * 0.85);
   color = max(color, mix(uSecond, vec3(1.0), 0.35) * min(sparks, 1.0) * 0.8);
@@ -460,14 +581,19 @@ void main() {
     gl.useProgram(program);
     gl.bindVertexArray(gl.createVertexArray());
     const uniform = {};
-    for (const name of ["uRes", "uTime", "uStep", "uKick", "uWave", "uMain", "uSecond"]) {
+    for (const name of ["uRes", "uTime", "uStep", "uKick", "uAmount", "uSpark", "uSparkFrom", "uWave", "uMain", "uSecond"]) {
       uniform[name] = gl.getUniformLocation(program, name);
     }
 
     let targets = [];
     let current = 0;
     let t = 0;
+    let amount = 1;
     const ring = new Float32Array(64);
+
+    function sparkAt(time) {
+      return [0.54 * Math.cos(time * 0.53), 0.4 * Math.sin(time * 0.71)];
+    }
 
     function readRing() {
       const n = ring.length;
@@ -507,6 +633,9 @@ void main() {
     }
 
     function advance(step) {
+      const kick = signal.kick();
+      // Start the new stroke where the zoom has carried the last one, so the trail has no gaps.
+      const from = sparkAt(t).map((v) => v * (1 + step * (0.34 + 0.22 * kick)));
       t += step;
       const next = 1 - current;
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets[next].framebuffer);
@@ -515,7 +644,10 @@ void main() {
       gl.uniform1f(uniform.uStep, step);
       readRing();
       gl.uniform1fv(uniform.uWave, ring);
-      gl.uniform1f(uniform.uKick, signal.kick());
+      gl.uniform1f(uniform.uKick, kick);
+      gl.uniform1f(uniform.uAmount, amount);
+      gl.uniform2fv(uniform.uSpark, sparkAt(t));
+      gl.uniform2fv(uniform.uSparkFrom, from);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       current = next;
     }
@@ -542,6 +674,9 @@ void main() {
         const { main, second } = colors;
         gl.uniform3f(uniform.uMain, main.r / 255, main.g / 255, main.b / 255);
         gl.uniform3f(uniform.uSecond, second.r / 255, second.g / 255, second.b / 255);
+      },
+      setAmount(next) {
+        amount = next;
       },
       draw(dt) {
         signal.update(dt);
@@ -595,6 +730,8 @@ void main() {
       ...painter,
       canvas,
       isLive: signal.isLive,
+      /** Stop listening to the sound; the last picture stays until dispose. */
+      mute: signal.dispose,
       dispose() {
         signal.dispose();
         painter.dispose();

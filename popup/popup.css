@@ -938,7 +938,7 @@ a:focus-visible {
   display: none;
 }
 
-/* Hero fills mirror styles.css: a 50% mix fading out towards the bottom. */
+/* Hero fills mirror styles.css: two corner glows over a soft eased fade. */
 .mini[data-hero-bg="default"] {
   --mini-hero: var(--mini-block);
 }
@@ -948,19 +948,41 @@ a:focus-visible {
 }
 
 .mini:is([data-hero-bg="accent"], [data-hero-bg="text"], [data-hero-bg="cover"]) {
-  --mini-hero: linear-gradient(to top, transparent, transparent, var(--mini-mix), var(--mini-mix));
+  --mini-hero:
+    radial-gradient(
+      80% 130% at 100% 15%,
+      color-mix(in srgb, var(--mini-hero-b) 60%, transparent) 0%,
+      color-mix(in srgb, var(--mini-hero-b) 22%, transparent) 38%,
+      transparent 72%
+    ),
+    radial-gradient(
+      95% 145% at 0% 0%,
+      color-mix(in srgb, var(--mini-hero-a) 60%, transparent) 0%,
+      color-mix(in srgb, var(--mini-hero-a) 25%, transparent) 36%,
+      transparent 74%
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--mini-hero-a) 12.5%, transparent) 0%,
+      color-mix(in srgb, var(--mini-hero-a) 8.1%, transparent) 36%,
+      color-mix(in srgb, var(--mini-hero-a) 1.3%, transparent) 72%,
+      transparent 90%
+    );
 }
 
 .mini[data-hero-bg="accent"] {
-  --mini-mix: color-mix(in srgb, var(--scx-accent) 50%, transparent);
+  --mini-hero-a: var(--scx-accent);
+  --mini-hero-b: var(--scx-accent);
 }
 
 .mini[data-hero-bg="text"] {
-  --mini-mix: color-mix(in srgb, var(--scx-text) 50%, transparent);
+  --mini-hero-a: var(--scx-text);
+  --mini-hero-b: var(--scx-text);
 }
 
 .mini[data-hero-bg="cover"] {
-  --mini-mix: color-mix(in srgb, #b5653a 50%, transparent);
+  --mini-hero-a: var(--scx-accent, #b5653a);
+  --mini-hero-b: #b5653a;
 }
 
 .mini[data-hero-elements="default"] {

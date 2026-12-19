@@ -13,6 +13,8 @@ const PLAYER_FILES = [
   "content/player/styles.js",
   "content/player/queue.js",
   "content/player/queue-view.js",
+  "content/player/lyrics.js",
+  "content/player/lyrics-view.js",
   "content/player/view.js",
   "content/player/winamp.js",
   "content/player/visuals.js",
@@ -25,7 +27,7 @@ function loadPlayerPure() {
   context.globalThis = context;
   context.window = context;
   context.window.top = context;
-  for (const file of ["content/player/adapter.js", "content/player/queue.js", "content/player/visuals.js"]) {
+  for (const file of ["content/player/adapter.js", "content/player/queue.js", "content/player/lyrics.js", "content/player/visuals.js"]) {
     vm.runInNewContext(read(file), context, { filename: file });
   }
   return context.__scxPlayer;
@@ -192,6 +194,15 @@ test("legibilityAlpha keeps #f5f5f7 text at 4.5:1 over bright and dark colours",
   assert.equal(color.legibilityAlpha(null), 0);
 });
 
+test("groundAlpha keeps theme text at 4.5:1 over its accent, on dark and pale themes", () => {
+  const { color } = loadPlayerPure();
+  for (const [text, ground, accent] of [["#f5f7fb", "#0b0d12", "#ff5a1f"], ["#fafafa", "#0a0a0a", "#fafafa"], ["#121212", "#f2f2f2", "#ff5500"], ["#121212", "#f2f2f2", "#1a1a80"]]) {
+    const [t, g, a] = [text, ground, accent].map(color.parseCssColor);
+    const shaded = color.mix(a, g, color.groundAlpha(t, g, a));
+    assert.ok(color.contrastRatio(color.luminance(t), color.luminance(shaded)) >= 4.5, `${text} on ${accent}`);
+  }
+});
+
 test("glowColor keeps hue but bounds lightness for dark and bright artwork", () => {
   const { color } = loadPlayerPure();
   for (const rgb of [
@@ -233,6 +244,100 @@ test("queue rows are placed and counted from SoundCloud's inline geometry", () =
 });
 
 // ---------------------------------------------------------------------------
+// Lyrics helpers
+
+test("LRC is parsed into sorted lines and the sung line is found by time", () => {
+  const { lyricsUtil } = loadPlayerPure();
+  const lines = lyricsUtil.parseLrc(
+    ["[ar: Someone]", "[00:12.50] second", "[00:01.2]first", "[01:02:345][00:30] twice", "[00:20.00]", "no stamp", "[00:40.00] <00:40.10>word <00:41.00>by word"].join("\r\n")
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(lines)),
+    [
+      { timeSec: 1.2, text: "first" },
+      { timeSec: 12.5, text: "second" },
+      { timeSec: 20, text: "" },
+      { timeSec: 30, text: "twice" },
+      { timeSec: 40, text: "word by word", parts: [{ timeSec: 40.1, text: "word" }, { timeSec: 41, text: "by word" }] },
+      { timeSec: 62.345, text: "twice" },
+    ]
+  );
+  assert.equal(lyricsUtil.lineAt(lines, 0), -1);
+  assert.equal(lyricsUtil.lineAt(lines, 1.2), 0);
+  assert.equal(lyricsUtil.lineAt(lines, 29.9), 2);
+  assert.equal(lyricsUtil.lineAt(lines, 999), 5);
+  assert.equal(lyricsUtil.lineAt([], 5), -1);
+  assert.deepEqual(JSON.parse(JSON.stringify(lyricsUtil.parseLrc(null))), []);
+});
+
+test("word starts come from word stamps, or are spread over the line by length", () => {
+  const { lyricsUtil } = loadPlayerPure();
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const [stamped] = lyricsUtil.parseLrc("[00:40.00] <00:40.10>word <00:41.00>by word <00:43.00>");
+  assert.equal(stamped.endSec, 43);
+  assert.deepEqual(plain(lyricsUtil.wordTimes(stamped, 50)), [
+    { text: "word", timeSec: 40.1, endSec: 41 },
+    { text: "by", timeSec: 41, endSec: 41.75 },
+    { text: "word", timeSec: 41.75, endSec: 43 },
+  ]);
+  // No stamps: "aa bbbb" takes 8 x 0.12s, or only until the next line if that is sooner.
+  const times = (next) => lyricsUtil.wordTimes({ timeSec: 10, text: "aa bbbb" }, next).map((w) => Number(w.timeSec.toFixed(3)));
+  assert.deepEqual(plain(times(null)), [10, 10.36]);
+  assert.equal(Number(lyricsUtil.wordTimes({ timeSec: 10, text: "aa bbbb" }, null)[1].endSec.toFixed(3)), 10.96);
+  assert.deepEqual(plain(times(10.4)), [10, 10.15]);
+  // Stamps that fall outside the line (a repeated line) are not trusted.
+  assert.deepEqual(plain(lyricsUtil.wordTimes({ ...stamped, timeSec: 90 }, 100).map((w) => w.text)), ["word", "by", "word"]);
+  assert.equal(lyricsUtil.wordTimes({ ...stamped, timeSec: 90 }, 100)[0].timeSec, 90);
+  assert.deepEqual(plain(lyricsUtil.wordTimes({ timeSec: 5, text: "" }, 9)), []);
+});
+
+test("lyrics searches clean SoundCloud titles and try the artist in the title first", () => {
+  const { lyricsUtil } = loadPlayerPure();
+  const q = (title, artist) => JSON.parse(JSON.stringify(lyricsUtil.queries(title, artist)));
+  assert.deepEqual(q("30 Лет", "Убийцы"), [{ title: "30 Лет", artist: "Убийцы" }]);
+  assert.deepEqual(q("Artist Name - Song Title (prod. Someone) [FREE DL]", "Some Label"), [
+    { title: "Song Title", artist: "Artist Name" },
+    { title: "Artist Name - Song Title", artist: "Some Label" },
+    { title: "Song Title", artist: "Some Label" },
+  ]);
+  assert.deepEqual(q("Song (Live) (Official Video) feat. Other", "Band"), [{ title: "Song (Live)", artist: "Band" }]);
+  assert.deepEqual(q("Песня (Премьера клипа)", "Группа"), [{ title: "Песня", artist: "Группа" }]);
+  assert.deepEqual(q("  ", "Band"), []);
+});
+
+test("the lyrics client remembers answers per track and drops late ones", async () => {
+  const { createLyrics } = loadPlayerPure();
+  const sent = [];
+  const waiting = [];
+  const states = [];
+  const lyrics = createLyrics({
+    onChange: (state) => states.push(state.status),
+    send: (message) => {
+      sent.push(message.title);
+      return new Promise((resolve) => waiting.push(resolve));
+    },
+  });
+  const a = { identity: "/a", title: "A", artist: "X", durationSec: 100.4 };
+  const b = { identity: "/b", title: "B", artist: "X", durationSec: null };
+  const first = lyrics.load(a);
+  const second = lyrics.load(b);
+  waiting[0]({ ok: true, synced: "[00:01.00] late", plain: null, instrumental: false });
+  waiting[1]({ ok: true, synced: null, plain: "one\n\ntwo", instrumental: false });
+  await Promise.all([first, second]);
+  assert.deepEqual(states, ["loading", "loading", "plain"]);
+  await lyrics.load(b);
+  assert.deepEqual(sent, ["A", "B"], "the remembered answer is not asked for again");
+  const failing = lyrics.load(a);
+  waiting[2]({ ok: false, reason: "network" });
+  await failing;
+  assert.equal(states.at(-1), "error");
+  const missing = lyrics.load(a);
+  waiting[3]({ ok: false, reason: "not-found" });
+  await missing;
+  assert.equal(states.at(-1), "not-found");
+});
+
+// ---------------------------------------------------------------------------
 // Settings
 
 test("the queue switch is off by default, strictly boolean and kept by a partial write", async () => {
@@ -245,21 +350,37 @@ test("the queue switch is off by default, strictly boolean and kept by a partial
   assert.equal(store.scxSettings.theme, "c_abc123");
 });
 
+test("the lyrics switch is off by default and gives way to the queue", async () => {
+  const store = { scxSettings: { ...legacySettings(), playerLyrics: 1 } };
+  const { S } = loadSettings(store);
+  assert.equal((await S.getSettings()).playerLyrics, false);
+  await S.setSettings({ playerLyrics: true });
+  assert.equal(store.scxSettings.playerLyrics, true);
+  await S.setSettings({ playerQueue: true });
+  assert.equal(store.scxSettings.playerLyrics, false);
+  assert.equal(store.scxSettings.playerQueue, true);
+});
+
 test("player settings have documented defaults and sanitize enums and ranges", () => {
   const { S } = loadSettings();
   const merged = S.mergeWithDefaults({
     playerBackground: "shader",
+    playerColors: "rainbow",
     playerMotion: "<script>",
     playerSpeed: 99,
     playerIntensity: -4,
     playerDim: "50",
+    playerScale: 900,
   });
   assert.equal(merged.playerEnabled, true);
   assert.equal(merged.playerBackground, "glow");
+  assert.equal(merged.playerColors, "cover");
   assert.equal(merged.playerMotion, "drift");
   assert.equal(merged.playerSpeed, 1.5);
   assert.equal(merged.playerIntensity, 0);
   assert.equal(merged.playerDim, 45);
+  assert.equal(merged.playerScale, 200);
+  assert.equal(S.sanitizePlayerNumber("playerScale", undefined), 100);
   assert.equal(S.sanitizePlayerNumber("playerSpeed", 0.123), 0.5);
   assert.equal(S.sanitizePlayerNumber("playerSpeed", 1.234), 1.23);
   assert.equal(S.sanitizePlayerNumber("playerDim", 33.6), 34);
@@ -273,6 +394,19 @@ test("player settings have documented defaults and sanitize enums and ranges", (
     assert.equal(S.sanitizePlayerMotion(id), id);
     assert.ok(S.PLAYER_MOTION_LABELS[id]);
   }
+});
+
+test("the former Toolkit theme background becomes Glow in theme colours, once", async () => {
+  const store = { scxSettings: { ...legacySettings(), playerBackground: "theme", playerMotion: "warp" } };
+  const { S, writes } = loadSettings(store);
+  const first = await S.getSettings();
+  assert.deepEqual([first.playerBackground, first.playerColors, first.playerMotion], ["glow", "theme", "warp"]);
+  assert.equal(store.scxSettings.playerBackground, "glow");
+  assert.equal(writes.length, 1);
+  await S.setSettings({ playerColors: "cover" });
+  assert.equal((await S.getSettings()).playerColors, "cover", "the migration does not come back");
+  assert.ok(!S.PLAYER_BACKGROUNDS.includes("theme"));
+  assert.deepEqual(Object.keys(S.PLAYER_COLORS_LABELS), [...S.PLAYER_COLORS]);
 });
 
 test("a 1.5.4 settings object with custom presets migrates once, then rereads clean", async () => {

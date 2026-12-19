@@ -479,13 +479,16 @@
   });
 
   /** Standalone player: stable ids (stored in sync settings). */
-  const PLAYER_BACKGROUNDS = Object.freeze(["glow", "blur", "theme", "image"]);
+  const PLAYER_BACKGROUNDS = Object.freeze(["glow", "horizon", "blur", "image"]);
   const PLAYER_BACKGROUND_LABELS = Object.freeze({
-    glow: "Cover glow",
+    glow: "Glow",
+    horizon: "Horizon",
     blur: "Blurred artwork",
-    theme: "Toolkit theme",
     image: "My image",
   });
+  /** Where the background and motion take their colours from. */
+  const PLAYER_COLORS = Object.freeze(["cover", "theme"]);
+  const PLAYER_COLORS_LABELS = Object.freeze({ cover: "Cover", theme: "Theme" });
   const PLAYER_MOTIONS = Object.freeze(["still", "drift", "contours", "spectrum", "scope", "warp"]);
   const PLAYER_MOTION_LABELS = Object.freeze({
     still: "Still",
@@ -500,6 +503,7 @@
     playerSpeed: Object.freeze([0.5, 1.5]),
     playerIntensity: Object.freeze([0, 100]),
     playerDim: Object.freeze([0, 100]),
+    playerScale: Object.freeze([75, 200]),
   });
   /** Local-only key for the user's imported still (never in sync/page cache). */
   const PLAYER_IMAGE_KEY = "scxPlayerImage";
@@ -519,20 +523,25 @@
     customPresets: Object.freeze([]),
     playerEnabled: true,
     playerQueue: false,
+    playerLyrics: false,
     playerBackground: "glow",
+    playerColors: "cover",
     playerMotion: "drift",
     playerSpeed: 1,
     playerIntensity: 35,
     playerDim: 45,
+    playerScale: 100,
   });
 
   /** Visual player keys restored by "Reset visuals" (excludes playerEnabled). */
   const PLAYER_VISUAL_KEYS = Object.freeze([
     "playerBackground",
+    "playerColors",
     "playerMotion",
     "playerSpeed",
     "playerIntensity",
     "playerDim",
+    "playerScale",
   ]);
 
   /** Setting key → layout class. Boolean coerce/persist/dirty-check and content toggles share this. */
@@ -577,6 +586,8 @@
     DEFAULTS,
     PLAYER_BACKGROUNDS,
     PLAYER_BACKGROUND_LABELS,
+    PLAYER_COLORS,
+    PLAYER_COLORS_LABELS,
     PLAYER_MOTIONS,
     PLAYER_MOTION_LABELS,
     PLAYER_RANGES,

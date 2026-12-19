@@ -365,6 +365,109 @@ test("visual edits apply at once and write one partial, coalesced settings updat
   noErrors(errors);
 });
 
+test("the Visuals menu names the background, rests with Still and offers Reset only after a change", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  const menu = () =>
+    inPlayer(page, (root) => {
+      const node = root.querySelector(".editor");
+      return {
+        name: node.querySelector(".current").textContent,
+        reset: !node.querySelector(".reset").disabled,
+        speed: !node.querySelector("#scx-playerSpeed").disabled,
+        intensity: !node.querySelector("#scx-playerIntensity").disabled,
+        height: node.offsetHeight,
+        scrolls: node.scrollHeight > node.clientHeight,
+        focus: root.activeElement?.value,
+      };
+    });
+  const start = await menu();
+  assert.deepEqual({ ...start, height: 0 }, { name: "Glow", reset: false, speed: true, intensity: true, height: 0, scrolls: false, focus: "glow" });
+
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-bg"][value="blur"]').click());
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-motion"][value="still"]').click());
+  const still = await menu();
+  assert.deepEqual([still.name, still.reset, still.speed, still.intensity], ["Blurred artwork", true, false, false]);
+  assert.equal(still.height, start.height, "the menu keeps its height");
+
+  await inPlayer(page, (root) => root.querySelector(".reset").click());
+  assert.deepEqual(await menu(), start);
+
+  // A slider alone also makes Reset available, while it is still moving.
+  await inPlayer(page, (root) => {
+    const dim = root.querySelector("#scx-playerDim");
+    dim.value = "60";
+    dim.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.equal((await menu()).reset, true);
+  noErrors(errors);
+});
+
+test("Colors switches the background and motion between the cover and the theme, and follows the theme", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, theme: "midnight", playerBackground: "glow", playerMotion: "contours" } });
+  await openPlayer(page, 0);
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  const look = () =>
+    inPlayer(page, (root, host) => {
+      const light = root.querySelector(".light.on").style;
+      return {
+        glow: light.getPropertyValue("--c"),
+        ground: light.getPropertyValue("--ground"),
+        line: root.querySelector(".contours path").getAttribute("stroke"),
+        ink: getComputedStyle(root.querySelector(".title")).color,
+        themed: host.dataset.ink === "theme",
+      };
+    });
+  const pick = (id) => inPlayer(page, (root, _h, value) => root.querySelector(`input[name="scx-colors"][value="${value}"]`).click(), id);
+  assert.deepEqual(await inPlayer(page, (root) => [...root.querySelectorAll('input[name="scx-bg"]')].map((i) => i.value)), ["glow", "horizon", "blur", "image"]);
+  // Wait for the cover to be sampled, so the comparison below is with its colour.
+  await until(page, (root) => root.querySelector(".editor").style.getPropertyValue("--c"));
+  const cover = await look();
+  assert.equal(cover.themed, false);
+
+  await pick("theme");
+  const midnight = await look();
+  assert.deepEqual([midnight.glow, midnight.ground, midnight.ink, midnight.themed], ["255 90 31", "11 13 18", "rgb(245, 247, 251)", true]);
+  assert.notEqual(midnight.line, cover.line);
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerColors === "theme");
+
+  // Another theme, chosen while the player is open.
+  const setTheme = (settings) =>
+    page.evaluate((next) => {
+      window.__stub.externalSet("sync", { scxSettings: { ...window.__stub.stores.sync.scxSettings, ...next } });
+    }, settings);
+  await setTheme({ theme: "frost" });
+  await until(page, (root) => root.querySelector(".light.on").style.getPropertyValue("--c") === "58 140 255");
+  assert.notEqual((await look()).line, midnight.line);
+
+  // Spectrum too: its bars are the accent's blue, then the cover's purple. It repaints on its next frame.
+  const bars = (wanted) =>
+    until(
+      page,
+      (root, want) => {
+        const canvas = root.querySelector("canvas.winamp");
+        if (!canvas) {
+          return false;
+        }
+        const { data } = canvas.getContext("2d").getImageData(0, Math.round(canvas.height * 0.9), canvas.width, Math.round(canvas.height * 0.1));
+        const [r, g, b] = [0, 1, 2].map((k) => data.reduce((sum, v, i) => (i % 4 === k ? sum + v : sum), 0));
+        return want === "blue" ? b > g && g > r : r > g && b > g;
+      },
+      wanted
+    );
+  const setMotion = (id) => inPlayer(page, (root, _h, value) => root.querySelector(`input[name="scx-motion"][value="${value}"]`).click(), id);
+  await setMotion("spectrum");
+  await bars("blue");
+  await pick("cover");
+  await bars("purple");
+  await setMotion("contours");
+
+  await pick("cover");
+  assert.deepEqual(await look(), cover);
+  noErrors(errors);
+});
+
 test("changes from another tab apply without being written back", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
@@ -372,11 +475,12 @@ test("changes from another tab apply without being written back", async (t) => {
   const start = (await syncWrites(page)).length;
   await page.evaluate(() => {
     const current = window.__stub.stores.sync.scxSettings || {};
-    window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: "theme", playerMotion: "still" } });
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: "horizon", playerColors: "theme", playerMotion: "still" } });
   });
   await page.waitForTimeout(300);
   const ds = await inPlayer(page, (root) => ({ ...root.querySelector(".player").dataset }));
-  assert.equal(ds.bg, "theme");
+  assert.equal(ds.bg, "horizon");
+  assert.equal(ds.themed, "");
   assert.equal(ds.motion, "still");
   assert.equal((await syncWrites(page)).length, start + 1, "only the external write");
   noErrors(errors);
@@ -579,14 +683,15 @@ test("unknown duration, long duration and a disabled next button are shown hones
 test("all background × motion combinations render without errors", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
-  for (const bg of ["glow", "blur", "theme", "image"]) {
+  const setups = ["glow", "horizon", "blur", "image"].flatMap((bg) => ["cover", "theme"].map((colors) => [bg, colors]));
+  for (const [bg, colors] of setups) {
     for (const motion of ["still", "drift", "contours", "spectrum", "scope", "warp"]) {
       await page.evaluate(
-        ([b, m]) => {
+        ([b, c, m]) => {
           const current = window.__stub.stores.sync.scxSettings || {};
-          window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: b, playerMotion: m } });
+          window.__stub.externalSet("sync", { scxSettings: { ...current, playerBackground: b, playerColors: c, playerMotion: m } });
         },
-        [bg, motion]
+        [bg, colors, motion]
       );
       await page.waitForTimeout(150);
       const d = (await debug(page)).session.visuals;
@@ -619,10 +724,10 @@ test("contours are closed vector paths drawn at the full viewport size", async (
       box: [rect.width, rect.height],
     };
   });
-  assert.equal(lines.length, 8);
+  assert.equal(lines.length, 16);
   for (const [d, stroke] of lines) {
     assert.match(d, /^M[\d.-]+ [\d.-]+(Q[\d. -]+)+Z$/);
-    assert.match(stroke, /^rgba\(/);
+    assert.match(stroke, /^rgb\(/);
   }
   const viewport = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
   assert.deepEqual(box, viewport);
@@ -674,6 +779,62 @@ test("Winamp-style visuals paint, freeze on pause and release their canvas", asy
   await page.waitForTimeout(200);
   assert.equal(await inPlayer(page, (root) => root.querySelectorAll("canvas.winamp").length), 0);
   assert.equal((await debug(page)).session.visuals.winamp, null);
+  noErrors(errors);
+});
+
+test("one motion fades into the next and leaves nothing behind, also when switched quickly", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const setMotion = (motion, more = {}) =>
+    page.evaluate(
+      ([m, extra]) => {
+        const current = window.__stub.stores.sync.scxSettings || {};
+        window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: m, ...extra } });
+      },
+      [motion, more]
+    );
+  const stages = () =>
+    inPlayer(page, (root) =>
+      [...root.querySelectorAll(".motion-stage")].map((stage) => [
+        stage.querySelectorAll("canvas").length,
+        stage.querySelectorAll("svg").length,
+        stage.querySelectorAll(".pool").length,
+      ])
+    );
+  const settled = () => until(page, (root) => root.querySelectorAll(".motion-stage").length === 1);
+
+  await setMotion("warp");
+  await settled();
+  assert.deepEqual(await stages(), [[1, 0, 0]]);
+  for (const motion of ["spectrum", "drift", "scope", "drift", "contours", "warp", "contours", "drift"]) {
+    await setMotion(motion);
+  }
+  await settled();
+  assert.deepEqual(await stages(), [[0, 0, 4]]);
+  const visuals = (await debug(page)).session.visuals;
+  assert.equal(visuals.driftRunning, visuals.driftAnimations);
+  assert.equal(visuals.frameLoop, false);
+  assert.equal(visuals.winamp, null);
+
+  // Intensity changes how far the light travels, without restarting it.
+  const reach = () =>
+    inPlayer(page, (root) => {
+      const anim = root.querySelector(".pool").getAnimations().find((a) => a.effect.getKeyframes()[0].translate);
+      const [from, to] = anim.effect.getKeyframes().map((k) => parseFloat(k.translate));
+      return { span: to - from, time: anim.currentTime };
+    });
+  await setMotion("drift", { playerIntensity: 10 });
+  const low = await reach();
+  await setMotion("drift", { playerIntensity: 90 });
+  const high = await reach();
+  assert.ok(high.span > low.span * 1.5, `${low.span} → ${high.span}`);
+  assert.ok(high.time >= low.time);
+
+  // Reduced motion: no fade.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForTimeout(200);
+  await setMotion("contours");
+  assert.deepEqual(await stages(), [[0, 1, 0]]);
   noErrors(errors);
 });
 
@@ -729,7 +890,8 @@ test("Spectrum follows the playing audio through a silent side branch", async (t
   await page.waitForTimeout(1500);
   assert.equal((await visuals()).winampLive, true);
 
-  // The tallest bar sits at 1 kHz on the 40 Hz – 16 kHz log axis (about 54%).
+  // Bass at both edges, treble in the middle: from either edge to the centre is one
+  // 40 Hz – 16 kHz log axis, with 1 kHz about 54% of the way (the left one is found first).
   const tallest = await inPlayer(page, async (root) => {
     const canvas = root.querySelector("canvas.winamp");
     await new Promise(requestAnimationFrame);
@@ -743,7 +905,7 @@ test("Spectrum follows the playing audio through a silent side branch", async (t
     }
     return filled.indexOf(Math.max(...filled)) / width;
   });
-  assert.ok(Math.abs(tallest - Math.log(25) / Math.log(400)) < 0.04, `tallest bar at ${tallest}`);
+  assert.ok(Math.abs(tallest - Math.log(25) / Math.log(400) / 2) < 0.03, `tallest bar at ${tallest}`);
 
   // Leaving the Winamp visuals removes the analyser and never touches playback.
   await setMotion("drift");
@@ -903,12 +1065,11 @@ test("the queue toggle shows Next up, remembers the choice and restores SoundClo
   await until(page, settled);
   const before = await centre();
   await page.locator(".queue-toggle").click();
-  await until(page, (root) => root.querySelector(".queue-count").textContent === "12 tracks");
+  await until(page, (root) => root.querySelector(".queue-count").textContent === "9 tracks");
   await until(page, settled);
   assert.ok((await centre()) < before - 100, "the player moves up to make room");
   const rows = await queueRows(page);
-  const active = rows.find((row) => row.active);
-  assert.deepEqual(active, { index: 3, title: "Queued track 3", time: "3:14", active: true, liked: false });
+  assert.deepEqual([rows[0].index, rows[0].title, rows[0].active], [1, "Queued track 4", false], "starts after the playing track");
   assert.equal(await page.locator(".queue-toggle").getAttribute("aria-expanded"), "true");
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerQueue === true);
   await page.keyboard.press("Escape");
@@ -940,18 +1101,19 @@ test("a queue panel the user had open stays open after the player closes", async
 /** Every row position the panel shows has its track in it. */
 const queueFilled = (root) => {
   const list = root.querySelector(".queue-list");
-  const last = Number(root.querySelector(".queue-count").textContent.split(" ")[0]);
+  const last = Number(root.querySelector(".queue-row")?.getAttribute("aria-setsize") ?? NaN);
   const shown = new Set([...root.querySelectorAll(".queue-row")].map((li) => Number(li.getAttribute("aria-posinset"))));
-  const from = Math.floor(list.scrollTop / 56) + 1;
-  const to = Math.min(last, Math.ceil((list.scrollTop + list.clientHeight) / 56));
+  const from = Math.floor(list.scrollTop / 68) + 1;
+  const to = Math.min(last, Math.ceil((list.scrollTop + list.clientHeight) / 68));
   return to >= from && Array.from({ length: to - from + 1 }, (_, i) => from + i).every((n) => shown.has(n));
 };
 
-const playingRowVisible = (root) => {
-  const row = root.querySelector(".queue-row.active")?.getBoundingClientRect();
-  const list = root.querySelector(".queue-list").getBoundingClientRect();
-  return Boolean(row && row.top >= list.top - 1 && row.bottom <= list.bottom + 1);
-};
+/** The list starts with the track after the playing one, at the top. */
+const startsAfter = (root, playing) =>
+  root.querySelector(".queue-list").scrollTop === 0 &&
+  [...root.querySelectorAll(".queue-row")].some(
+    (li) => li.getAttribute("aria-posinset") === "1" && li.querySelector(".queue-title").textContent === `Queued track ${playing + 1}`
+  );
 
 /** Scroll offset and load count, once neither has changed for half a second. */
 const queueAtRest = (page) =>
@@ -973,7 +1135,7 @@ const queueAtRest = (page) =>
     return { top: list.scrollTop, native: native.scrollTop, loads: window.sim.queueLoads };
   });
 
-test("a queue opened mid-list shows the playing track, also with earlier tracks loaded above", async (t) => {
+test("a queue opened mid-list starts after the playing track, also with earlier tracks loaded above", async (t) => {
   for (const [size, active, base] of [[21, 9, 0], [200, 120, 0], [41, 23, 22], [65, 44, 43]]) {
     const { page, errors } = await setup(t);
     await page.evaluate(([n, at, above]) => window.sim.fillQueue(n, at, above), [size, active, base]);
@@ -981,15 +1143,16 @@ test("a queue opened mid-list shows the playing track, also with earlier tracks 
     await page.locator(".queue-toggle").click();
     await page.waitForFunction(() => window.sim.queueSettled);
     await until(page, queueFilled);
-    await until(page, playingRowVisible);
+    await until(page, startsAfter, active + 1);
     for (const row of await queueRows(page)) {
-      assert.equal(row.title, `Queued track ${row.index}`);
+      assert.equal(row.title, `Queued track ${row.index + active + 1}`);
     }
     assert.equal(await page.evaluate(() => window.sim.queueOwnScrolls), 10, "SoundCloud's opening scroll is left alone");
-    // SoundCloud moves its list later on: the player goes along.
+    // SoundCloud moves its list among played tracks: the player stays filled.
     await page.evaluate(() => (document.querySelector(".queue__scrollableInner").scrollTop = 0));
-    await until(page, (root) => root.querySelector(".queue-list").scrollTop === 0);
+    await queueAtRest(page);
     await until(page, queueFilled);
+    await until(page, startsAfter, active + 1);
     noErrors(errors);
   }
 });
@@ -999,14 +1162,15 @@ test("reaching either end of a paged queue loads once, keeps the place and never
   await openQueue(page, 40, 20);
   await page.waitForFunction(() => window.sim.queueSettled);
   await page.evaluate(() => (window.sim.queuePaged = true));
-  const total = () => inPlayer(page, (root) => root.querySelector(".queue-count").textContent);
+  const labels = () => inPlayer(page, (root) => [".queue-history", ".queue-count"].map((sel) => root.querySelector(sel).textContent));
+  await page.locator(".queue-history").click();
 
   await inPlayer(page, (root) => (root.querySelector(".queue-list").scrollTop = 0));
   await page.waitForFunction(() => window.sim.queueLoads === 1);
   let rest = await queueAtRest(page);
   assert.equal(rest.loads, 1, "one page per visit to the top");
-  assert.equal(rest.top, 20 * 56, "the first track stayed under the user's eyes");
-  assert.equal(await total(), "60 tracks");
+  assert.equal(rest.top, 20 * 68, "the first track stayed under the user's eyes");
+  assert.deepEqual(await labels(), ["Hide 40 played", "19 tracks"]);
   await until(page, queueFilled);
   assert.ok((await queueRows(page)).some((row) => row.index === 21 && row.title === "Queued track 1"));
 
@@ -1014,14 +1178,14 @@ test("reaching either end of a paged queue loads once, keeps the place and never
   await page.waitForFunction(() => window.sim.queueLoads === 2);
   rest = await queueAtRest(page);
   assert.equal(rest.loads, 2, "one page per visit to the bottom");
-  assert.equal(await total(), "80 tracks");
+  assert.deepEqual(await labels(), ["Hide 40 played", "39 tracks"]);
   await until(page, queueFilled);
 
   // Closing and reopening far from the playing track goes back to it.
   await page.evaluate(() => (window.sim.queuePaged = false));
   await page.locator(".queue-toggle").click();
   await page.locator(".queue-toggle").click();
-  await until(page, playingRowVisible);
+  await until(page, startsAfter, 21);
   await queueAtRest(page);
   await until(page, queueFilled);
   noErrors(errors);
@@ -1031,23 +1195,23 @@ test("scrolling a long queue shows the right tracks and plays the one clicked", 
   const { page, errors } = await setup(t);
   await openQueue(page, 200);
   await page.waitForFunction(() => window.sim.queueSettled);
-  for (const index of [120, 199, 40, 0]) {
-    await inPlayer(page, (root, _h, i) => (root.querySelector(".queue-list").scrollTop = i * 56), index);
+  for (const index of [120, 198, 40, 0]) {
+    await inPlayer(page, (root, _h, i) => (root.querySelector(".queue-list").scrollTop = i * 68), index);
     await until(
       page,
       (root, i) =>
         [...root.querySelectorAll(".queue-row")].some(
-          (li) => li.getAttribute("aria-posinset") === String(i + 1) && li.textContent.includes(`Queued track ${i + 1}`)
+          (li) => li.getAttribute("aria-posinset") === String(i + 1) && li.textContent.includes(`Queued track ${i + 2}`)
         ),
       index
     );
     for (const row of await queueRows(page)) {
-      assert.equal(row.title, `Queued track ${row.index}`);
+      assert.equal(row.title, `Queued track ${row.index + 1}`);
     }
   }
   assert.ok((await queueRows(page)).length < 20, "only the window is rendered");
   await page.locator(".queue-row", { hasText: "Queued track 3" }).locator(".queue-play").click();
-  await until(page, (root) => root.querySelector(".queue-row.active")?.textContent.includes("Queued track 3"));
+  await until(page, startsAfter, 3);
   assert.deepEqual(await queueLog(page), ["play:Queued track 3"]);
   noErrors(errors);
 });
@@ -1070,6 +1234,12 @@ const rowCentre = (page, position) =>
 
 async function dragRow(page, from, to) {
   await until(page, settled);
+  // Rows of an earlier drag, or of played tracks folding out, have slid into place.
+  await until(
+    page,
+    (root) =>
+      !root.querySelector(".queue.reordering") && [...root.querySelectorAll(".queue-row")].every((li) => !li.getAnimations().length)
+  );
   const a = await rowCentre(page, from);
   const b = await rowCentre(page, to);
   await page.mouse.move(a.x, a.y);
@@ -1090,12 +1260,12 @@ test("dragging a row reorders SoundCloud's queue and keeps the list in place", a
     await until(page, queueFilled);
     const { top } = await queueAtRest(page);
     const expected = Array.from({ length: 30 }, (_, i) => i + 1);
-    for (const [from, to] of [[14, 16], [15, 13], [13, 14]]) {
+    for (const [from, to] of [[2, 4], [3, 1], [1, 2]]) {
       await dragRow(page, from, to);
       assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".queue-row.dragging").length), 1);
       await page.mouse.up();
-      expected.splice(to - 1, 0, ...expected.splice(from - 1, 1));
-      const matches = async () => (await shownOrder(page)).every((row) => row === `${row.split(":")[0]}:${expected[row.split(":")[0] - 1]}`);
+      expected.splice(to + 11, 0, ...expected.splice(from + 11, 1));
+      const matches = async () => (await shownOrder(page)).every((row) => row === `${row.split(":")[0]}:${expected[Number(row.split(":")[0]) + 11]}`);
       assert.ok(await matches(), "the new order shows at once");
       assert.deepEqual(await nativeOrder(page), expected);
       const rest = await queueAtRest(page);
@@ -1113,6 +1283,7 @@ test("a queue drag can reach the first and last place", async (t) => {
   const { page, errors } = await setup(t);
   await openQueue(page, 8, 3);
   await page.waitForFunction(() => window.sim.queueSettled);
+  await page.locator(".queue-history").click();
   await inPlayer(page, (root) => (root.querySelector(".queue-list").scrollTop = 0));
   await until(page, queueFilled);
   await dragRow(page, 2, 1);
@@ -1134,7 +1305,7 @@ test("a queue drag scrolls at the edge and still finds its row far away", async 
   await openQueue(page, 120, 0);
   await page.waitForFunction(() => window.sim.queueSettled);
   await until(page, settled);
-  const a = await rowCentre(page, 2);
+  const a = await rowCentre(page, 1);
   const edge = await inPlayer(page, (root) => root.querySelector(".queue-list").getBoundingClientRect().bottom - 4);
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
@@ -1153,7 +1324,7 @@ test("a queue drag scrolls at the edge and still finds its row far away", async 
   const order = await nativeOrder(page);
   const at = order.indexOf(2);
   assert.ok(at > 28, `moved far down, to ${at}`);
-  assert.ok((await shownOrder(page)).includes(`${at + 1}:2`), "it shows where it was dropped");
+  assert.ok((await shownOrder(page)).includes(`${at}:2`), "it shows where it was dropped");
   await until(page, queueFilled);
   noErrors(errors);
 });
@@ -1170,18 +1341,15 @@ test("a queue drag can be cancelled, refused or not started", async (t) => {
   await page.mouse.up();
   assert.equal(await playerOpen(page), true, "Escape only ended the drag");
 
-  await dragRow(page, 1, 3);
-  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".dragging").length), 0, "the playing track stays");
-  await page.mouse.up();
   assert.deepEqual(await queueLog(page), []);
-  assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:1", "2:2", "3:3", "4:4"]);
+  assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:2", "2:3", "3:4", "4:5"]);
 
   await page.evaluate(() => (window.sim.queueRefusesDrops = true));
   await dragRow(page, 2, 4);
   await page.mouse.up();
   await until(page, (root) => !root.querySelector(".notice").hidden);
   assert.deepEqual(await nativeOrder(page), original);
-  assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:1", "2:2", "3:3", "4:4"], "the old order is back");
+  assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:2", "2:3", "3:4", "4:5"], "the old order is back");
 
   // Closing the player mid-drag leaves SoundCloud's queue whole.
   await dragRow(page, 2, 4);
@@ -1196,19 +1364,16 @@ test("Alt with the arrow keys moves the focused queue row", async (t) => {
   await openQueue(page, 20, 0);
   await page.waitForFunction(() => window.sim.queueSettled);
   await inPlayer(page, (root) => root.querySelector('.queue-play[tabindex="0"]').focus());
-  await page.keyboard.press("Alt+ArrowDown");
-  assert.deepEqual(await queueLog(page), [], "the playing track stays");
-  await page.keyboard.press("ArrowDown");
   for (let i = 0; i < 3; i += 1) await page.keyboard.press("Alt+ArrowDown");
   await page.keyboard.press("Alt+ArrowUp");
   assert.deepEqual((await nativeOrder(page)).slice(0, 5), [1, 3, 4, 2, 5]);
   await queueAtRest(page);
-  assert.deepEqual((await shownOrder(page)).slice(0, 5), ["1:1", "2:3", "3:4", "4:2", "5:5"]);
+  assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:3", "2:4", "3:2", "4:5"]);
   assert.equal(
     await inPlayer(page, (root) => root.activeElement.closest(".queue-row").querySelector(".queue-title").textContent),
     "Queued track 2"
   );
-  assert.match(await inPlayer(page, (root) => root.querySelector(".queue-live").textContent), /Queued track 2 moved to position 4 of 20/);
+  assert.match(await inPlayer(page, (root) => root.querySelector(".queue-live").textContent), /Queued track 2 moved to position 3 of 19/);
   noErrors(errors);
 });
 
@@ -1219,7 +1384,7 @@ test("the context menu likes, adds, removes and clears through SoundCloud", asyn
   const items = await inPlayer(page, (root) =>
     [...root.querySelectorAll(".menu-item")].map((button) => button.textContent)
   );
-  assert.deepEqual(items, ["Like", "Repost", "Share", "Add to Next up", "Add to Playlist", "Station", "Remove from Next up"]);
+  assert.deepEqual(items, ["Play next", "Like", "Repost", "Share", "Add to Next up", "Add to Playlist", "Station", "Remove from Next up"]);
   const fits = await inPlayer(page, (root) => {
     const box = root.querySelector(".menu").getBoundingClientRect();
     return box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth;
@@ -1229,9 +1394,9 @@ test("the context menu likes, adds, removes and clears through SoundCloud", asyn
   await until(page, (root) => root.querySelectorAll(".queue-row.liked").length === 1);
 
   await openRowMenu(page, "Queued track 2");
-  assert.equal(await inPlayer(page, (root) => root.querySelector(".menu-item").textContent), "Unlike");
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".menu-item")[1].textContent), "Unlike");
   await page.locator(".menu-item", { hasText: "Add to Next up" }).click();
-  await until(page, (root) => root.querySelector(".queue-count").textContent === "5 tracks");
+  await until(page, (root) => root.querySelector(".queue-count").textContent === "4 tracks");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "scx-player-host", "focus came back");
   assert.equal(await page.evaluate(() => document.querySelectorAll(".dropdownMenu").length), 0);
 
@@ -1239,16 +1404,221 @@ test("the context menu likes, adds, removes and clears through SoundCloud", asyn
   await page.locator(".queue-row", { hasText: "Queued track 3" }).click({ button: "right" });
   await page.locator(".menu-item", { hasText: "Remove" }).click();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  assert.ok(!(await queueRows(page)).some((row) => row.title === "Queued track 3"), "gone before the native animation ends");
-  await until(page, (root) => root.querySelector(".queue-count").textContent === "4 tracks");
+  assert.ok(!(await queueRows(page)).some((row) => row.title === "Queued track 3"), "gone at once");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".queue-count").textContent), "3 tracks");
   await page.locator(".queue-clear").click();
-  await until(page, (root) => root.querySelector(".queue-count").textContent === "1 track");
+  await until(page, (root) => root.querySelector(".queue-message strong")?.textContent === "Nothing next up");
+  assert.equal(await page.locator(".queue-clear").isVisible(), false);
+  await page.evaluate(() => window.__scxPlayer.controller.close());
   assert.deepEqual(await queueLog(page), [
     "like:Queued track 2",
     "add-next:Queued track 2",
     "remove:Queued track 3",
     "clear",
   ]);
+  noErrors(errors);
+});
+
+const undoText = (page) =>
+  inPlayer(page, (root) => {
+    const bar = root.querySelector(".queue-undo");
+    return bar.hidden ? null : bar.querySelector(".queue-undo-text").textContent;
+  });
+
+async function menuAction(page, title, label) {
+  await openRowMenu(page, title);
+  await page.locator(".menu-item", { hasText: label }).click();
+}
+
+test("removing and clearing can be undone, and reach SoundCloud only afterwards", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 12, 2);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  const before = (await shownOrder(page)).slice(0, 5);
+  assert.deepEqual(before, ["1:4", "2:5", "3:6", "4:7", "5:8"]);
+
+  await menuAction(page, "Queued track 5", "Remove");
+  assert.equal(await undoText(page), "Removed “Queued track 5”");
+  assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:4", "2:6", "3:7", "4:8"]);
+  await page.locator(".queue-undo-button").click();
+  assert.equal(await undoText(page), null);
+  assert.deepEqual((await shownOrder(page)).slice(0, 5), before);
+
+  await page.locator(".queue-clear").click();
+  assert.equal(await undoText(page), "Cleared 9 tracks");
+  await page.locator(".queue-undo-button").click();
+  await until(page, queueFilled);
+  assert.deepEqual((await shownOrder(page)).slice(0, 5), before);
+  assert.deepEqual(await queueLog(page), []);
+
+  // A second change sends the first; left alone, the offer ends by itself.
+  await menuAction(page, "Queued track 5", "Remove");
+  await menuAction(page, "Queued track 6", "Remove");
+  assert.deepEqual(await queueLog(page), ["remove:Queued track 5"]);
+  assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:4", "2:7", "3:8", "4:9"]);
+  await page.waitForFunction(() => window.sim.queueLog.length === 2, null, { timeout: 9000 });
+  await queueAtRest(page);
+  assert.deepEqual(await nativeOrder(page), [1, 2, 3, 4, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:4", "2:7", "3:8", "4:9"]);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".queue-count").textContent), "7 tracks");
+  assert.equal(await undoText(page), null);
+
+  // Dragging right after a removal still moves the row that was grabbed.
+  await menuAction(page, "Queued track 4", "Remove");
+  await dragRow(page, 2, 3);
+  await page.mouse.up();
+  await queueAtRest(page);
+  assert.deepEqual(await nativeOrder(page), [1, 2, 3, 7, 9, 8, 10, 11, 12]);
+  noErrors(errors);
+});
+
+test("a held-back removal is sent before it would be too late", async (t) => {
+  const actions = {
+    "skipping on": (page) => page.locator(".stage [aria-label='Next track']").click({ force: true }),
+    "scrolling away": (page) => inPlayer(page, (root) => (root.querySelector(".queue-list").scrollTop = 1e6)),
+    "hiding the queue": (page) => page.locator(".queue-toggle").click(),
+  };
+  for (const [name, act] of Object.entries(actions)) {
+    const { page, errors } = await setup(t);
+    await openQueue(page, 60);
+    await page.waitForFunction(() => window.sim.queueSettled);
+    await menuAction(page, "Queued track 3", "Remove");
+    assert.deepEqual(await queueLog(page), [], name);
+    await act(page);
+    await page.waitForFunction(() => window.sim.queueLog.includes("remove:Queued track 3"), null, { timeout: 2000 });
+    noErrors(errors);
+  }
+  // With the next track about to start there is no time to wait.
+  const { page, errors } = await setup(t);
+  await openQueue(page, 6);
+  await page.evaluate(() => window.sim.advance(window.sim.track.duration - window.sim.elapsed - 5));
+  await menuAction(page, "Queued track 3", "Remove");
+  assert.deepEqual(await queueLog(page), ["remove:Queued track 3"]);
+  assert.equal(await undoText(page), null);
+  noErrors(errors);
+});
+
+test("Play next moves a track up and back again", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 12, 2);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  const original = await nativeOrder(page);
+  await menuAction(page, "Queued track 7", "Play next");
+  assert.equal(await undoText(page), "“Queued track 7” plays next");
+  assert.deepEqual(await nativeOrder(page), [1, 2, 3, 7, 4, 5, 6, 8, 9, 10, 11, 12]);
+  await queueAtRest(page);
+  assert.deepEqual((await shownOrder(page)).slice(0, 3), ["1:7", "2:4", "3:5"]);
+  await page.locator(".queue-undo-button").click();
+  await queueAtRest(page);
+  assert.deepEqual(await nativeOrder(page), original);
+  assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:4", "2:5", "3:6", "4:7"]);
+  await openRowMenu(page, "Queued track 4");
+  assert.equal(await page.locator(".menu-item", { hasText: "Play next" }).isDisabled(), true, "it is next already");
+  noErrors(errors);
+});
+
+test("played tracks fold out above the playing one", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 30, 9);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  const history = page.locator(".queue-history");
+  assert.equal(await history.textContent(), "Show 9 played");
+  await history.click();
+  await until(page, (root) => root.querySelector(".queue-row.active .queue-title")?.textContent === "Queued track 10");
+  await queueAtRest(page);
+  await until(page, queueFilled);
+  const numbers = await inPlayer(page, (root) =>
+    [...root.querySelectorAll(".queue-row")]
+      .map((li) => [Number(li.getAttribute("aria-posinset")), li.querySelector(".queue-number").textContent])
+      .filter(([at]) => at >= 8 && at <= 12)
+      .sort((a, b) => a[0] - b[0])
+  );
+  assert.deepEqual(numbers, [[8, ""], [9, ""], [10, ""], [11, "1"], [12, "2"]]);
+  await dragRow(page, 10, 12);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".dragging").length), 0, "the playing track stays");
+  await page.mouse.up();
+  await history.click();
+  await queueAtRest(page);
+  await until(page, startsAfter, 10);
+  await until(page, queueFilled);
+  noErrors(errors);
+});
+
+test("played tracks slide in and out, and switch at once with reduced motion", async (t) => {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const smooth = reducedMotion === "no-preference";
+    const { page, errors } = await setup(t, { reducedMotion });
+    await openQueue(page, 30, 9);
+    await page.waitForFunction(() => window.sim.queueSettled);
+    await queueAtRest(page);
+    // Click and measure in one go, before any frame is drawn. Reduced motion
+    // turns every change into a 0.01 ms transition, which has to end first.
+    const toggle = () =>
+      inPlayer(page, async (root, host, wait) => {
+        const list = root.querySelector(".queue-list");
+        const top = () => {
+          const row = [...root.querySelectorAll(".queue-row:not(.queue-ghost)")].find(
+            (li) => li.querySelector(".queue-title").textContent === "Queued track 11"
+          );
+          return row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        };
+        const before = top();
+        root.querySelector(".queue-history").click();
+        if (wait) {
+          const rows = [...root.querySelectorAll(".queue-row")];
+          await Promise.allSettled(rows.flatMap((li) => li.getAnimations()).map((animation) => animation.finished));
+        }
+        return { moved: Math.round(top() - before), ghosts: root.querySelectorAll(".queue-ghost").length };
+      }, !smooth);
+    const atRest = (root) =>
+      !root.querySelector(".queue-ghost") && [...root.querySelectorAll(".queue-row")].every((li) => li.getAnimations().length === 0);
+
+    assert.deepEqual(await toggle(), { moved: smooth ? 0 : 204, ghosts: 0 }, `show, ${reducedMotion}`);
+    await until(page, atRest);
+    await queueAtRest(page);
+    await until(page, queueFilled);
+    assert.deepEqual(await toggle(), { moved: smooth ? 0 : -204, ghosts: smooth ? 3 : 0 }, `hide, ${reducedMotion}`);
+    await until(page, atRest);
+    await until(page, startsAfter, 10);
+
+    // Clicking again midway leaves nothing behind.
+    await toggle();
+    await toggle();
+    await until(page, atRest);
+    await queueAtRest(page);
+    await until(page, startsAfter, 10);
+    await until(page, queueFilled);
+    noErrors(errors);
+  }
+});
+
+test("a row grabbed while played tracks slide in stays under the pointer", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 30, 9);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  await queueAtRest(page);
+  const at = await inPlayer(page, (root) => {
+    root.querySelector(".queue-history").click();
+    const rows = [...root.querySelectorAll(".queue-row")];
+    for (const animation of rows.flatMap((li) => li.getAnimations())) {
+      animation.pause();
+      animation.currentTime = 40;
+    }
+    const box = rows.find((li) => li.querySelector(".queue-title").textContent === "Queued track 12").getBoundingClientRect();
+    return { x: box.left + 200, y: box.top + box.height / 2 };
+  });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y + 12, { steps: 3 });
+  const held = await inPlayer(page, (root) => {
+    const li = root.querySelector(".queue-row.dragging");
+    const box = li.getBoundingClientRect();
+    return { title: li.querySelector(".queue-title").textContent, centre: box.top + box.height / 2 };
+  });
+  assert.equal(held.title, "Queued track 12");
+  assert.ok(Math.abs(held.centre - at.y - 12) < 3, `held ${held.centre - at.y - 12}px off the pointer`);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
   noErrors(errors);
 });
 
@@ -1286,7 +1656,7 @@ test("the queue works from the keyboard and Escape closes the menu first", async
   }
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  await until(page, (root) => root.activeElement?.textContent === "Like");
+  await until(page, (root) => root.activeElement?.textContent === "Play next");
   await page.keyboard.press("ArrowUp");
   assert.equal(await inPlayer(page, (root) => root.activeElement.textContent), "Remove from Next up");
   await page.keyboard.press("Escape");
@@ -1297,7 +1667,7 @@ test("the queue works from the keyboard and Escape closes the menu first", async
   await page.keyboard.press("Enter");
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
-  await until(page, (root) => root.activeElement?.closest(".queue-row")?.textContent.includes("Queued track 14"));
+  await until(page, (root) => root.activeElement?.closest(".queue-row")?.textContent.includes("Queued track 15"));
   noErrors(errors);
 });
 
@@ -1427,6 +1797,458 @@ test("opening and closing with the queue on leaves nothing behind", async (t) =>
     assert.equal(await nativeQueueOpen(page), false);
   }
   noErrors(errors);
+});
+
+// ---------------------------------------------------------------------------
+// Lyrics
+
+const LRC = [0, 10, 20, 30, 40, 50, 60].map((s, i) => `[00:${String(s).padStart(2, "0")}.00] Line ${i}`).join("\n");
+const lyricsStub = (page, response, delay = 0) =>
+  page.evaluate(([r, d]) => Object.assign(window.__stub, { lyricsResponse: r, lyricsDelay: d }), [response, delay]);
+const lyricsMessages = (page) =>
+  page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-lyrics-fetch"));
+/** The lines in view (the list scrolls), the current one marked ">". */
+const lyricLines = (page) =>
+  inPlayer(page, (root) => {
+    const box = root.querySelector(".lyrics-lines").getBoundingClientRect();
+    return [...root.querySelectorAll(".lyrics-line")]
+      .filter((b) => {
+        const r = b.getBoundingClientRect();
+        const mid = (r.top + r.bottom) / 2;
+        return mid > box.top && mid < box.bottom;
+      })
+      .map((b) => (b.getAttribute("aria-current") ? `>${b.textContent}` : b.textContent));
+  });
+/** Waits for the scroll to bring exactly these lines into view. */
+async function linesInView(page, expected) {
+  let seen;
+  for (let i = 0; i < 60; i += 1) {
+    seen = await lyricLines(page);
+    if (JSON.stringify(seen) === JSON.stringify(expected)) {
+      break;
+    }
+    await page.waitForTimeout(50);
+  }
+  assert.deepEqual(seen, expected);
+}
+const lyricsSettled = (root) =>
+  [".player", ".fg", ".stage", ".art-wrap", ".lyrics"].every((sel) => root.querySelector(sel).getAnimations().every((a) => a instanceof CSSTransition));
+
+async function openLyrics(page, index = 1, response = { ok: true, synced: LRC, plain: null, instrumental: false }) {
+  await lyricsStub(page, response);
+  await openPlayer(page, index);
+  await page.locator(".lyrics-toggle").click();
+}
+
+test("the lyrics toggle asks once, follows the song five lines at a time and is remembered", async (t) => {
+  const { page, errors } = await setup(t);
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await openPlayer(page, 1);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-zone").hidden), true);
+  assert.deepEqual(await lyricsMessages(page), [], "nothing is asked while lyrics are off");
+  await page.locator(".lyrics-toggle").click();
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  assert.deepEqual(await lyricsMessages(page), [
+    { type: "scx-lyrics-fetch", title: "Short Track", artist: await text(page, ".artist"), durationSec: 134 },
+  ]);
+  await linesInView(page, [">Line 0", "Line 1", "Line 2", "Line 3", "Line 4"]);
+  await page.evaluate(() => window.sim.advance(25));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 2");
+  await linesInView(page, ["Line 1", ">Line 2", "Line 3", "Line 4", "Line 5"]);
+  await page.evaluate(() => window.sim.advance(40));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 6");
+  await linesInView(page, ["Line 5", ">Line 6"]);
+  assert.equal(await page.locator(".lyrics-toggle").getAttribute("aria-expanded"), "true");
+  assert.equal(await text(page, ".lyrics-foot"), "Lyrics from LRCLIB");
+  await until(page, lyricsSettled);
+  const foot = await inPlayer(page, (root) => {
+    const box = (sel) => root.querySelector(sel).getBoundingClientRect();
+    return { above: box(".lyrics-foot").top - box(".lyrics-lines").bottom, below: box(".lyrics").bottom - box(".lyrics-foot").bottom };
+  });
+  assert.ok(foot.above >= 32 && Math.abs(foot.below) < 1, `the source sits at the bottom of the panel ${JSON.stringify(foot)}`);
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerLyrics === true);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.click("[data-scx-player-launcher]");
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  assert.equal((await lyricsMessages(page)).length, 2, "a new player asks again; nothing is stored");
+  await page.locator(".lyrics-toggle").click();
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerLyrics === false);
+  noErrors(errors);
+});
+
+test("clicking a lyric line seeks there once", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await inPlayer(page, (root) => root.querySelectorAll(".lyrics-line")[3].click());
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 3");
+  await page.waitForTimeout(150);
+  const s = await sim(page);
+  assert.equal((await counts(page)).seek, 1);
+  assert.ok(Math.abs(s.elapsed - 30) <= 2, `elapsed ${s.elapsed}`);
+  await linesInView(page, ["Line 2", ">Line 3", "Line 4", "Line 5", "Line 6"]);
+  noErrors(errors);
+});
+
+test("lyrics and the queue take each other's place", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => window.sim.fillQueue(6));
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.locator(".queue-toggle").click();
+  await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
+  await until(page, (root) => root.querySelector(".lyrics-zone").hidden);
+  assert.equal(await page.locator(".lyrics-toggle").getAttribute("aria-expanded"), "false");
+  await page.waitForFunction(() => {
+    const s = window.__stub.stores.sync.scxSettings;
+    return s.playerQueue === true && s.playerLyrics === false;
+  });
+  await page.locator(".lyrics-toggle").click();
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await until(page, (root) => root.querySelector(".queue-zone").hidden);
+  assert.equal(await page.locator(".queue-toggle").getAttribute("aria-expanded"), "false");
+  assert.equal(await nativeQueueOpen(page), false);
+  await page.waitForFunction(() => {
+    const s = window.__stub.stores.sync.scxSettings;
+    return s.playerQueue === false && s.playerLyrics === true;
+  });
+  assert.equal((await lyricsMessages(page)).length, 1, "the same track is not asked for twice in one player");
+  noErrors(errors);
+});
+
+test("switching between the queue and lyrics never moves the player", async (t) => {
+  for (const [width, height] of [[1440, 900], [2000, 1251], [1280, 600], [390, 844]]) {
+    for (const [size, response] of [
+      [30, { ok: true, synced: LRC, plain: null, instrumental: false }],
+      [1, { ok: false, reason: "not-found" }], // nothing in either panel
+    ]) {
+      const { page, errors } = await setup(t, { viewport: { width, height } });
+      await page.evaluate((n) => window.sim.fillQueue(n), size);
+      await openLyrics(page, 1, response);
+      await until(page, lyricsSettled);
+      const box = (sel) => inPlayer(page, (root, _h, s) => root.querySelector(s).getBoundingClientRect().toJSON(), sel);
+      const lyricsBox = await box(".lyrics");
+      for (const [button, panel] of [[".queue-toggle", ".queue"], [".lyrics-toggle", ".lyrics"]]) {
+        // Every frame of the switch, and while the contents load.
+        const moved = await inPlayer(
+          page,
+          async (root, _h, sel) => {
+            const top = () => root.querySelector(".art-wrap").getBoundingClientRect().top;
+            const from = top();
+            root.querySelector(sel).click();
+            let most = 0;
+            for (const start = performance.now(); performance.now() - start < 700; ) {
+              most = Math.max(most, Math.abs(top() - from));
+              await new Promise((resolve) => requestAnimationFrame(resolve));
+            }
+            return most;
+          },
+          button
+        );
+        const now = await box(panel);
+        const at = JSON.stringify({ width, height, size, panel, moved, now, lyricsBox });
+        assert.ok(moved < 1, at);
+        assert.ok(Math.abs(now.top - lyricsBox.top) < 1 && Math.abs(now.height - lyricsBox.height) < 1, at);
+      }
+      noErrors(errors);
+    }
+  }
+});
+
+test("a track change reloads the lyrics and a late answer for the old track is dropped", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await lyricsStub(page, { ok: true, synced: "[00:00.00] Old and late", plain: null, instrumental: false }, 400);
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent.startsWith("Looking"));
+  await lyricsStub(page, { ok: true, synced: null, plain: "Plain one\n\nPlain two", instrumental: false });
+  await page.evaluate(() => window.sim.skip(-1));
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.waitForTimeout(500);
+  // Back on the first track: its remembered lyrics, not the late answer.
+  assert.equal((await lyricLines(page))[0], ">Line 0");
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length === 2);
+  assert.deepEqual(await lyricLines(page), ["Plain one", "Plain two"]);
+  assert.equal(await text(page, ".lyrics-foot"), "Lyrics from LRCLIB · not time-synced");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-line").disabled), true);
+  noErrors(errors);
+});
+
+test("missing lyrics, instrumentals and failures are said plainly; a failure can be retried", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page, 1, { ok: false, reason: "not-found" });
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent === "No lyrics found for this track.");
+  await lyricsStub(page, { ok: true, synced: null, plain: null, instrumental: true });
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent === "This track is instrumental.");
+  await lyricsStub(page, { ok: false, reason: "network" });
+  await page.evaluate(() => window.sim.load(0));
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent === "Lyrics couldn't be loaded.");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-retry").hidden), false);
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await inPlayer(page, (root) => root.querySelector(".lyrics-retry").click());
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-retry").hidden), true);
+  noErrors(errors);
+});
+
+test("the current word is lit, and a hand scroll is left alone for a moment", async (t) => {
+  const { page, errors } = await setup(t);
+  const synced = "[00:00.00] Zero\n[00:10.00] <00:10.00>One <00:12.00>two <00:14.00>three <00:16.00>\n" + LRC.split("\n").slice(2).join("\n");
+  await openLyrics(page, 1, { ok: true, synced, plain: null, instrumental: false });
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.evaluate(() => window.sim.advance(13));
+  await until(page, (root) => root.querySelector(".lyrics-word.now")?.textContent === "two");
+  assert.deepEqual(
+    await inPlayer(page, (root) => [...root.querySelectorAll(".lyrics-word")].map((w) => `${w.className.replace("lyrics-word", "").trim()}:${w.textContent}`)),
+    ["past:One", "now:two", ":three"]
+  );
+  assert.equal(await inPlayer(page, (root) => root.querySelector("[aria-current]").textContent), "One two three");
+  await linesInView(page, ["Zero", ">One two three", "Line 2", "Line 3", "Line 4"]);
+  // Scrolled by hand to the end: the next line does not pull the list back at once.
+  await page.locator(".lyrics-lines").hover();
+  await page.mouse.wheel(0, 600);
+  await until(page, (root) => root.querySelector(".lyrics-lines").scrollTop > 150);
+  await page.evaluate(() => window.sim.advance(10));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 2");
+  assert.ok(await inPlayer(page, (root) => root.querySelector(".lyrics-lines").scrollTop > 150));
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".lyrics-word").length), 2, "only the current line is split into words");
+  await page.waitForTimeout(3000);
+  await linesInView(page, ["One two three", ">Line 2", "Line 3", "Line 4", "Line 5"]);
+  noErrors(errors);
+});
+
+test("lyrics follow the audio's own position where it agrees with the bar", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => {
+    window.__audioTime = 9.2;
+    document.addEventListener("scx-audio-clock", () =>
+      document.dispatchEvent(new CustomEvent("scx-audio-time", { detail: window.__audioTime }))
+    );
+  });
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.evaluate(() => window.sim.advance(9));
+  // The bar says 0:09 and its guess would pass 0:10 within a second; the audio says 9.2s.
+  await page.waitForTimeout(1300);
+  assert.equal(await inPlayer(page, (root) => root.querySelector("[aria-current]").textContent), "Line 0");
+  // An audio position far from the bar is not believed.
+  await page.evaluate(() => (window.__audioTime = 80));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 1");
+  noErrors(errors);
+});
+
+test("the player keeps its place and size whatever the title", async (t) => {
+  const titles = ["A", "Two lines of a title that is long enough to wrap once on every window size", "Very long ".repeat(40).trim(), "W".repeat(300), "第三曲 · Третий трек 🎧 ประเทศไทย"];
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    for (const panel of [null, ".lyrics-toggle", ".queue-toggle"]) {
+      const { page, errors } = await setup(t, { viewport, reducedMotion: "reduce" });
+      await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+      await openPlayer(page, 1);
+      if (panel) {
+        await page.locator(panel).click();
+        // Open and at rest: the layout differs for a frame while it applies.
+        await until(page, (root) => {
+          const at = (sel) => getComputedStyle(root.querySelector(sel));
+          const open = root.querySelector(".player").matches(".lyrics-on, .queue-on");
+          const still = [".top", ".stage"].every((sel) => root.querySelector(sel).getAnimations().length === 0);
+          return open && still && at(".stage").paddingBottom === "0px";
+        });
+      }
+      let first;
+      for (const title of titles) {
+        await page.evaluate((value) => {
+          Object.assign(window.sim.track, { title: value, artist: value });
+          window.sim.q(".playbackSoundBadge").dataset.key = ""; // redraw the badge
+          window.sim.sync();
+        }, title);
+        await until(page, (root, want) => root.querySelector(".title").textContent === want, title);
+        const boxes = await inPlayer(page, async (root) => {
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return [".art-wrap", ".meta", ".title-row", ".rail", ".controls"].map((sel) => {
+            const { x, y, width, height } = root.querySelector(sel).getBoundingClientRect();
+            return [sel, x, y, width, height].join(" ");
+          });
+        });
+        first ??= boxes;
+        assert.deepEqual(boxes, first, JSON.stringify({ viewport, panel, title: title.slice(0, 30) }));
+        assert.equal(await inPlayer(page, (root) => root.querySelector(".title a").title), title, "the full title is in the tooltip");
+      }
+      noErrors(errors);
+    }
+  }
+});
+
+const scaleOf = (page) => inPlayer(page, (root) => Number(root.querySelector(".player").style.getPropertyValue("--scale")));
+
+test("the player size scales the player and its lyrics together and is saved", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await until(page, lyricsSettled);
+  const sizes = () =>
+    inPlayer(page, (root) =>
+      [".art-wrap", ".rail", ".lyrics-line", ".lyrics-toggle"].map((sel) => root.querySelector(sel).getBoundingClientRect().height)
+    );
+  const before = await sizes();
+  await inPlayer(page, (root) => {
+    const size = root.querySelector("#scx-playerScale");
+    size.value = "140";
+    size.dispatchEvent(new Event("input", { bubbles: true }));
+    size.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  // It eases there rather than jumping, and the stage and lyrics stay in step.
+  const steps = await inPlayer(page, async (root) => {
+    const seen = [];
+    for (let i = 0; i < 60; i += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      seen.push([root.querySelector(".stage"), root.querySelector(".lyrics-zone")].map((node) => node.currentCSSZoom));
+    }
+    return seen;
+  });
+  assert.ok(steps.filter(([stage]) => stage > 1.01 && stage < 1.39).length >= 3, JSON.stringify(steps));
+  assert.ok(steps.every(([stage, zone]) => Math.abs(stage - zone) < 0.01), JSON.stringify(steps));
+  await until(page, (root) => !root.querySelector(".player").classList.contains("sizing"));
+  (await sizes()).forEach((size, i) => assert.ok(Math.abs(size / before[i] - 1.4) < 0.02, `${i}: ${before[i]} -> ${size}`));
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerScale === 140);
+  // The lyrics still scroll to the right place.
+  await page.evaluate(() => window.sim.advance(35));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 3");
+  await linesInView(page, ["Line 2", ">Line 3", "Line 4", "Line 5", "Line 6"]);
+  await inPlayer(page, (root) => root.querySelector(".reset").click());
+  assert.equal(await scaleOf(page), 1);
+  noErrors(errors);
+});
+
+test("an enlarged player never outgrows the window", async (t) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, { width: 600, height: 900 }, { width: 390, height: 844 }]) {
+    const { page, errors } = await setup(t, { viewport, reducedMotion: "reduce", settings: { enabled: true, playerScale: 200 } });
+    await openLyrics(page);
+    await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+    await until(page, (root) => getComputedStyle(root.querySelector(".stage")).flexGrow === "0");
+    const box = await inPlayer(page, (root) => {
+      const fg = root.querySelector(".fg");
+      return {
+        scrollW: fg.scrollWidth,
+        clientW: fg.clientWidth,
+        scrollH: fg.scrollHeight,
+        clientH: fg.clientHeight,
+        hint: root.querySelector(".hint:not([hidden])")?.textContent,
+      };
+    });
+    const scale = await scaleOf(page);
+    const tag = JSON.stringify({ viewport, scale, box });
+    assert.ok(scale >= 1 && scale < 2, tag);
+    assert.ok(box.scrollW <= box.clientW, tag);
+    assert.ok(scale === 1 || box.scrollH <= box.clientH, tag);
+    assert.equal(box.hint, `This window has room for ${Math.floor(scale * 100)}%.`, tag);
+    noErrors(errors);
+  }
+  // Follows the window when it is resized.
+  const { page } = await setup(t, { settings: { enabled: true, playerScale: 150 } });
+  await openPlayer(page, 1);
+  assert.equal(await scaleOf(page), 1.5);
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await until(page, (root) => Number(root.querySelector(".player").style.getPropertyValue("--scale")) < 1.2);
+});
+
+test("a queue row lands where it is dropped in an enlarged player", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerScale: 140 } });
+  await openQueue(page, 8, 3);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  await page.locator(".queue-history").click();
+  await inPlayer(page, (root) => (root.querySelector(".queue-list").scrollTop = 0));
+  await until(page, queueFilled);
+  assert.equal(await scaleOf(page), 1.4);
+  await dragRow(page, 2, 4);
+  // The held row stays under the pointer.
+  const target = await inPlayer(page, (root) => {
+    const list = root.querySelector(".queue-list").getBoundingClientRect();
+    const row = root.querySelector(".queue-row.dragging").getBoundingClientRect();
+    return (row.top - list.top) / row.height;
+  });
+  assert.ok(Math.abs(target - 3) < 0.1, `row offset ${target}`);
+  await page.mouse.up();
+  assert.deepEqual(await nativeOrder(page), [1, 3, 4, 2, 5, 6, 7, 8]);
+  noErrors(errors);
+});
+
+test("lyrics ask for no frames while paused and leave nothing behind", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerLyrics: true, playerMotion: "none" } });
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await load(page, 1);
+  let baseline;
+  for (let i = 0; i < 4; i += 1) {
+    await page.click("[data-scx-player-launcher]");
+    await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+    await page.evaluate(() => window.__scxPlayer.controller.close());
+    await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+    const nodes = await page.evaluate(() => document.getElementsByTagName("*").length);
+    baseline ??= nodes;
+    assert.equal(nodes, baseline);
+  }
+  await page.click("[data-scx-player-launcher]");
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.evaluate(() => window.sim.toggle());
+  await page.waitForTimeout(200);
+  await page.evaluate(() => {
+    window.__raf = 0;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (fn) => {
+      window.__raf += 1;
+      return raf(fn);
+    };
+  });
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.__raf), 0, "paused: no frames");
+  await page.evaluate(() => window.sim.toggle());
+  await page.waitForFunction(() => window.__raf > 3);
+  await page.evaluate(() => window.__scxPlayer.controller.close());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.evaluate(() => (window.__raf = 0));
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.__raf), 0, "closed: no frames");
+  noErrors(errors);
+});
+
+test("the open lyrics fit every window size below the player", async (t) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, { width: 600, height: 900 }, { width: 390, height: 780 }]) {
+    const { page, errors } = await setup(t, { viewport, reducedMotion: "reduce" });
+    await lyricsStub(page, {
+      ok: true,
+      synced: LRC.replace("Line 0", "A very long lyric line that keeps going well past the width of a narrow window, on and on and on"),
+      plain: null,
+      instrumental: false,
+    });
+    await openPlayer(page, 1);
+    await page.locator(".lyrics-toggle").click();
+    await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+    const box = await inPlayer(page, (root) => {
+      const rect = (sel) => root.querySelector(sel).getBoundingClientRect();
+      const fg = root.querySelector(".fg");
+      return {
+        metaBottom: rect(".meta").bottom,
+        linesTop: rect(".lyrics-lines").top,
+        footBottom: rect(".lyrics-foot").bottom,
+        scrollH: fg.scrollHeight,
+        clientH: fg.clientHeight,
+        scrollW: fg.scrollWidth,
+        clientW: fg.clientWidth,
+        widest: Math.max(...[...root.querySelectorAll(".lyrics-line")].map((b) => b.getBoundingClientRect().right)),
+      };
+    });
+    const tag = JSON.stringify({ viewport, box });
+    assert.ok(box.linesTop >= box.metaBottom, tag);
+    assert.ok(box.scrollW <= box.clientW && box.widest <= viewport.width, tag);
+    assert.ok(box.footBottom <= box.scrollH + 1, tag);
+    if (viewport.height >= 900 && viewport.width >= 1024) {
+      assert.ok(box.scrollH <= box.clientH, tag);
+    }
+    noErrors(errors);
+  }
 });
 
 // ---------------------------------------------------------------------------

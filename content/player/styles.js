@@ -84,7 +84,7 @@
 .bg, .bg > * { position: absolute; inset: 0; pointer-events: none; }
 .bg { overflow: hidden; }
 .base { background: #070709; transition: background-color .6s ease; }
-.player[data-bg="theme"] .base {
+.player[data-themed] .base {
   background:
     radial-gradient(120% 90% at 18% 10%, color-mix(in srgb, var(--p-surface) 85%, transparent), transparent 62%),
     var(--p-bg);
@@ -102,15 +102,30 @@
 .light {
   --c: 255 85 0;
   --c2: 90 30 0;
+  --edge: 255 236 220;
+  --ground: 0 0 0;
   background:
     radial-gradient(46vmax 40vmax at 34% 30%, rgb(var(--c) / 78%), rgb(var(--c) / 30%) 42%, rgb(var(--c) / 8%) 68%, transparent 82%),
     radial-gradient(54vmax 44vmax at 76% 84%, rgb(var(--c2) / 70%), rgb(var(--c2) / 18%) 55%, transparent 78%);
 }
+/* Horizon: a low band of the chosen colour with a bright edge, a haze above and
+   clear ground between: black, or the theme's background. Tuned to look right under the default 45% dimming. The
+   grain hides banding in the ramps; it is black, so it never greys the black. */
+.light.horizon {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0 0 0 -.18'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+  background:
+    var(--grain),
+    radial-gradient(70% 15% at 50% 102%, rgb(var(--edge) / 34%), rgb(var(--edge) / 10%) 45%, transparent 80%),
+    radial-gradient(100% 42% at 50% 106%, rgb(var(--c)), rgb(var(--c) / 46%) 34%, rgb(var(--c) / 14%) 64%, transparent 92%),
+    radial-gradient(70% 34% at 50% -14%, rgb(var(--c2) / 34%), transparent 76%),
+    rgb(var(--ground));
+}
+.light.horizon.pale { --grain: linear-gradient(transparent, transparent); } /* black grain would show */
 .motion-layer { opacity: var(--intensity, .35); }
-.contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
+.motion-stage, .contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Quieter behind the artwork, title and waveform so they stay readable. */
 .winamp {
-  --quiet: linear-gradient(90deg, #000 calc(50% - 600px), rgb(0 0 0 / 40%) calc(50% - 400px), rgb(0 0 0 / 40%) calc(50% + 400px), #000 calc(50% + 600px));
+  --quiet: linear-gradient(90deg, #000 calc(50% - 600px * var(--scale, 1)), rgb(0 0 0 / 40%) calc(50% - 400px * var(--scale, 1)), rgb(0 0 0 / 40%) calc(50% + 400px * var(--scale, 1)), #000 calc(50% + 600px * var(--scale, 1)));
   -webkit-mask-image: var(--quiet);
   mask-image: var(--quiet);
 }
@@ -119,23 +134,24 @@
 }
 .pool {
   position: absolute;
-  width: 78vmax;
-  height: 78vmax;
-  left: calc(50% - 39vmax);
-  top: calc(50% - 39vmax);
+  width: var(--size);
+  height: var(--size);
+  left: calc(50% - var(--size) / 2);
+  top: calc(50% - var(--size) / 2);
   border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(var(--c, 255 255 255)), rgb(var(--c, 255 255 255) / 30%) 55%, transparent);
   will-change: transform, opacity;
 }
-.pool.a { background: radial-gradient(closest-side, rgb(var(--pa, 255 255 255) / 55%), rgb(var(--pa, 255 255 255) / 18%) 55%, transparent); }
-.pool.b { background: radial-gradient(closest-side, rgb(var(--pb, 255 255 255) / 45%), rgb(var(--pb, 255 255 255) / 12%) 55%, transparent); }
+/* Drift moves along the horizon instead of across the clear space above it. */
+.player[data-bg="horizon"] .pool { top: calc(100% + 17vmax - var(--size) / 2); }
+/* Quieter behind the player, where the lines appear. */
 .contours {
-  width: 100%;
-  height: 100%;
-  -webkit-mask-image: radial-gradient(70% 70% at 50% 45%, transparent 30%, #000 70%);
-  mask-image: radial-gradient(70% 70% at 50% 45%, transparent 30%, #000 70%);
+  --quiet: radial-gradient(70% 70% at 50% 50%, rgb(0 0 0 / 45%) 30%, #000 70%);
+  -webkit-mask-image: var(--quiet);
+  mask-image: var(--quiet);
 }
 .scrim { background: var(--scrim, #000); opacity: var(--dim, .45); transition: opacity .3s ease; }
-.legible { background: #000; opacity: var(--legible, 0); transition: opacity .6s ease; }
+.legible { background: var(--scrim, #000); opacity: var(--legible, 0); transition: opacity .6s ease; }
 
 /* Foreground */
 .fg {
@@ -217,13 +233,15 @@
 
 /* Positioned so the artwork shadow (a positioned sibling) paints beneath the text. */
 .meta { position: relative; flex: 1 1 360px; min-width: 0; max-width: 580px; }
-/* Two title lines are always reserved so the stage does not jump when a
-   one-line title follows a two-line one; short titles sit on the baseline. */
+/* The title always takes exactly two lines and the artist one, whatever the
+   text or script, so the player never moves between tracks. Short titles sit
+   on the baseline; longer ones are cut, with the full text in the tooltip. */
 .title-row {
   display: flex;
   align-items: flex-end;
   font-size: 17px;
-  min-height: calc(2 * 1.3em);
+  height: calc(2 * 1.3em);
+  overflow: hidden;
 }
 .title {
   margin: 0;
@@ -234,7 +252,8 @@
   font-weight: 600;
   overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 2;
+  max-height: calc(2 * 1.3em);
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -245,15 +264,16 @@
 }
 .title a:hover, .artist:hover { text-decoration: underline; text-underline-offset: 3px; }
 .artist {
-  display: inline-block;
+  display: block;
+  width: fit-content;
   max-width: 100%;
+  height: 1.4em;
   margin-top: 4px;
   color: var(--ink-muted);
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  vertical-align: top;
 }
 
 .seek { margin-top: 20px; }
@@ -346,19 +366,33 @@ button, .btn {
 .btn.play svg { width: 26px; height: 26px; }
 .btn.play:hover:not(:disabled) { background: var(--ink); transform: scale(1.04); }
 .btn.like[aria-pressed="true"] { color: var(--accent); }
-.btn.queue-toggle { margin-left: auto; box-shadow: inset 0 0 0 1px var(--ink-faint); }
+.btn.lyrics-toggle { margin-left: auto; }
+.btn.queue-toggle { margin-left: 8px; }
+.btn.lyrics-toggle, .btn.queue-toggle { box-shadow: inset 0 0 0 1px var(--ink-faint); }
+.btn.lyrics-toggle[aria-expanded="true"],
+.btn.lyrics-toggle[aria-expanded="true"]:hover,
 .btn.queue-toggle[aria-expanded="true"],
 .btn.queue-toggle[aria-expanded="true"]:hover { background: var(--ink); color: var(--paper); box-shadow: none; }
 
-/* Queue: the player moves up and the panel follows below it, centred together.
-   --block is their height with a full panel (artwork 220, gap 28, panel 460),
-   so the player does not move again when the rows arrive. 64px is the top bar. */
-.player.queue-on .fg { display: grid; grid-template-rows: auto auto minmax(280px, 1fr); }
-.player.queue-on .top { align-self: start; }
-.player.queue-on .stage { --block: 708px; padding: max(8px, calc((100vh - var(--block)) / 2 - 64px)) 24px 0; }
+/* Player size: the stage and the panel below it grow and shrink as one.
+   --scale is set by view.js from the Player size setting and the window. */
+.stage, .queue-zone, .lyrics-zone { zoom: var(--scale, 1); }
+/* Only while the setting changes: opening and window resizes are immediate. */
+.player.sizing .stage, .player.sizing .queue-zone, .player.sizing .lyrics-zone { transition: zoom .38s var(--enter); }
+.player.sizing .top { transition: margin-bottom .38s var(--enter); }
+
+/* Queue and lyrics: the player moves up and the panel follows below it, centred
+   together. Both panels take the same box, so the player stays where it is when
+   one replaces the other and when their contents arrive or run out.
+   --block is the height of it all (artwork 220, gap 28, panel 460); 64px is the
+   top bar. The space sits on the top bar, outside the scaled stage. */
+.player:is(.queue-on, .lyrics-on) .fg { display: grid; grid-template: auto auto minmax(280px, 1fr) / minmax(0, 1fr); }
+.player:is(.queue-on, .lyrics-on) .top { --block: 708px; align-self: start; margin-bottom: max(8px, calc((100vh - var(--block) * var(--scale, 1)) / 2 - 64px)); }
+.player:is(.queue-on, .lyrics-on) .stage { flex: 0 0 auto; padding: 0 24px; }
 /* The details wrap below the artwork here. */
-@media (max-width: 675px) { .player.queue-on .stage { --block: 940px; } }
-.queue-zone {
+.player.stacked:is(.queue-on, .lyrics-on) .top { --block: 940px; }
+.queue-zone, .lyrics-zone {
+  box-sizing: border-box;
   min-height: 0;
   width: 100%;
   max-width: 896px;
@@ -366,55 +400,146 @@ button, .btn {
   padding: 28px 24px 24px;
   overflow: clip; /* the panel glides in from below without adding scroll area */
 }
+/* The queue is not taller than SoundCloud's own list, which only draws its visible rows. */
+.queue, .lyrics { display: flex; flex-direction: column; height: min(100%, 460px); }
 /* Closing: held at its old place (set inline) while it fades. Fixed, so it
    neither takes space nor extends the scroll area. */
-.queue-zone.leaving { position: fixed; max-width: none; margin: 0; overflow: visible; }
-.queue {
+.queue-zone.leaving, .lyrics-zone.leaving { position: fixed; max-width: none; margin: 0; overflow: visible; }
+
+/* Lyrics: a short scrolling list at the top of the box it shares with the queue,
+   their source at the bottom.
+   The list shows five lines: four rows and the taller current one. */
+.lyrics { --rise: 12px; animation: fade-in .3s ease-out, rise-in .42s var(--enter); text-align: center; }
+.lyrics-lines {
   display: flex;
   flex-direction: column;
-  /* Not taller than SoundCloud's own list, which only draws its visible rows. */
-  max-height: min(100%, 460px);
-  overflow: hidden;
-  border-radius: var(--radius);
-  border: 1px solid var(--ink-faint);
-  background: color-mix(in srgb, var(--paper) 72%, transparent);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  height: 202px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  list-style: none;
+  --end: 0px;
+  -webkit-mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - var(--end) - 6px), transparent calc(100% - var(--end)));
+  mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - var(--end) - 6px), transparent calc(100% - var(--end)));
+}
+/* Room for the last line to reach its place, second from the top. */
+.lyrics-lines::after { content: ""; flex: 0 0 106px; }
+/* Without a taller current line a sixth one would show, cut in half. */
+.lyrics-lines:not(:has(.current)) { --end: 23px; }
+/* The upcoming lines get darker one by one. The fade belongs to the place, not
+   the line, so each brightens as it glides up. 112px is the middle of the first
+   upcoming line. Unsynced text has no current line and stays even. */
+.lyrics[data-status="synced"] .lyrics-lines {
+  --fade: linear-gradient(transparent, #000 6px, #000 112px, rgb(0 0 0 / 32%) calc(100% - var(--end) - 12px), transparent calc(100% - var(--end)));
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
+.lyrics-lines li { flex: 0 0 auto; max-width: 100%; }
+/* Row heights are fixed: lyrics-view.js counts rows to place the scroll. */
+.lyrics-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--ink-muted);
+  transition: color .3s ease, height .3s var(--enter), font-size .3s var(--enter);
+}
+.lyrics-text { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lyrics-line:disabled { cursor: default; }
+.lyrics-line:hover:not(:disabled) { color: var(--ink); }
+.sung .lyrics-line { color: color-mix(in srgb, var(--ink) 30%, transparent); }
+.current .lyrics-line {
+  height: 58px;
+  font-size: clamp(20px, 1.7vw, 22px);
+  font-weight: 700;
+  color: var(--ink);
+}
+.current .lyrics-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  text-wrap: balance;
+}
+/* The current line's words: the one being sung is lit, sung ones settle. */
+.lyrics-word { color: color-mix(in srgb, var(--ink) 46%, transparent); transition: color .18s ease; }
+.lyrics-word.past { color: color-mix(in srgb, var(--ink) 80%, transparent); }
+.lyrics-word.now { color: var(--ink); }
+.lyrics-message { flex: none; display: grid; place-items: center; height: 202px; margin: 0; font-size: 14px; color: var(--ink-muted); }
+.lyrics-retry {
+  flex: none;
+  align-self: center;
+  height: 44px;
+  margin-top: -56px; /* inside the message's box */
+  padding: 0 18px;
+  border-radius: 22px;
+  box-shadow: inset 0 0 0 1px var(--ink-faint);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.lyrics-retry:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.lyrics-foot { flex: none; margin: auto 0 0; font-size: 12px; color: var(--ink-muted); }
+/* No panel of its own: the rows lie on the backdrop. They reach out past the
+   player on both sides (--out), so their contents line up with the artwork. */
+.queue {
+  --out: 16px;
+  position: relative;
+  margin: 0 calc(-1 * var(--out));
 }
 .queue-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 2px 8px 2px 20px;
-  border-bottom: 1px solid var(--ink-faint);
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 0 4px 0 var(--out);
+  white-space: nowrap;
 }
-.queue-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
-.queue-count { font-size: 12px; color: var(--ink-muted); }
-.queue-clear {
-  margin-left: auto;
-  height: 36px;
+.queue-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.queue-count { margin-right: auto; font-size: 13px; color: var(--ink-muted); }
+.queue-link {
+  height: 44px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--ink-muted);
 }
-.queue-clear:hover:not(:disabled) { color: var(--ink); }
-.queue-clear:disabled { opacity: .4; cursor: default; }
-.queue-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.queue-history + .queue-clear { margin-left: -12px; }
+.queue-link:hover { color: var(--ink); }
+.queue-list { --above: 0px; --below: 0px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.queue-list.more-above { --above: 24px; }
+.queue-list.more-below { --below: 48px; }
+.queue-list.more-above, .queue-list.more-below {
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+  mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+}
 .queue-rows { position: relative; margin: 0; padding: 0; list-style: none; }
 .queue-row {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 56px;
+  height: 68px; /* ROW in queue-view.js */
   display: flex;
   align-items: center;
   padding: 0 8px 0 0;
+  border-radius: 10px;
 }
 .queue-row:hover, .queue-row.menu-open { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.queue-row.active { background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .queue-row.played .queue-art, .queue-row.played .queue-title { opacity: .62; }
 .queue-play {
   flex: 1;
@@ -422,8 +547,8 @@ button, .btn {
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 12px 0 20px;
+  gap: 18px;
+  padding: 0 12px 0 var(--out);
   text-align: left;
 }
 .queue-play:disabled { cursor: default; }
@@ -431,8 +556,8 @@ button, .btn {
   flex: none;
   display: grid;
   place-items: center;
-  min-width: 20px;
-  font-size: 12px;
+  min-width: 24px;
+  font-size: 13px;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -461,24 +586,24 @@ button, .btn {
 .queue-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .queue-art {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   overflow: hidden;
   border-radius: var(--radius-sm);
   background: var(--ink-faint);
 }
 .queue-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.queue-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.queue-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .queue-title, .queue-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.3; }
-.queue-title { font-size: 13px; font-weight: 600; }
+.queue-title { font-size: 14px; font-weight: 600; }
 .queue-artist { font-size: 12px; color: var(--ink-muted); }
 .queue-row.active .queue-title { color: var(--accent); }
 /* An accent on a light theme surface can be too faint for small text. */
 :host([data-ink="theme"]) .queue-row.active .queue-title { color: var(--ink); }
-.queue-liked { display: none; flex: none; width: 15px; height: 15px; margin-right: 10px; color: var(--accent); }
+.queue-liked { display: none; flex: none; width: 15px; height: 15px; margin-right: 16px; color: var(--accent); }
 .queue-row.liked .queue-liked { display: block; }
-.queue-time { flex: none; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.btn.queue-more { flex: none; width: 40px; height: 40px; margin-left: 4px; color: var(--ink-muted); }
+.queue-time { flex: none; font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.btn.queue-more { flex: none; width: 44px; height: 44px; margin-left: 8px; color: var(--ink-muted); }
 .queue-row.menu-open .queue-more { color: var(--accent); }
 @media (hover: hover) {
   .queue-more { opacity: 0; }
@@ -487,16 +612,42 @@ button, .btn {
 .queue-play:focus-visible { outline-offset: -3px; border-radius: var(--radius-sm); }
 .btn.queue-more:focus-visible { outline-offset: -2px; }
 .queue-message {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 32px 24px 36px;
+  padding: 0 24px 60px; /* the undo bar fits below the text */
   text-align: center;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-muted);
 }
-.queue-message strong { font-size: 14px; font-weight: 600; color: var(--ink); }
+.queue-message strong { font-size: 15px; font-weight: 600; color: var(--ink); }
+.queue-undo {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(440px, calc(100% - 24px));
+  height: 48px;
+  margin: 0 auto;
+  padding: 0 4px 0 18px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  animation: fade-in .16s ease-out;
+}
+.queue-undo-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.queue-undo-button { flex: none; height: 40px; padding: 0 14px; border-radius: 10px; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.queue-undo-button:focus-visible { outline-color: var(--paper); outline-offset: -3px; }
 
 .menu {
   position: absolute;
@@ -597,7 +748,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   max-height: calc(100% - 82px);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 14px 16px 16px;
+  padding: 8px 16px;
   border-radius: var(--radius);
   background: rgb(14 14 18 / 98%);
   -webkit-backdrop-filter: blur(18px);
@@ -611,12 +762,22 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   --ink-faint: rgb(245 245 247 / 22%);
   --focus: #ffffff;
 }
-.editor-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.editor h2 { margin: 0; font-size: 15px; font-weight: 700; }
-.editor fieldset { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
-.editor legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--ink-muted); text-transform: uppercase; letter-spacing: .06em; }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.choices.motion { grid-template-columns: repeat(3, 1fr); }
+.editor-head { display: flex; align-items: center; gap: 4px; height: 44px; margin: 0 -12px 4px 0; }
+.editor h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 700; }
+.editor-head .btn svg { width: 20px; height: 20px; }
+.editor fieldset { border: 0; margin: 0 0 4px; padding: 0; min-width: 0; }
+.editor legend { float: left; padding: 0; font-size: 13px; line-height: 18px; font-weight: 600; }
+.editor .current { display: block; text-align: right; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+/* Colors: one choice for the background and the motion together. */
+.palette { display: grid; grid-template-columns: 90px 1fr 1fr; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 13px; font-weight: 600; }
+.palette .choice .card { flex-direction: row; align-items: center; justify-content: center; height: 36px; border-radius: var(--radius-sm); background: rgb(255 255 255 / 5%); font-weight: 400; }
+.palette .choice:hover .card, .palette .choice input:checked + .card { background: rgb(255 255 255 / 10%); }
+.palette .choice .label { font-size: 12px; line-height: 15px; }
+.swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(255 255 255 / 28%); }
+.swatch-cover { background: linear-gradient(135deg, rgb(var(--c, 255 85 0)) 50%, rgb(var(--c, 255 85 0) / 35%) 50%); }
+.swatch-theme { background: linear-gradient(135deg, var(--p-accent) 50%, var(--p-bg) 50%); }
+.choices { clear: both; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }
+.choices.motion { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .choice { position: relative; display: block; cursor: pointer; }
 .choice input {
   position: absolute;
@@ -625,58 +786,64 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   height: 1px;
   pointer-events: none;
 }
-.choice .card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid rgb(255 255 255 / 12%);
-  background: rgb(255 255 255 / 4%);
-}
-.choice:hover .card { background: rgb(255 255 255 / 8%); }
-.choice input:checked + .card { border-color: #f5f5f7; box-shadow: inset 0 0 0 1px #f5f5f7; }
-.choice input:focus-visible + .card { outline: 2px solid var(--focus); outline-offset: 2px; }
-.choice .label { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 13px; }
-.choice .check { width: 16px; height: 16px; opacity: 0; }
-.choice input:checked + .card .check { opacity: 1; }
+.choice .card { display: flex; flex-direction: column; gap: 7px; text-align: center; color: var(--ink-muted); }
+.choice .label { font-size: 11px; line-height: 14px; }
+.choice:hover .card, .choice input:checked + .card { color: var(--ink); }
+/* Selected: a white ring on the thumbnail or tile. Keyboard focus adds one outside it. */
+.choice input:checked + .card .thumbnail, .palette .choice input:checked + .card, .motion .choice input:checked + .card { box-shadow: 0 0 0 2px var(--ink); }
+.choice input:focus-visible + .card .thumbnail, .palette .choice input:focus-visible + .card, .motion .choice input:focus-visible + .card { outline: 2px solid var(--focus); outline-offset: 4px; }
 .thumbnail {
   position: relative;
-  height: 54px;
-  border-radius: calc(var(--radius-sm) - 2px);
+  height: 48px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   background: #0b0b0e;
 }
 .thumbnail canvas, .thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .thumb-glow { background: radial-gradient(70% 90% at 30% 35%, rgb(var(--c, 255 85 0) / 70%), transparent 70%), #08080a; }
+.thumb-horizon { background: radial-gradient(90% 70% at 50% 110%, rgb(var(--c, 255 85 0) / 80%), transparent 80%), #000; }
 .thumb-blur img { filter: blur(6px) brightness(.7); transform: scale(1.25); }
-.thumb-theme { background: radial-gradient(90% 90% at 20% 10%, var(--p-surface), transparent 65%), var(--p-bg); }
-.thumb-theme::after {
-  content: "";
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--p-accent);
-}
-.thumb-image.empty { display: grid; place-items: center; border: 1px dashed rgb(255 255 255 / 28%); color: var(--ink-muted); font-size: 11px; }
-.choices.motion .card { align-items: center; padding: 8px 4px; text-align: center; }
-.choices.motion svg.glyph { width: 26px; height: 26px; color: var(--ink-muted); }
-.field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; margin-bottom: 10px; font-size: 13px; }
-.field output { font-variant-numeric: tabular-nums; color: var(--ink-muted); font-size: 12px; }
-.field input { grid-column: 1 / -1; }
-.hint { margin: -4px 0 12px; font-size: 12px; line-height: 1.45; color: var(--ink-muted); }
-.reset {
-  width: 100%;
-  padding: 9px 12px;
+[data-colors="theme"] .thumb-glow { background: radial-gradient(70% 90% at 30% 35%, color-mix(in srgb, var(--p-accent) 70%, transparent), transparent 70%), var(--p-bg); }
+[data-colors="theme"] .thumb-horizon { background: radial-gradient(90% 70% at 50% 110%, color-mix(in srgb, var(--p-accent) 80%, transparent), transparent 80%), var(--p-bg); }
+[data-colors="theme"] .thumb-blur { isolation: isolate; background: var(--p-accent); }
+[data-colors="theme"] .thumb-blur img { filter: blur(6px) grayscale(1); mix-blend-mode: multiply; }
+[data-pale] [data-colors="theme"] .thumb-blur img { mix-blend-mode: screen; }
+/* A thin edge, so dark thumbnails stand out from the panel. */
+.thumbnail::before { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%); }
+.thumb-image.empty { display: grid; place-items: center; background: rgb(255 255 255 / 7%); }
+.thumb-image.empty svg { width: 18px; height: 18px; }
+.motion .card {
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 54px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgb(255 255 255 / 16%);
-  font-size: 13px;
-  font-weight: 600;
+  background: rgb(255 255 255 / 5%);
 }
-.reset:hover { background: rgb(255 255 255 / 8%); }
+.motion .choice:hover .card, .motion .choice input:checked + .card { background: rgb(255 255 255 / 10%); }
+.motion .glyph { width: 22px; height: 22px; }
+.motion .label { font-size: 12px; line-height: 15px; }
+.field { display: grid; grid-template-columns: 90px minmax(0, 1fr) 46px; align-items: center; gap: 8px; height: 40px; font-size: 13px; }
+.field output { font-variant-numeric: tabular-nums; text-align: right; color: var(--ink-muted); font-size: 12px; }
+.field.off { opacity: .38; }
+/* --at is the value and --rest the default, both 0–1; a tick marks the default. */
+.field input {
+  --at: .5;
+  --rest: .5;
+  --fill: calc(8px + (100% - 16px) * var(--at));
+  height: 100%;
+  background: linear-gradient(rgb(255 255 255 / 45%), rgb(255 255 255 / 45%)) calc(7px + (100% - 14px) * var(--rest)) 50% / 2px 10px no-repeat;
+}
+.field input::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6px; box-shadow: 0 0 0 3px rgb(14 14 18); }
+.field input:disabled { cursor: default; }
+/* A rule sets Motion apart from Background, and the player size from both. */
+.field + fieldset { margin-top: 8px; padding-top: 12px; border-top: 1px solid rgb(255 255 255 / 10%); }
+.field:has(#scx-playerScale) { height: 49px; margin-top: 8px; padding-top: 4px; border-top: 1px solid rgb(255 255 255 / 10%); }
+.hint { margin: 8px 0 4px; font-size: 12px; line-height: 1.45; color: var(--ink-muted); text-wrap: pretty; }
+.field + .hint { margin: 0 0 8px; }
+.reset { height: 44px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 13px; color: var(--ink-muted); }
+.reset:hover:not(:disabled) { color: var(--ink); }
+.reset:disabled { opacity: .4; cursor: default; }
 
 @media (max-height: 640px) {
   .top { min-height: 52px; padding: 8px 14px; }
@@ -685,11 +852,12 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 @media (max-width: 560px) {
   .top { padding: 8px 10px; min-height: 52px; }
   .stage { padding: 0 20px 24px; }
-  .queue-zone { padding: 20px 12px 12px; }
-  .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 56%; }
+  .queue-zone, .lyrics-zone { padding: 20px 20px 12px; }
+  .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 72%; }
+  .field { height: 44px; }
 }
 @media (max-width: 720px) and (min-width: 561px) {
-  .editor { top: auto; bottom: 12px; max-height: 60%; }
+  .editor { top: auto; bottom: 12px; max-height: 72%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -699,6 +867,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   }
 }
 @media (forced-colors: active) {
+  .choice input:checked + .card .thumbnail, .palette .choice input:checked + .card, .motion .choice input:checked + .card { outline: 2px solid Highlight; }
   .btn.play { border: 1px solid ButtonText; }
   .wave { forced-color-adjust: none; }
   .wave::before { background: GrayText; }

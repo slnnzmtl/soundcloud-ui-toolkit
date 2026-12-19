@@ -29,6 +29,8 @@
   const STALE_ART_MS = 700;
   const SEEK_CONFIRM_MS = 2500;
   const QUEUE_READY_MS = 3000;
+  /** Longer than queue-view.js holds a removal back for Undo. */
+  const QUEUE_UNDO_MARGIN_S = 9;
   const PROMPT_CHECK_DELAYS_MS = [150, 700, 1600];
   const SAMPLE_SIZE = 24;
   const COLOR_CACHE_LIMIT = 24;
@@ -264,10 +266,11 @@
 
       const ui = NS.createView({
         document: doc,
-        labels: { backgrounds: S.PLAYER_BACKGROUND_LABELS, motions: S.PLAYER_MOTION_LABELS },
+        labels: { backgrounds: S.PLAYER_BACKGROUND_LABELS, colors: S.PLAYER_COLORS_LABELS, motions: S.PLAYER_MOTION_LABELS },
         onIntent: dispatch,
         onVisualChange,
         onResetVisuals,
+        visualDefaults: pickVisual(S.DEFAULTS),
         onClose: () => close("button"),
         onToggleFullscreen: toggleFullscreen,
         onNavigate: (target) => {
@@ -277,21 +280,43 @@
           }
         },
         onQueueToggle: (open) => {
+          if (open) {
+            setLyrics(false);
+            pendingPatch.playerLyrics = false;
+          }
           setQueue(open);
           pendingPatch.playerQueue = open;
           flushWrites();
         },
+        onLyricsToggle: (open) => {
+          if (open) {
+            setQueue(false);
+            pendingPatch.playerQueue = false;
+          }
+          setLyrics(open);
+          pendingPatch.playerLyrics = open;
+          flushWrites();
+        },
+        onLyricsRetry: () => lyrics.load(lyricsTrack, true),
         onQueueAction,
         onQueueMove: async (row, to) => {
           const result = await queue.move(row, to);
           if (!closed && (result === "unavailable" || result === "failed")) {
             ui.showNotice("SoundCloud didn't move that track.");
           }
+          return result === "dispatched";
         },
         onQueueClear: () => {
-          if (queue.clear() !== "dispatched") {
+          const done = queue.clear() === "dispatched";
+          if (!done) {
             ui.showNotice("The queue can't be cleared right now.");
           }
+          return done;
+        },
+        // Near its end the next track would start before a held-back change is sent.
+        canQueueWait: () => {
+          const { durationSec, elapsedSec } = adapter ? adapter.readSnapshot() : {};
+          return Number.isFinite(durationSec) && durationSec - elapsedSec > QUEUE_UNDO_MARGIN_S;
         },
         onQueueScroll: (top) => queue.scrollTo(top),
       });
@@ -337,22 +362,119 @@
       async function onQueueAction(action, id) {
         const result = await queue.dispatch(action, id);
         if (closed || result === "cancelled") {
-          return;
+          return result === "dispatched";
         }
         if (result === "popup") {
           // SoundCloud asks something in its own popup: hand the page back.
           close("native-popup");
-          return;
+          return true;
         }
         if (result === "unavailable" || result === "failed") {
           ui.showNotice("SoundCloud didn't accept that action.");
         } else if (action === "station") {
           close("navigate");
-          return;
+          return true;
         } else if (action === "add-next") {
           ui.showNotice("Added to Next up.");
         }
         schedulePromptChecks();
+        return result === "dispatched";
+      }
+
+      // --- Lyrics ---------------------------------------------------------------
+
+      const lyrics = NS.createLyrics({
+        onChange: (state) => {
+          ui.renderLyrics(state);
+          syncLyricsClock();
+        },
+      });
+      let lyricsOpen = false;
+      /** The track the shown lyrics belong to. */
+      let lyricsTrack = null;
+      let lyricsFrame = 0;
+      /** How far the audio's position may sit from the bar's and still be believed. */
+      const LYRICS_CLOCK_SLACK_SEC = 1.5;
+      let lastSnap = initialSnap;
+
+      function setLyrics(open, animate = true) {
+        if (open === lyricsOpen) {
+          return;
+        }
+        lyricsOpen = open;
+        ui.setLyricsOpen(open, animate);
+        if (open) {
+          loadLyrics(lastSnap);
+        } else {
+          lyricsTrack = null;
+          lyrics.stop();
+          syncLyricsClock();
+        }
+      }
+
+      function loadLyrics(snap) {
+        if (!lyricsOpen || !snap.hasTrack || (lyricsTrack && lyricsTrack.identity === snap.identity)) {
+          return;
+        }
+        lyricsTrack = {
+          identity: snap.identity,
+          title: snap.title,
+          artist: snap.artist,
+          durationSec: snap.durationSec,
+        };
+        lyrics.load(lyricsTrack);
+      }
+
+      /** Frames run only while synced lines are on screen and the track plays. */
+      function syncLyricsClock() {
+        const run =
+          !closed &&
+          ui.lyricsSynced() &&
+          lastSnap.playbackState === "playing" &&
+          doc.visibilityState !== "hidden";
+        if (ui.lyricsSynced()) {
+          ui.setLyricsTime(lyricsPosition());
+        }
+        if (run && !lyricsFrame) {
+          lyricsFrame = view.requestAnimationFrame(lyricsTick);
+        } else if (!run && lyricsFrame) {
+          view.cancelAnimationFrame(lyricsFrame);
+          lyricsFrame = 0;
+        }
+      }
+
+      /** The playing audio's own position (audio-tap.js), or null when the page gives none. */
+      function audioClock() {
+        let seconds = null;
+        const onTime = (event) => {
+          seconds = typeof event.detail === "number" && Number.isFinite(event.detail) ? event.detail : null;
+        };
+        doc.addEventListener("scx-audio-time", onTime);
+        doc.dispatchEvent(new CustomEvent("scx-audio-clock"));
+        doc.removeEventListener("scx-audio-time", onTime);
+        return seconds;
+      }
+
+      function lyricsPosition() {
+        if (pendingSeek && pendingSeek.identity === lastSnap.identity) {
+          return pendingSeek.target;
+        }
+        // The bar counts whole seconds and its updates arrive late, so on its
+        // own it runs up to a second behind the music. The audio's position is
+        // exact; it is used wherever the two roughly agree.
+        const fromBar = NS.util.estimateElapsed(lastSnap, view.performance.now()) || 0;
+        if (lastSnap.playbackState === "playing") {
+          const exact = audioClock();
+          if (exact !== null && Math.abs(exact - fromBar) <= LYRICS_CLOCK_SLACK_SEC) {
+            return exact;
+          }
+        }
+        return fromBar;
+      }
+
+      function lyricsTick() {
+        lyricsFrame = 0;
+        syncLyricsClock();
       }
 
       // --- Snapshot handling ----------------------------------------------------
@@ -385,6 +507,9 @@
         }
         visuals.setPlaying(snap.playbackState === "playing");
         reconcileSeek(snap);
+        lastSnap = snap;
+        loadLyrics(snap);
+        syncLyricsClock();
         queue.check();
         checkPrompt();
       }
@@ -579,9 +704,13 @@
           return;
         }
         const snap = adapter.readSnapshot();
+        if (action === "next" || action === "prev" || action === "seek") {
+          ui.settleQueue(); // before a removed track can start
+        }
         const result = adapter.dispatch(action, value);
         if (action === "seek" && result === "dispatched") {
           pendingSeek = { target: value, identity: snap.identity };
+          syncLyricsClock();
           later(() => {
             if (pendingSeek && pendingSeek.target === value) {
               pendingSeek = null;
@@ -620,7 +749,7 @@
         }
         local = next;
         visuals.setSettings(local);
-        if (changed.playerBackground || changed.playerMotion) {
+        if (changed.playerBackground || changed.playerColors || changed.playerMotion) {
           ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
         }
         if (changed.playerBackground === "image") {
@@ -638,11 +767,7 @@
       }
 
       function onResetVisuals() {
-        const defaults = {};
-        for (const key of S.PLAYER_VISUAL_KEYS) {
-          defaults[key] = S.DEFAULTS[key];
-        }
-        onVisualChange(defaults, true);
+        onVisualChange(pickVisual(S.DEFAULTS), true);
         ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
       }
 
@@ -670,10 +795,12 @@
 
       function applySettings(settings) {
         syncThemeAttributes();
+        visuals.refreshTheme();
         if (inflight > 0 || Object.keys(pendingPatch).length) {
           // Our own write is on its way; its echo must not rewind the view.
           return;
         }
+        setLyrics(settings.playerLyrics === true && settings.playerQueue !== true);
         setQueue(settings.playerQueue === true);
         const incoming = pickVisual(settings);
         if (sameVisual(incoming, local)) {
@@ -998,6 +1125,7 @@
         const visible = doc.visibilityState !== "hidden";
         visuals.setVisible(visible);
         ui.setIdleSuspended(!visible);
+        syncLyricsClock();
         if (visible && adapter) {
           adapter.refresh();
         }
@@ -1025,6 +1153,7 @@
           return;
         }
         flushWrites();
+        ui.settleQueue();
         closed = true;
         generation += 1;
         // SoundCloud's own prompts and a switched-off player need the page now;
@@ -1052,6 +1181,8 @@
         }
         colorCache.clear();
         queue.close(reason === "native-popup");
+        lyrics.stop();
+        syncLyricsClock();
         const leaveMs = instant ? 0 : ui.leave();
         let removeTimer = null;
         const remove = () => {
@@ -1111,7 +1242,9 @@
       };
 
       onSnapshot(initialSnap);
-      setQueue(latest.playerQueue === true, false); // part of the player's own entrance
+      // Part of the player's own entrance.
+      setQueue(latest.playerQueue === true, false);
+      setLyrics(latest.playerLyrics === true && latest.playerQueue !== true, false);
       ui.focusInitial();
       return api;
     }

@@ -11,6 +11,10 @@
  * Protocol (synchronous DOM events): the content script dispatches
  * `scx-audio-pull`; if something is playing, `scx-audio-frame` answers with
  * { id, rate, freq, wave }. With no pulls for a while the analyser is removed.
+ *
+ * `scx-audio-clock` is answered with `scx-audio-time`, whose detail is the
+ * playing element's position in seconds. It reads one number and attaches
+ * nothing; the lyrics use it because the player bar only shows whole seconds.
  */
 (function () {
   if (window !== window.top || !window.AudioContext) {
@@ -47,7 +51,7 @@
       const node = sources[i].node.deref();
       const element = sources[i].element.deref();
       if (node && element && !element.paused && !element.ended) {
-        return { id: sources[i].id, node };
+        return { id: sources[i].id, node, element };
       }
     }
     return null;
@@ -92,6 +96,17 @@
     }, 1000);
     tap = current;
   }
+
+  document.addEventListener("scx-audio-clock", () => {
+    try {
+      const source = playingSource();
+      if (source) {
+        document.dispatchEvent(new CustomEvent("scx-audio-time", { detail: source.element.currentTime }));
+      }
+    } catch {
+      /* no answer: the asker falls back to the player bar */
+    }
+  });
 
   document.addEventListener("scx-audio-pull", () => {
     try {

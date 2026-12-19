@@ -31,6 +31,7 @@
     RADII,
     DEFAULTS,
     PLAYER_BACKGROUNDS,
+    PLAYER_COLORS,
     PLAYER_MOTIONS,
     PLAYER_RANGES,
   } = S;
@@ -322,7 +323,7 @@
   }
 
   /**
-   * Clamp a numeric player setting (playerSpeed / playerIntensity / playerDim).
+   * Clamp a numeric player setting (playerSpeed / playerIntensity / playerDim / playerScale).
    * Non-numbers and non-finite values fall back to the default.
    */
   function sanitizePlayerNumber(key, value) {
@@ -341,7 +342,13 @@
 
   /** Sanitize every player field in place (enums + ranges). */
   function sanitizePlayerSettings(target) {
+    // "theme" used to be a background of its own: now Glow in theme colours.
+    if (target.playerBackground === "theme") {
+      target.playerBackground = "glow";
+      target.playerColors = "theme";
+    }
     target.playerBackground = sanitizePlayerBackground(target.playerBackground);
+    target.playerColors = PLAYER_COLORS.includes(target.playerColors) ? target.playerColors : DEFAULTS.playerColors;
     target.playerMotion = sanitizePlayerMotion(target.playerMotion);
     for (const key of Object.keys(PLAYER_RANGES)) {
       target[key] = sanitizePlayerNumber(key, target[key]);
