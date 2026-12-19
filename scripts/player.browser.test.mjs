@@ -1234,8 +1234,12 @@ const rowCentre = (page, position) =>
 
 async function dragRow(page, from, to) {
   await until(page, settled);
-  // Rows of an earlier drag have slid back into place.
-  await until(page, (root) => !root.querySelector(".queue.reordering"));
+  // Rows of an earlier drag, or of played tracks folding out, have slid into place.
+  await until(
+    page,
+    (root) =>
+      !root.querySelector(".queue.reordering") && [...root.querySelectorAll(".queue-row")].every((li) => !li.getAnimations().length)
+  );
   const a = await rowCentre(page, from);
   const b = await rowCentre(page, to);
   await page.mouse.move(a.x, a.y);
@@ -1537,6 +1541,84 @@ test("played tracks fold out above the playing one", async (t) => {
   await queueAtRest(page);
   await until(page, startsAfter, 10);
   await until(page, queueFilled);
+  noErrors(errors);
+});
+
+test("played tracks slide in and out, and switch at once with reduced motion", async (t) => {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const smooth = reducedMotion === "no-preference";
+    const { page, errors } = await setup(t, { reducedMotion });
+    await openQueue(page, 30, 9);
+    await page.waitForFunction(() => window.sim.queueSettled);
+    await queueAtRest(page);
+    // Click and measure in one go, before any frame is drawn. Reduced motion
+    // turns every change into a 0.01 ms transition, which has to end first.
+    const toggle = () =>
+      inPlayer(page, async (root, host, wait) => {
+        const list = root.querySelector(".queue-list");
+        const top = () => {
+          const row = [...root.querySelectorAll(".queue-row:not(.queue-ghost)")].find(
+            (li) => li.querySelector(".queue-title").textContent === "Queued track 11"
+          );
+          return row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        };
+        const before = top();
+        root.querySelector(".queue-history").click();
+        if (wait) {
+          const rows = [...root.querySelectorAll(".queue-row")];
+          await Promise.allSettled(rows.flatMap((li) => li.getAnimations()).map((animation) => animation.finished));
+        }
+        return { moved: Math.round(top() - before), ghosts: root.querySelectorAll(".queue-ghost").length };
+      }, !smooth);
+    const atRest = (root) =>
+      !root.querySelector(".queue-ghost") && [...root.querySelectorAll(".queue-row")].every((li) => li.getAnimations().length === 0);
+
+    assert.deepEqual(await toggle(), { moved: smooth ? 0 : 204, ghosts: 0 }, `show, ${reducedMotion}`);
+    await until(page, atRest);
+    await queueAtRest(page);
+    await until(page, queueFilled);
+    assert.deepEqual(await toggle(), { moved: smooth ? 0 : -204, ghosts: smooth ? 3 : 0 }, `hide, ${reducedMotion}`);
+    await until(page, atRest);
+    await until(page, startsAfter, 10);
+
+    // Clicking again midway leaves nothing behind.
+    await toggle();
+    await toggle();
+    await until(page, atRest);
+    await queueAtRest(page);
+    await until(page, startsAfter, 10);
+    await until(page, queueFilled);
+    noErrors(errors);
+  }
+});
+
+test("a row grabbed while played tracks slide in stays under the pointer", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 30, 9);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  await queueAtRest(page);
+  const at = await inPlayer(page, (root) => {
+    root.querySelector(".queue-history").click();
+    const rows = [...root.querySelectorAll(".queue-row")];
+    for (const animation of rows.flatMap((li) => li.getAnimations())) {
+      animation.pause();
+      animation.currentTime = 40;
+    }
+    const box = rows.find((li) => li.querySelector(".queue-title").textContent === "Queued track 12").getBoundingClientRect();
+    return { x: box.left + 200, y: box.top + box.height / 2 };
+  });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y + 12, { steps: 3 });
+  const held = await inPlayer(page, (root) => {
+    const li = root.querySelector(".queue-row.dragging");
+    const box = li.getBoundingClientRect();
+    return { title: li.querySelector(".queue-title").textContent, centre: box.top + box.height / 2 };
+  });
+  assert.equal(held.title, "Queued track 12");
+  assert.ok(Math.abs(held.centre - at.y - 12) < 3, `held ${held.centre - at.y - 12}px off the pointer`);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
   noErrors(errors);
 });
 

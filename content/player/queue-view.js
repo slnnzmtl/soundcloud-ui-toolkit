@@ -186,6 +186,8 @@
     /** The running drag: { item, pointerId, from, to, grab, y, frame, last }. */
     let drag = null;
     let settleTimer = null;
+    /** Played tracks sliding in or out: { shift, known, animations, ghosts }. */
+    let fold = null;
 
     const count = el(doc, "span", { className: "queue-count" });
     const playedBtn = el(doc, "button", { type: "button", className: "queue-link queue-history", "aria-expanded": "false", hidden: true });
@@ -479,6 +481,9 @@
           item = createItem(row.id);
           items.set(row.id, item);
           spacer.appendChild(item.li);
+          if (fold) {
+            slide(item.li, !fold.known.has(row.key)); // drawn late: join the others
+          }
         }
         updateItem(item, row);
       }
@@ -556,7 +561,96 @@
       activeKey = key;
     }
 
+    // --- Folding played tracks out and in ------------------------------------------
+
+    /** Where the tracks still to come start, from the top of the list as shown. */
+    function upcomingTop() {
+      return (state.total - state.left) * ROW - list.scrollTop;
+    }
+
+    /** Move a row along with the fold; a row drawn late joins where the others are. */
+    function slide(li, appear) {
+      const animations = [li.animate([{ translate: `0 ${fold.shift}px` }, { translate: "0 0" }], NS.GLIDE)];
+      if (appear) {
+        animations.push(li.animate([{ opacity: 0 }, { opacity: 1 }], NS.GLIDE));
+      }
+      // Unset until the first frame: rows added before then start together anyway.
+      const start = fold.animations.length ? fold.animations[0].startTime : null;
+      if (start != null) {
+        for (const animation of animations) {
+          animation.startTime = start;
+        }
+      }
+      fold.animations.push(...animations);
+    }
+
+    function endFold() {
+      if (!fold) {
+        return;
+      }
+      const { animations, ghosts } = fold;
+      fold = null;
+      for (const animation of animations) {
+        animation.cancel();
+      }
+      for (const ghost of ghosts) {
+        ghost.remove();
+      }
+      markEdges();
+    }
+
+    /** Copies of the rows in view that are about to go, to fade out in place. */
+    function copyPlayed() {
+      const played = state.total - state.left;
+      return [...items.values()]
+        .filter(({ row }) => {
+          const top = row.index * ROW - list.scrollTop;
+          return row.index < played && top + ROW > 0 && top < list.clientHeight;
+        })
+        .map(({ li, row }) => {
+          const ghost = li.cloneNode(true);
+          ghost.className = `queue-ghost ${li.className}`;
+          ghost.inert = true;
+          ghost.setAttribute("aria-hidden", "true");
+          ghost.style.transform = `translateY(${(row.index - played) * ROW}px)`; // above the first row
+          return ghost;
+        });
+    }
+
+    /**
+     * Slide the rows from where they were to their new place.
+     * @param {number} from upcomingTop() before the change
+     * @param {Set<string>} known keys of the rows that were drawn
+     * @param {HTMLElement[]} ghosts
+     */
+    function startFold(from, known, ghosts) {
+      const reach = list.clientHeight;
+      const shift = Math.max(-reach, Math.min(reach, from - upcomingTop()));
+      if (!shift || player.classList.contains("reduced")) {
+        return;
+      }
+      fold = { shift, known, animations: [], ghosts };
+      for (const item of items.values()) {
+        slide(item.li, !known.has(item.row.key));
+      }
+      for (const ghost of ghosts) {
+        spacer.appendChild(ghost);
+        slide(ghost, false);
+        fold.animations.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], NS.LEAVE));
+      }
+      const [first] = fold.animations;
+      if (first) {
+        first.onfinish = endFold;
+      } else {
+        endFold();
+      }
+    }
+
     playedBtn.addEventListener("click", () => {
+      endFold();
+      const from = upcomingTop();
+      const known = new Set([...items.values()].map((item) => item.row.key));
+      const ghosts = showPlayed ? copyPlayed() : [];
       showPlayed = !showPlayed;
       closeMenu(false);
       redraw();
@@ -564,6 +658,7 @@
       list.scrollTop = showPlayed ? Math.max(0, activeAt - 2) * ROW : 0;
       focusIndex = showPlayed ? activeAt : 0;
       syncTabStops();
+      startFold(from, known, ghosts);
       sendScroll();
     });
 
@@ -588,7 +683,9 @@
       press = null;
       closeMenu(false);
       view.clearTimeout(settleTimer);
-      const grab = y - item.li.getBoundingClientRect().top;
+      const box = item.li.getBoundingClientRect();
+      const grab = Math.max(0, Math.min(y - box.top, box.height)); // it may have slid since the press
+      endFold();
       drag = { item, pointerId, from: item.row.index, to: item.row.index, grab, y, frame: null, last: null };
       item.li.classList.add("dragging");
       panel.classList.add("reordering");
@@ -1062,6 +1159,7 @@
     }
 
     function clear() {
+      endFold();
       state = EMPTY;
       source = EMPTY;
       showPlayed = false;
