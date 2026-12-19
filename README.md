@@ -139,7 +139,9 @@ lyrics and queue together, and stops growing where the player with its lyrics
 would no longer fit the window (needs Chrome 128 or newer). Spectrum, Scope and Warp are Winamp-style visuals that
 follow the playing sound; if it can't be read (protected tracks, or a tab
 opened before the extension was installed or updated) a simulated beat stands
-in. Motion pauses while playback is paused, while the tab is hidden and when
+in. Drift and Contours move on their own and never read the sound. Speed sets
+the pace of a motion, Intensity how bright it is and how far it moves, and one
+motion fades into the next. Motion pauses while playback is paused, while the tab is hidden and when
 the system asks for reduced motion. Cover colors are
 sampled from artwork on `i1.sndcdn.com`, which allows cross-origin reads, so
 no extra permission is requested; if a cover cannot be read the player falls

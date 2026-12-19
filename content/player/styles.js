@@ -122,7 +122,7 @@
 }
 .light.horizon.pale { --grain: linear-gradient(transparent, transparent); } /* black grain would show */
 .motion-layer { opacity: var(--intensity, .35); }
-.contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
+.motion-stage, .contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Quieter behind the artwork, title and waveform so they stay readable. */
 .winamp {
   --quiet: linear-gradient(90deg, #000 calc(50% - 600px * var(--scale, 1)), rgb(0 0 0 / 40%) calc(50% - 400px * var(--scale, 1)), rgb(0 0 0 / 40%) calc(50% + 400px * var(--scale, 1)), #000 calc(50% + 600px * var(--scale, 1)));
@@ -134,22 +134,21 @@
 }
 .pool {
   position: absolute;
-  width: 78vmax;
-  height: 78vmax;
-  left: calc(50% - 39vmax);
-  top: calc(50% - 39vmax);
+  width: var(--size);
+  height: var(--size);
+  left: calc(50% - var(--size) / 2);
+  top: calc(50% - var(--size) / 2);
   border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(var(--c, 255 255 255)), rgb(var(--c, 255 255 255) / 30%) 55%, transparent);
   will-change: transform, opacity;
 }
-.pool.a { background: radial-gradient(closest-side, rgb(var(--pa, 255 255 255) / 55%), rgb(var(--pa, 255 255 255) / 18%) 55%, transparent); }
-.pool.b { background: radial-gradient(closest-side, rgb(var(--pb, 255 255 255) / 45%), rgb(var(--pb, 255 255 255) / 12%) 55%, transparent); }
 /* Drift moves along the horizon instead of across the clear space above it. */
-.player[data-bg="horizon"] .pool { top: calc(100% - 22vmax); }
+.player[data-bg="horizon"] .pool { top: calc(100% + 17vmax - var(--size) / 2); }
+/* Quieter behind the player, where the lines appear. */
 .contours {
-  width: 100%;
-  height: 100%;
-  -webkit-mask-image: radial-gradient(70% 70% at 50% 45%, transparent 30%, #000 70%);
-  mask-image: radial-gradient(70% 70% at 50% 45%, transparent 30%, #000 70%);
+  --quiet: radial-gradient(70% 70% at 50% 50%, rgb(0 0 0 / 45%) 30%, #000 70%);
+  -webkit-mask-image: var(--quiet);
+  mask-image: var(--quiet);
 }
 .scrim { background: var(--scrim, #000); opacity: var(--dim, .45); transition: opacity .3s ease; }
 .legible { background: var(--scrim, #000); opacity: var(--legible, 0); transition: opacity .6s ease; }

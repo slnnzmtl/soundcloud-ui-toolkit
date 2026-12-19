@@ -724,10 +724,10 @@ test("contours are closed vector paths drawn at the full viewport size", async (
       box: [rect.width, rect.height],
     };
   });
-  assert.equal(lines.length, 8);
+  assert.equal(lines.length, 16);
   for (const [d, stroke] of lines) {
     assert.match(d, /^M[\d.-]+ [\d.-]+(Q[\d. -]+)+Z$/);
-    assert.match(stroke, /^rgba\(/);
+    assert.match(stroke, /^rgb\(/);
   }
   const viewport = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
   assert.deepEqual(box, viewport);
@@ -779,6 +779,62 @@ test("Winamp-style visuals paint, freeze on pause and release their canvas", asy
   await page.waitForTimeout(200);
   assert.equal(await inPlayer(page, (root) => root.querySelectorAll("canvas.winamp").length), 0);
   assert.equal((await debug(page)).session.visuals.winamp, null);
+  noErrors(errors);
+});
+
+test("one motion fades into the next and leaves nothing behind, also when switched quickly", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const setMotion = (motion, more = {}) =>
+    page.evaluate(
+      ([m, extra]) => {
+        const current = window.__stub.stores.sync.scxSettings || {};
+        window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: m, ...extra } });
+      },
+      [motion, more]
+    );
+  const stages = () =>
+    inPlayer(page, (root) =>
+      [...root.querySelectorAll(".motion-stage")].map((stage) => [
+        stage.querySelectorAll("canvas").length,
+        stage.querySelectorAll("svg").length,
+        stage.querySelectorAll(".pool").length,
+      ])
+    );
+  const settled = () => until(page, (root) => root.querySelectorAll(".motion-stage").length === 1);
+
+  await setMotion("warp");
+  await settled();
+  assert.deepEqual(await stages(), [[1, 0, 0]]);
+  for (const motion of ["spectrum", "drift", "scope", "drift", "contours", "warp", "contours", "drift"]) {
+    await setMotion(motion);
+  }
+  await settled();
+  assert.deepEqual(await stages(), [[0, 0, 4]]);
+  const visuals = (await debug(page)).session.visuals;
+  assert.equal(visuals.driftRunning, visuals.driftAnimations);
+  assert.equal(visuals.frameLoop, false);
+  assert.equal(visuals.winamp, null);
+
+  // Intensity changes how far the light travels, without restarting it.
+  const reach = () =>
+    inPlayer(page, (root) => {
+      const anim = root.querySelector(".pool").getAnimations().find((a) => a.effect.getKeyframes()[0].translate);
+      const [from, to] = anim.effect.getKeyframes().map((k) => parseFloat(k.translate));
+      return { span: to - from, time: anim.currentTime };
+    });
+  await setMotion("drift", { playerIntensity: 10 });
+  const low = await reach();
+  await setMotion("drift", { playerIntensity: 90 });
+  const high = await reach();
+  assert.ok(high.span > low.span * 1.5, `${low.span} → ${high.span}`);
+  assert.ok(high.time >= low.time);
+
+  // Reduced motion: no fade.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForTimeout(200);
+  await setMotion("contours");
+  assert.deepEqual(await stages(), [[0, 1, 0]]);
   noErrors(errors);
 });
 
@@ -834,7 +890,8 @@ test("Spectrum follows the playing audio through a silent side branch", async (t
   await page.waitForTimeout(1500);
   assert.equal((await visuals()).winampLive, true);
 
-  // The tallest bar sits at 1 kHz on the 40 Hz – 16 kHz log axis (about 54%).
+  // Bass at both edges, treble in the middle: from either edge to the centre is one
+  // 40 Hz – 16 kHz log axis, with 1 kHz about 54% of the way (the left one is found first).
   const tallest = await inPlayer(page, async (root) => {
     const canvas = root.querySelector("canvas.winamp");
     await new Promise(requestAnimationFrame);
@@ -848,7 +905,7 @@ test("Spectrum follows the playing audio through a silent side branch", async (t
     }
     return filled.indexOf(Math.max(...filled)) / width;
   });
-  assert.ok(Math.abs(tallest - Math.log(25) / Math.log(400)) < 0.04, `tallest bar at ${tallest}`);
+  assert.ok(Math.abs(tallest - Math.log(25) / Math.log(400) / 2) < 0.03, `tallest bar at ${tallest}`);
 
   // Leaving the Winamp visuals removes the analyser and never touches playback.
   await setMotion("drift");
