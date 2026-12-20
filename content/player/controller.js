@@ -463,6 +463,11 @@
           pendingPatch.playerLyrics = open;
           flushWrites();
         },
+        onKeepControls: (keep) => {
+          pendingPatch.playerKeepControls = keep;
+          flushWrites();
+        },
+        audioStatus: () => (closed || lastSnap.playbackState !== "playing" ? null : visuals.audioStatus()),
         onLyricsRetry: () => lyrics.load(lyricsTrack, true),
         onQueueAction,
         onQueueMove: async (row, to) => {
@@ -968,6 +973,7 @@
         }
         setLyrics(settings.playerLyrics === true && settings.playerQueue !== true);
         setQueue(settings.playerQueue === true);
+        ui.setKeepControls(settings.playerKeepControls === true);
         const incoming = pickVisual(settings);
         if (sameVisual(incoming, local)) {
           return;
@@ -1410,6 +1416,7 @@
       onSnapshot(initialSnap);
       // Part of the player's own entrance.
       setQueue(latest.playerQueue === true, false);
+      ui.setKeepControls(latest.playerKeepControls === true);
       setLyrics(latest.playerLyrics === true && latest.playerQueue !== true, false);
       ui.focusInitial();
       return api;

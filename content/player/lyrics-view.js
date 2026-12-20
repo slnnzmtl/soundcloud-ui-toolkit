@@ -2,7 +2,8 @@
  * Standalone player — lyrics below the player: a short scrolling list, five
  * bare lines in view, that glides to the line being sung and lights its
  * current word. It can be scrolled by hand; it then waits a moment before
- * following the song again.
+ * following the song again. Lyrics that run early or late can be shifted for
+ * as long as the page stays open.
  *
  * Renders the plain state lyrics.js reports. Lyric text is only ever written
  * with textContent.
@@ -19,6 +20,9 @@
   const PITCH = 36;
   /** After the listener scrolls, leave the list alone this long. */
   const HOLD_MS = 3000;
+  /** One press shifts the lyrics this far, up to the limit either way. */
+  const DELAY_STEP_SEC = 0.25;
+  const DELAY_MAX_SEC = 10;
   /** A line takes its place this early: the glide and the growth take a moment to read. */
   const LEAD_SEC = 0.15;
   const GAP_MARK = "\u266A";
@@ -48,7 +52,12 @@
     let state = { status: "idle", lines: [] };
     let open = false;
     let active = -2;
+    /** The song's position, and the same shifted by the listener's timing. */
+    let position = 0;
     let time = 0;
+    /** Seconds the lyrics are shown later (negative: earlier), per set of lines. */
+    let delay = 0;
+    const delays = new WeakMap();
     /** Word starts of the current line, and its word nodes. */
     let words = [];
     let wordNodes = [];
@@ -61,7 +70,18 @@
     const message = el(doc, "p", { className: "lyrics-message", role: "status", hidden: true });
     const retry = el(doc, "button", { type: "button", className: "lyrics-retry", text: "Try again", hidden: true });
     const note = el(doc, "span", { className: "lyrics-note" });
-    const foot = el(doc, "p", { className: "lyrics-foot" }, [el(doc, "span", { text: "Lyrics from LRCLIB" }), note]);
+    const earlier = el(doc, "button", { type: "button", className: "lyrics-shift", text: "\u2212", "aria-label": "Show lyrics earlier", title: "Show lyrics earlier" });
+    const later = el(doc, "button", { type: "button", className: "lyrics-shift", text: "+", "aria-label": "Show lyrics later", title: "Show lyrics later" });
+    const timing = el(doc, "button", { type: "button", className: "lyrics-timing", title: "Reset lyrics timing" });
+    const sync = el(doc, "span", { className: "lyrics-sync", role: "group", "aria-label": "Lyrics timing", hidden: true }, [
+      earlier,
+      timing,
+      later,
+    ]);
+    const foot = el(doc, "div", { className: "lyrics-foot" }, [
+      el(doc, "span", {}, [el(doc, "span", { text: "Lyrics from LRCLIB" }), note]),
+      sync,
+    ]);
     const panel = el(doc, "section", { className: "lyrics", id: "scx-lyrics", "aria-label": "Lyrics" }, [
       list,
       message,
@@ -76,6 +96,27 @@
     const hold = () => {
       holdUntil = view.performance.now() + HOLD_MS;
     };
+
+    function renderTiming() {
+      const amount = `${Math.abs(delay).toFixed(2).replace(/0$/, "")} s`;
+      timing.textContent = delay ? `${amount} ${delay > 0 ? "later" : "earlier"}` : "In time";
+      timing.disabled = !delay;
+      timing.setAttribute("aria-label", delay ? `Lyrics ${amount} ${delay > 0 ? "later" : "earlier"}. Reset timing` : "Lyrics in time");
+      earlier.disabled = delay <= -DELAY_MAX_SEC;
+      later.disabled = delay >= DELAY_MAX_SEC;
+    }
+    function setDelay(next) {
+      delay = Math.min(DELAY_MAX_SEC, Math.max(-DELAY_MAX_SEC, Math.round(next / DELAY_STEP_SEC) * DELAY_STEP_SEC));
+      delays.set(state.lines, delay);
+      renderTiming();
+      setTime(position);
+    }
+    earlier.addEventListener("click", () => setDelay(delay - DELAY_STEP_SEC));
+    later.addEventListener("click", () => setDelay(delay + DELAY_STEP_SEC));
+    timing.addEventListener("click", () => {
+      setDelay(0);
+      earlier.focus();
+    });
     list.addEventListener("wheel", hold, { passive: true });
     list.addEventListener("touchmove", hold, { passive: true });
     list.addEventListener("keydown", (event) => {
@@ -102,7 +143,7 @@
       if (typeof line.timeSec === "number") {
         button.addEventListener("click", () => {
           holdUntil = 0;
-          options.onSeek(line.timeSec);
+          options.onSeek(Math.max(0, line.timeSec + delay));
         });
       } else {
         button.disabled = true;
@@ -178,11 +219,12 @@
 
     /** @param {number} seconds playback position */
     function setTime(seconds) {
-      time = seconds;
+      position = seconds;
+      time = seconds - delay;
       if (!open || state.status !== "synced") {
         return;
       }
-      const index = lineAt(state.lines, seconds + LEAD_SEC);
+      const index = lineAt(state.lines, time + LEAD_SEC);
       if (index !== active) {
         const first = active === -2;
         setActive(index);
@@ -201,6 +243,9 @@
       wordNodes = [];
       holdUntil = 0;
       behind = false;
+      delay = delays.get(state.lines) || 0;
+      sync.hidden = state.status !== "synced";
+      renderTiming();
       const text = MESSAGES[state.status] || "";
       message.textContent = text;
       message.hidden = !text;
@@ -212,7 +257,7 @@
       list.replaceChildren(...items);
       list.scrollTop = 0;
       if (state.status === "synced") {
-        setTime(time);
+        setTime(position);
       }
     }
 

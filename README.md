@@ -94,7 +94,9 @@ Open it from the button at the right of SoundCloud’s bottom bar. It shows the
 track that is **playing**, not the page you are on, and follows track changes.
 
 The artwork sits left, the title, seek waveform and volume right. The volume
-follows the slider while you drag it, and the mouse wheel over it. Play,
+follows the slider while you drag it, and the mouse wheel over it. The seek bar
+shows the time under the pointer; hold Shift while dragging to move a tenth as
+fast. Play,
 previous/next, like, shuffle and repeat appear over the artwork on hover or
 keyboard focus (always on touch screens). SoundCloud's bar exposes no waveform
 data, so the bars are a decorative pattern, stable per track, not the audio.
@@ -115,7 +117,10 @@ a second press first, because it can't be undone.
 below the player, five lines at a time: the line being sung is large with its
 current word lit, the one before is dimmed and the three after get darker one by one. The list glides
 along with the song; scroll it yourself to read ahead and it follows again a few
-seconds later. Click a line to jump there. Lyrics come from
+seconds later. Click a line to jump there. If the words run
+early or late, the − and + under the list shift them a quarter of a second at a
+time (press the amount to reset); the shift lasts until the page is reloaded.
+Lyrics come from
 [LRCLIB](https://lrclib.net). Word timing uses the lyrics' own word stamps when
 they have them and is otherwise estimated from each line's length. When LRCLIB
 only has unsynced text, it is shown as a plain scrolling list without
@@ -126,7 +131,7 @@ title, artist and length are sent to LRCLIB (see PRIVACY.md).
 | Key | In the player |
 | --- | ------------- |
 | Space | Play / pause (on a focused button, activates that button) |
-| ← / → on the seek bar | Seek 5 s (PageUp / PageDown: 30 s; Home / End) — committed on key release |
+| ← / → on the seek bar | Seek 5 s (with Shift: 1 s; PageUp / PageDown: 30 s; Home / End) — committed on key release |
 | ↑ / ↓ in the queue | Move between tracks (Home / End: first / last); in the menu, between actions |
 | Alt + ↑ / ↓ in the queue | Move the focused track up or down |
 | Escape | Cancel a drag, close the track menu, then the Visuals panel, then the player (in true fullscreen, the browser exits fullscreen first) |
@@ -142,9 +147,10 @@ lyrics and queue together, and stops growing where the player with its lyrics
 would no longer fit the window (needs Chrome 128 or newer). Spectrum, Scope and Warp are Winamp-style visuals that
 follow the playing sound; if it can't be read (protected tracks, or a tab
 opened before the extension was installed or updated) a simulated beat stands
-in. Drift and Contours move on their own and never read the sound. Speed sets
+in, and the panel says which of the two is running. Drift and Contours move on their own and never read the sound. Speed sets
 the pace of a motion, Intensity how bright it is and how far it moves, and one
-motion fades into the next. Motion pauses while playback is paused, while the tab is hidden and when
+motion fades into the next. "Keep controls visible" stops the controls from
+fading while a track plays; it is remembered. Motion pauses while playback is paused, while the tab is hidden and when
 the system asks for reduced motion. Cover colors are
 sampled from artwork on `i1.sndcdn.com`, which allows cross-origin reads, so
 no extra permission is requested; if a cover cannot be read the player falls

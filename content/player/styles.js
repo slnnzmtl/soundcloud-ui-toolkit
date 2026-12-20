@@ -296,6 +296,21 @@
 }
 .player.ticking .fill { transition: transform 1s linear; }
 .rail[aria-disabled="true"] { cursor: default; }
+.rail-tip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: clamp(22px, calc(var(--at, 0) * 100%), calc(100% - 22px));
+  translate: -50% 0;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  pointer-events: none;
+  white-space: nowrap;
+}
 .times {
   display: flex;
   justify-content: space-between;
@@ -490,7 +505,15 @@ button, .btn {
   color: var(--ink);
 }
 .lyrics-retry:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.lyrics-foot { grid-area: 2 / 1; margin: 0; font-size: 12px; color: var(--ink-muted); }
+.lyrics-foot { grid-area: 2 / 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; margin: 0; font-size: 12px; color: var(--ink-muted); }
+/* Timing: earlier, the amount (press to reset), later. */
+.lyrics-sync { display: inline-flex; align-items: center; gap: 2px; }
+.lyrics-shift, .lyrics-timing { height: 24px; border-radius: 12px; font-size: 12px; color: var(--ink-muted); }
+.lyrics-shift { width: 24px; font-size: 14px; }
+.lyrics-timing { min-width: 56px; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.lyrics-timing:disabled, .lyrics-shift:disabled { cursor: default; }
+.lyrics-shift:disabled { opacity: .4; }
+.lyrics-shift:hover:not(:disabled), .lyrics-timing:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 /* No panel of its own: the rows lie on the backdrop. They reach out past the
    player on both sides (--out), so their contents line up with the artwork. */
 .queue {
@@ -840,6 +863,8 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 /* A rule sets Motion apart from Background, and the player size from both. */
 .field + fieldset { margin-top: 8px; padding-top: 12px; border-top: 1px solid rgb(255 255 255 / 10%); }
 .field:has(#scx-playerScale) { height: 49px; margin-top: 8px; padding-top: 4px; border-top: 1px solid rgb(255 255 255 / 10%); }
+.field.check { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgb(255 255 255 / 10%); font-size: 13px; }
+.field.check input { width: 16px; height: 16px; margin: 0; background: none; accent-color: var(--ink); }
 .hint { margin: 8px 0 4px; font-size: 12px; line-height: 1.45; color: var(--ink-muted); text-wrap: pretty; }
 .field + .hint { margin: 0 0 8px; }
 .reset { height: 44px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 13px; color: var(--ink-muted); }

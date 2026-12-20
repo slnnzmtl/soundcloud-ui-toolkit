@@ -277,6 +277,42 @@ test("keyboard seeking commits a single seek on key release", async (t) => {
   noErrors(errors);
 });
 
+test("the rail shows the time under the pointer, and Shift seeks finely", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 1); // 134 s
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await page.waitForTimeout(50);
+  const box = await inPlayer(page, (root) => {
+    const r = root.querySelector(".rail").getBoundingClientRect();
+    return { x: r.left, y: r.top + r.height / 2, w: r.width };
+  });
+  const tip = () => inPlayer(page, (root) => (root.querySelector(".rail-tip").hidden ? null : root.querySelector(".rail-tip").textContent));
+  assert.equal(await tip(), null);
+  await page.mouse.move(box.x + box.w * 0.5, box.y);
+  assert.equal(await tip(), "1:07");
+  assert.equal((await counts(page)).seek, 0, "looking does not seek");
+  // Held with Shift, the pointer's travel counts a tenth: half the rail is 6.7 s.
+  await page.mouse.down();
+  await page.keyboard.down("Shift");
+  await page.mouse.move(box.x + box.w, box.y, { steps: 4 });
+  assert.equal(await tip(), "1:13");
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await page.waitForTimeout(150);
+  assert.equal((await counts(page)).seek, 1);
+  let elapsed = (await sim(page)).elapsed;
+  assert.ok(Math.abs(elapsed - 73.7) <= 1.5, `elapsed ${elapsed}`);
+  await page.mouse.move(box.x + box.w * 0.5, box.y - 200);
+  assert.equal(await tip(), null);
+  // On the keyboard Shift steps one second instead of five.
+  await inPlayer(page, (root) => root.querySelector(".rail").focus());
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.waitForTimeout(150);
+  const after = (await sim(page)).elapsed;
+  assert.ok(Math.abs(after - elapsed - 1) <= 0.6, `from ${elapsed} to ${after}`);
+  noErrors(errors);
+});
+
 test("volume writes through the native slider and survives close and reopen", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 1);
@@ -965,6 +1001,46 @@ test("one motion fades into the next and leaves nothing behind, also when switch
   noErrors(errors);
 });
 
+test("the Visuals panel says when a motion can't read the sound, and nothing for other motions", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const setMotion = (motion) =>
+    page.evaluate((m) => {
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: m } });
+    }, motion);
+  await setMotion("spectrum");
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  await until(page, (root) => /keeps its own beat/.test(root.querySelector(".audio-hint").textContent));
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".audio-hint").hidden), false);
+  await setMotion("drift");
+  await until(page, (root) => root.querySelector(".audio-hint").hidden);
+  noErrors(errors);
+});
+
+test("the controls stay up while playing once Keep controls visible is on", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 1);
+  const idle = () => inPlayer(page, (root) => root.querySelector(".player").classList.contains("idle"));
+  await page.mouse.move(8, 300);
+  await page.waitForTimeout(3600);
+  assert.equal(await idle(), true, "they fade by default");
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  await inPlayer(page, (root) => root.querySelector("#scx-keep-controls").click());
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerKeepControls === true);
+  await page.keyboard.press("Escape");
+  await page.mouse.move(8, 320);
+  await page.waitForTimeout(3600);
+  assert.equal(await idle(), false);
+  // Remembered: the next time the player opens it is still on.
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.getElementById("scx-player-host"));
+  assert.equal(await inPlayer(page, (root) => root.querySelector("#scx-keep-controls").checked), true);
+  noErrors(errors);
+});
+
 test("Spectrum follows the playing audio through a silent side branch", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
@@ -1016,6 +1092,10 @@ test("Spectrum follows the playing audio through a silent side branch", async (t
   await page.waitForFunction(() => window.__taps.open === 1);
   await page.waitForTimeout(1500);
   assert.equal((await visuals()).winampLive, true);
+  // The Visuals panel says which of the two it is.
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  await until(page, (root) => /^Moving with/.test(root.querySelector(".audio-hint").textContent));
+  await page.keyboard.press("Escape");
 
   // Bass at both edges, treble in the middle: from either edge to the centre is one
   // 40 Hz – 16 kHz log axis, with 1 kHz about 54% of the way (the left one is found first).
@@ -2132,7 +2212,7 @@ test("the lyrics toggle asks once, follows the song five lines at a time and is 
   await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 6");
   await linesInView(page, ["Line 5", ">Line 6"]);
   assert.equal(await page.locator(".lyrics-toggle").getAttribute("aria-expanded"), "true");
-  assert.equal(await text(page, ".lyrics-foot"), "Lyrics from LRCLIB");
+  assert.equal(await text(page, ".lyrics-foot > span"), "Lyrics from LRCLIB");
   await until(page, lyricsSettled);
   const foot = await inPlayer(page, (root) => {
     const box = (sel) => root.querySelector(sel).getBoundingClientRect();
@@ -2245,7 +2325,7 @@ test("a track change reloads the lyrics and a late answer for the old track is d
   await page.evaluate(() => window.sim.skip(1));
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length === 2);
   assert.deepEqual(await lyricLines(page), ["Plain one", "Plain two"]);
-  assert.equal(await text(page, ".lyrics-foot"), "Lyrics from LRCLIB · not time-synced");
+  assert.equal(await text(page, ".lyrics-foot > span"), "Lyrics from LRCLIB · not time-synced");
   assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-line").disabled), true);
   noErrors(errors);
 });
@@ -2276,6 +2356,39 @@ test("timed syllables of one word are drawn without a space between them", async
   await page.evaluate(() => window.sim.advance(11));
   await until(page, (root) => root.querySelectorAll(".lyrics-word").length === 4);
   assert.equal(await inPlayer(page, (root) => root.querySelector("[aria-current]").textContent), "moonlight rises");
+  noErrors(errors);
+});
+
+test("lyrics that run early or late can be shifted, and a clicked line still lands on its words", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await page.evaluate(() => {
+    window.sim.elapsed = 31;
+    window.sim.sync();
+  });
+  const current = (title) => until(page, (root, arg) => root.querySelector("[aria-current]")?.textContent === arg, title);
+  const timing = () => inPlayer(page, (root) => root.querySelector(".lyrics-timing").textContent);
+  await current("Line 3");
+  assert.equal(await timing(), "In time");
+  for (let i = 0; i < 8; i += 1) {
+    await inPlayer(page, (root) => root.querySelector('[aria-label="Show lyrics later"]').click());
+  }
+  assert.equal(await timing(), "2.0 s later");
+  await current("Line 2");
+  // Line 4 is written at 40 s; with the lyrics two seconds late it is sung at 42.
+  await inPlayer(page, (root) => root.querySelectorAll(".lyrics-line")[4].click());
+  await page.waitForTimeout(150);
+  const s = await sim(page);
+  assert.ok(Math.abs(s.elapsed - 42) <= 1, `elapsed ${s.elapsed}`);
+  await current("Line 4");
+  await inPlayer(page, (root) => root.querySelector(".lyrics-timing").click());
+  assert.equal(await timing(), "In time");
+  for (let i = 0; i < 12; i += 1) {
+    await inPlayer(page, (root) => root.querySelector('[aria-label="Show lyrics earlier"]').click());
+  }
+  assert.equal(await timing(), "3.0 s earlier");
   noErrors(errors);
 });
 

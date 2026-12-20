@@ -526,6 +526,7 @@
     playerEnabled: true,
     playerQueue: false,
     playerLyrics: false,
+    playerKeepControls: false,
     playerBackground: "glow",
     playerColors: "cover",
     playerMotion: "drift",
