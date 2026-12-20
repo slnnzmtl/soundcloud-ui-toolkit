@@ -203,12 +203,25 @@
       if (!own || !height || Math.abs(own - height) < 1) {
         return;
       }
-      fitted = { node: scroller, own: fitted && fitted.node === scroller ? fitted.own : scroller.style.height, held: `${height}px` };
+      fitted = { node: scroller, own: scroller.style.height, held: `${height}px` };
       scroller.style.height = fitted.held;
     }
 
+    /**
+     * Leaving: the page's own styling is back (see close), so the panel may be
+     * taller again, or was measured short while the player read it. Give the
+     * scroll area the panel's height as it is now; with the panel shut, what
+     * was found.
+     */
     function releaseScroller() {
-      if (fitted && fitted.node.isConnected && fitted.node.style.height === fitted.held) {
+      const panel = root && root.isConnected && isOpen() ? root.querySelector(SEL.panel) : null;
+      const height = panel ? panel.clientHeight : 0;
+      const own = scroller && scroller.isConnected ? parseFloat(scroller.style.height) : 0;
+      if (own && height) {
+        if (Math.abs(own - height) >= 1) {
+          scroller.style.height = `${height}px`;
+        }
+      } else if (fitted && fitted.node.isConnected && fitted.node.style.height === fitted.held) {
         fitted.node.style.height = fitted.own;
       }
       fitted = null;
@@ -230,7 +243,6 @@
       const from = scroller.scrollTop - ROW_HEIGHT;
       const to = scroller.scrollTop + scroller.clientHeight + ROW_HEIGHT;
       const byIndex = new Map();
-      const strayAt = new Set();
       let total = null;
       let fallbackHeight = 0;
       let activeNode = null;
@@ -273,12 +285,10 @@
           // its place is drawn. Afterwards it is only a leftover.
           if (!byIndex.has(index) && moves.some((move) => move.key === trackKey(node))) {
             byIndex.set(index, node);
-            strayAt.add(index);
           }
           continue;
         }
         byIndex.set(index, node);
-        strayAt.delete(index);
       }
       for (const node of strays.keys()) {
         if (!node.isConnected) {
@@ -382,6 +392,23 @@
       return own > 0;
     }
 
+    /** The track that takes a moved row's place: the one next to it, towards its target. */
+    function keyBeside(node, { from, to }) {
+      const wrapper = node.closest(SEL.wrapper);
+      const y = wrapper && rowOffset(wrapper.style.transform);
+      if (y == null || to === from) {
+        return null;
+      }
+      const beside = y + (to < from ? -ROW_HEIGHT : ROW_HEIGHT);
+      for (const other of root.querySelectorAll(SEL.wrapper)) {
+        const item = other.matches(SEL.fallback) ? null : other.querySelector(SEL.item);
+        if (item && item !== node && other.style.opacity !== "0" && rowOffset(other.style.transform) === beside) {
+          return trackKey(item);
+        }
+      }
+      return null;
+    }
+
     function noteTakenOut() {
       takenOut += base > 0 ? 1 : 0;
     }
@@ -389,7 +416,7 @@
     /**
      * Forget moves the native list shows by now. A row sent outside the drawn
      * window (a played track set to play next, far above the playing one) can't
-     * be seen arriving, so there the move shows by another track having taken
+     * be seen arriving, so there the move shows by its neighbour having taken
      * its old place.
      */
     function settleMoves(byIndex) {
@@ -398,8 +425,10 @@
         if (node) {
           return trackKey(node) === move.key;
         }
+        // Its neighbour, where that is known: any other change of the queue
+        // also puts another track there.
         const left = byIndex.get(move.from);
-        return Boolean(left) && trackKey(left) !== move.key;
+        return Boolean(left) && (move.beside ? trackKey(left) === move.beside : trackKey(left) !== move.key);
       };
       let done = 0;
       if (moves.length && shows(moves[moves.length - 1])) {
@@ -519,6 +548,7 @@
         frame = null;
       }
       const restore = openedHere && isOpen() && !keepOpen;
+      doc.documentElement.classList.remove(READING_CLASS);
       releaseScroller();
       unbind();
       rowNodes = new Map();
@@ -529,7 +559,6 @@
       if (restore) {
         clickToggle();
       }
-      doc.documentElement.classList.remove(READING_CLASS);
     }
 
     /** The live popup a native button owns, if it is on the page. */
@@ -698,7 +727,7 @@
       }
       let finish;
       const finished = new Promise((resolve) => (finish = resolve));
-      const entry = { key: row.key, from: row.index, to, finish };
+      const entry = { key: row.key, from: row.index, to, finish, beside: null };
       const giveUp = (result) => {
         if (node) {
           strays.delete(node); // not moved after all: it is where it shows
@@ -718,6 +747,9 @@
         }
         const wrapper = node && node.closest(SEL.wrapper);
         const sent = Boolean(node) && trackKey(node) === row.key && dragNative(node, entry.to);
+        if (sent && !moves.length) {
+          entry.beside = keyBeside(node, entry);
+        }
         if (sent && wrapper && entry.to !== entry.from) {
           strays.set(node, { transform: wrapper.style.transform, to: entry.to });
         }

@@ -18,7 +18,9 @@
   const SEEK_STEP_SEC = 5;
   const SEEK_PAGE_SEC = 30;
   const WAVE_BARS = 88;
-  const VOLUME_WHEEL_STEP = 5;
+  const VOLUME_WHEEL_PX = 20; // wheel travel per 1% of volume
+  const VOLUME_WHEEL_LINE_PX = 33;
+  const VOLUME_WHEEL_IDLE_MS = 300;
   const LEAVE = Object.freeze({ duration: 220, easing: "cubic-bezier(.4, 0, .6, 1)", fill: "forwards" });
   const GLIDE = Object.freeze({ duration: 420, easing: "cubic-bezier(.22, 1, .36, 1)" });
 
@@ -945,6 +947,10 @@
       volumePreview = null;
       volumeSent = null;
     });
+    // The wheel follows how far it turned, not how many events it sent: a
+    // trackpad sends dozens for one gesture. One mouse notch is about 5%.
+    let wheelSum = 0;
+    let wheelTimer = null;
     volumeGroup.addEventListener(
       "wheel",
       (event) => {
@@ -952,10 +958,25 @@
           return;
         }
         event.preventDefault();
-        const next = Math.min(100, Math.max(0, Number(volumeInput.value) + (event.deltaY < 0 ? VOLUME_WHEEL_STEP : -VOLUME_WHEEL_STEP)));
+        wheelSum -= event.deltaY * (event.deltaMode === 1 ? VOLUME_WHEEL_LINE_PX : 1);
+        const steps = Math.trunc(wheelSum / VOLUME_WHEEL_PX);
+        view.clearTimeout(wheelTimer);
+        wheelTimer = view.setTimeout(() => {
+          wheelTimer = null;
+          wheelSum = 0;
+          volumePreview = null;
+          volumeSent = null;
+        }, VOLUME_WHEEL_IDLE_MS);
+        if (!steps) {
+          return;
+        }
+        const from = volumePreview == null ? Number(volumeInput.value) : volumePreview;
+        const next = Math.min(100, Math.max(0, from + steps));
+        // Against the stop nothing is saved up: turning back answers at once.
+        wheelSum = next === from + steps ? wheelSum - steps * VOLUME_WHEEL_PX : 0;
+        volumePreview = next;
         volumeInput.value = String(next);
         volumeInput.style.setProperty("--fill", `${next}%`);
-        volumeSent = null;
         sendVolume(next);
       },
       { passive: false }

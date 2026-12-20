@@ -188,6 +188,9 @@
       void el;
       /** Live: the scroll area keeps the height measured while the panel was enlarged. */
       this.queueStaleHeight = 0;
+      /** Live: the scroll area is sized from the panel when first opened, and never again. */
+      this.queueMeasures = false;
+      this.queueMeasured = "";
       /** Rows kept on the page beyond the window; 0 keeps all (see renderQueue). */
       this.queuePool = 0;
       this.queueNodes = new Map();
@@ -310,11 +313,18 @@
       const scroll = this.q(".queue__scrollableInner");
       // Live: the list is laid out before it can scroll, then SoundCloud
       // moves it near the playing row by itself.
-      if (open || !this.queueStaleHeight) scroll.style.height = open ? "0px" : "";
+      const kept = this.queueStaleHeight || this.queueMeasures;
+      const was = scroll.style.height;
+      if (open || !kept) scroll.style.height = open ? "0px" : "";
       this.renderQueue();
       if (open) {
         setTimeout(() => {
-          scroll.style.height = this.queueStaleHeight ? `${this.queueStaleHeight}px` : "";
+          if (this.queueMeasures) {
+            this.queueMeasured = this.queueMeasured ? was : `${this.q(".queue__scrollable").clientHeight}px`;
+            scroll.style.height = this.queueMeasured;
+          } else {
+            scroll.style.height = this.queueStaleHeight ? `${this.queueStaleHeight}px` : "";
+          }
           this.renderQueue();
           const from = scroll.scrollTop;
           const to = Math.max(0, (this.queueActive - 1) * 56);

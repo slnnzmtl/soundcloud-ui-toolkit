@@ -471,6 +471,7 @@
       // SoundCloud recreates a row now and then: its open menu stays with the track.
       const menuWas = menuRow && !keep.has(menuRow) ? items.get(menuRow) : null;
       const menuNow = menuWas && next.rows.find((row) => row.key === menuWas.row.key && row.index === menuWas.row.index + moved);
+      const menuFocused = Boolean(menuWas) && root.activeElement === menuOpener;
       if (drag) {
         keep.add(drag.item.id);
       }
@@ -510,12 +511,11 @@
       }
       if (menuNow && items.has(menuNow.id)) {
         const item = items.get(menuNow.id);
-        const focused = root.activeElement === menuOpener;
         menuRow = item.id;
         menuOpener = item.more;
         item.li.classList.add("menu-open");
         item.more.setAttribute("aria-expanded", "true");
-        if (focused) {
+        if (menuFocused) {
           item.more.focus({ preventScroll: true });
         }
       } else if (menuRow && !items.has(menuRow)) {
@@ -525,6 +525,13 @@
         list.scrollTop = next.scrollTop;
       }
       markEdges();
+      if (confirmTimer !== null) {
+        if (state.ready && state.left > 0) {
+          askConfirm();
+        } else {
+          endConfirm();
+        }
+      }
       if (drag) {
         moveDrag(drag.y);
       } else {
@@ -923,10 +930,14 @@
         clearBtn.classList.remove("confirm");
       }
     }
+    /** The question follows the queue: the track may end while it is asked. */
+    function askConfirm() {
+      clearBtn.textContent = `Clear ${tracks(state.left)}? No undo`;
+    }
     clearBtn.addEventListener("click", () => {
       if (confirmTimer === null && !options.canWait()) {
         const what = tracks(state.left);
-        clearBtn.textContent = `Clear ${what}? No undo`;
+        askConfirm();
         clearBtn.classList.add("confirm");
         live.textContent = `Clearing can't be undone this close to the end of the track. Press Clear again to remove ${what}.`;
         confirmTimer = view.setTimeout(endConfirm, CONFIRM_MS);
@@ -1045,9 +1056,13 @@
       const to = from < upcoming ? upcoming - 1 : upcoming;
       const { base, first } = state;
       const sent = moveNative(row, to, from);
-      const playing = activeKey;
+      // Not known while the playing row is off the page: the first one seen then.
+      let playing = activeKey;
       const change = {
-        lapses: (key) => key !== playing,
+        lapses: (key) => {
+          playing = playing == null ? key : playing;
+          return key !== playing;
+        },
         undo: () => {
           const shift = state.base - base;
           sendNative(row, to + shift, from + shift);
@@ -1203,6 +1218,7 @@
       press = null;
       settlePending();
       closeMenu(false);
+      endConfirm();
       open = next;
       if (open) {
         if (motion.isLeaving()) {

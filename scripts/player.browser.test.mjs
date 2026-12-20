@@ -305,6 +305,40 @@ test("volume writes through the native slider and survives close and reopen", as
   noErrors(errors);
 });
 
+test("the wheel changes volume by how far it turned, not by how many events it sent", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 1);
+  const shown = () => inPlayer(page, (root) => Number(root.querySelector('input[aria-label="Volume"]').value));
+  const turn = (deltaY, times) =>
+    inPlayer(
+      page,
+      (root, _host, [dy, n]) => {
+        const input = root.querySelector('input[aria-label="Volume"]');
+        for (let i = 0; i < n; i += 1) {
+          input.dispatchEvent(new WheelEvent("wheel", { deltaY: dy, bubbles: true, composed: true, cancelable: true }));
+        }
+      },
+      [deltaY, times]
+    );
+  await inPlayer(page, (root) => {
+    const input = root.querySelector('input[aria-label="Volume"]');
+    input.value = "50";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.waitForFunction(() => Math.abs(window.sim.volume - 0.5) <= 0.03);
+  // A trackpad gesture: many small events. Sixty of 2px are 120px, so 6%.
+  await turn(-2, 60);
+  assert.equal(await shown(), 56);
+  await page.waitForFunction(() => Math.abs(window.sim.volume - 0.56) <= 0.03, null, { timeout: 2000 });
+  // One notch of a mouse wheel is 5%.
+  await page.waitForTimeout(400);
+  await turn(100, 1);
+  assert.equal(await shown(), 51);
+  await page.waitForFunction(() => Math.abs(window.sim.volume - 0.51) <= 0.03, null, { timeout: 2000 });
+  noErrors(errors);
+});
+
 test("the bar volume slider writes through the native slider and leaves with the player", async (t) => {
   const { page, errors } = await setup(t);
   await load(page, 0);
@@ -1590,8 +1624,19 @@ test("a held-back removal is sent before it would be too late", async (t) => {
   assert.equal(await undoText(page), null);
   // Clearing loses the whole list, so without Undo it asks first.
   await page.locator(".queue-clear").click();
-  assert.match(await page.locator(".queue-clear").textContent(), /^Clear \d+ tracks\? No undo$/);
+  assert.equal(await page.locator(".queue-clear").textContent(), "Clear 4 tracks? No undo");
   assert.deepEqual(await queueLog(page), ["remove:Queued track 3"]);
+  // The question follows the queue, and does not outlive the panel.
+  await page.evaluate(() => {
+    window.sim.queue.pop();
+    window.sim.renderQueue();
+  });
+  await until(page, (root) => root.querySelector(".queue-clear").textContent === "Clear 3 tracks? No undo");
+  await page.locator(".queue-toggle").click();
+  await page.locator(".queue-toggle").click();
+  await until(page, (root) => root.querySelector(".queue-clear")?.textContent === "Clear");
+  assert.deepEqual(await queueLog(page), ["remove:Queued track 3"]);
+  await page.locator(".queue-clear").click();
   await page.locator(".queue-clear").click();
   await page.waitForFunction(() => window.sim.queueLog.includes("clear"), null, { timeout: 2000 });
   noErrors(errors);
@@ -1666,7 +1711,10 @@ test("Play next keeps the played and upcoming counts while the playing row is no
 
 test("Play next works at the end of the queue after SoundCloud's panel was enlarged", async (t) => {
   const { page, errors } = await setup(t);
-  await page.evaluate(() => (window.sim.queueStaleHeight = 876));
+  await page.evaluate(() => {
+    document.documentElement.classList.add("enlarged");
+    window.sim.queueStaleHeight = 876;
+  });
   await openQueue(page, 37, 35);
   await page.waitForFunction(() => window.sim.queueSettled);
   const inner = () => page.evaluate(() => document.querySelector(".queue__scrollableInner").style.height);
@@ -1683,6 +1731,22 @@ test("Play next works at the end of the queue after SoundCloud's panel was enlar
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.documentElement.classList.contains("scx-player-queue"));
   assert.equal(await inner(), "876px", "given back on closing");
+  noErrors(errors);
+});
+
+test("a queue the player opened itself is left as tall as the enlarged panel", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => {
+    document.documentElement.classList.add("enlarged");
+    window.sim.queueMeasures = true;
+  });
+  await openQueue(page, 37, 35);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  const inner = () => page.evaluate(() => document.querySelector(".queue__scrollableInner").style.height);
+  assert.equal(await inner(), "472px", "SoundCloud measured the panel while the player read it");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.documentElement.classList.contains("scx-player-queue"));
+  assert.equal(await inner(), "876px", "the list fills the enlarged panel again");
   noErrors(errors);
 });
 
@@ -2201,6 +2265,17 @@ test("missing lyrics, instrumentals and failures are said plainly; a failure can
   await inPlayer(page, (root) => root.querySelector(".lyrics-retry").click());
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-retry").hidden), true);
+  noErrors(errors);
+});
+
+test("timed syllables of one word are drawn without a space between them", async (t) => {
+  const { page, errors } = await setup(t);
+  const synced = "[00:00.00] Zero\n[00:10.00] <00:10.00>moon<00:10.40>light <00:10.90>ri<00:11.20>ses<00:11.60>\n" + LRC.split("\n").slice(2).join("\n");
+  await openLyrics(page, 1, { ok: true, synced, plain: null, instrumental: false });
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await page.evaluate(() => window.sim.advance(11));
+  await until(page, (root) => root.querySelectorAll(".lyrics-word").length === 4);
+  assert.equal(await inPlayer(page, (root) => root.querySelector("[aria-current]").textContent), "moonlight rises");
   noErrors(errors);
 });
 
