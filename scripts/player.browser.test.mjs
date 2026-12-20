@@ -280,6 +280,13 @@ test("keyboard seeking commits a single seek on key release", async (t) => {
 test("volume writes through the native slider and survives close and reopen", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 1);
+  // While the slider is still held (no "change" yet) the sound already follows.
+  await inPlayer(page, (root) => {
+    const input = root.querySelector('input[aria-label="Volume"]');
+    input.value = "70";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.waitForFunction(() => Math.abs(window.sim.volume - 0.7) <= 0.03, null, { timeout: 2000 });
   await inPlayer(page, (root) => {
     const input = root.querySelector('input[aria-label="Volume"]');
     input.value = "40";
@@ -1581,6 +1588,122 @@ test("a held-back removal is sent before it would be too late", async (t) => {
   await menuAction(page, "Queued track 3", "Remove");
   assert.deepEqual(await queueLog(page), ["remove:Queued track 3"]);
   assert.equal(await undoText(page), null);
+  // Clearing loses the whole list, so without Undo it asks first.
+  await page.locator(".queue-clear").click();
+  assert.match(await page.locator(".queue-clear").textContent(), /^Clear \d+ tracks\? No undo$/);
+  assert.deepEqual(await queueLog(page), ["remove:Queued track 3"]);
+  await page.locator(".queue-clear").click();
+  await page.waitForFunction(() => window.sim.queueLog.includes("clear"), null, { timeout: 2000 });
+  noErrors(errors);
+});
+
+test("Play next on a played track far above the playing one shows at once and can be undone", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 36, 33);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  const original = await nativeOrder(page);
+  await page.locator(".queue-history").click();
+  // Scroll up to a track whose new place, after the playing one, is not drawn.
+  const row = page.locator(".queue-row").filter({ has: page.getByText("Queued track 5", { exact: true }) });
+  for (let i = 0; i < 40 && !(await row.count()); i += 1) {
+    await inPlayer(page, (root) => (root.querySelector(".queue-list").scrollTop -= 220));
+    await page.waitForTimeout(300);
+  }
+  await queueAtRest(page);
+  await menuAction(page, "Queued track 5", "Play next");
+  await page.waitForFunction(() => window.sim.queueLog.length === 1);
+  assert.deepEqual((await nativeOrder(page)).slice(31, 35), [33, 34, 5, 35]);
+  // SoundCloud leaves the moved row's node at its old place: it must not be listed there.
+  await until(page, (root) => root.querySelector(".queue-count").textContent === "3 tracks");
+  const titles = async () => (await queueRows(page)).map((r) => r.title);
+  // Until SoundCloud redraws, the row stands in at its new place, which is not in view.
+  await until(page, (root) => ![...root.querySelectorAll(".queue-row .queue-title")].some((n) => n.textContent === "Queued track 5"));
+  assert.ok((await titles()).includes("Queued track 6"), "the track after it moved up");
+  // The move counts as done although its new place can't be seen: Undo stays on offer.
+  await page.waitForTimeout(3000);
+  assert.equal(await undoText(page), "“Queued track 5” plays next");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".queue-count").textContent), "3 tracks");
+  await page.locator(".queue-undo-button").click();
+  await page.waitForFunction(() => window.sim.queueLog.length === 2);
+  await queueAtRest(page);
+  assert.deepEqual(await nativeOrder(page), original);
+  await until(page, (root) => root.querySelector(".queue-count").textContent === "2 tracks");
+  assert.ok((await titles()).includes("Queued track 5"), "back among the played tracks");
+  noErrors(errors);
+});
+
+test("Play next keeps the played and upcoming counts while the playing row is not on the page", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => (window.sim.queuePool = 10));
+  await openQueue(page, 60, 55);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  const original = await nativeOrder(page);
+  const history = page.locator(".queue-history");
+  await history.click();
+  const row = page.locator(".queue-row").filter({ has: page.getByText("Queued track 5", { exact: true }) });
+  for (let i = 0; i < 60 && !(await row.count()); i += 1) {
+    await inPlayer(page, (root) => (root.querySelector(".queue-list").scrollTop -= 220));
+    await page.waitForTimeout(300);
+  }
+  await queueAtRest(page);
+  assert.equal(await page.evaluate(() => document.querySelectorAll(".queueItemView.m-active").length), 0);
+  const head = () => inPlayer(page, (root) => [root.querySelector(".queue-history").textContent, root.querySelector(".queue-count").textContent]);
+  assert.deepEqual(await head(), ["Hide 55 played", "4 tracks"]);
+  await menuAction(page, "Queued track 5", "Play next");
+  await page.waitForFunction(() => window.sim.queueLog.length === 1);
+  // The moved row still looks played on its way: it must not count as one.
+  assert.deepEqual(await head(), ["Hide 54 played", "5 tracks"]);
+  await page.waitForTimeout(3000);
+  assert.deepEqual(await head(), ["Hide 54 played", "5 tracks"]);
+  assert.equal(await undoText(page), "“Queued track 5” plays next");
+  await page.locator(".queue-undo-button").click();
+  await page.waitForFunction(() => window.sim.queueLog.length === 2);
+  await queueAtRest(page);
+  assert.deepEqual(await nativeOrder(page), original);
+  assert.deepEqual(await head(), ["Hide 55 played", "4 tracks"]);
+  noErrors(errors);
+});
+
+test("Play next works at the end of the queue after SoundCloud's panel was enlarged", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => (window.sim.queueStaleHeight = 876));
+  await openQueue(page, 37, 35);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  const inner = () => page.evaluate(() => document.querySelector(".queue__scrollableInner").style.height);
+  assert.equal(await inner(), "472px", "held at the panel's height while the player reads it");
+  await page.locator(".queue-history").click();
+  await queueAtRest(page);
+  await menuAction(page, "Queued track 35", "Play next");
+  await page.waitForFunction(() => window.sim.queueLog.length === 1);
+  await queueAtRest(page);
+  assert.deepEqual((await nativeOrder(page)).slice(33), [34, 36, 35, 37]);
+  const head = () => inPlayer(page, (root) => [root.querySelector(".queue-history").textContent, root.querySelector(".queue-count").textContent]);
+  assert.deepEqual(await head(), ["Hide 34 played", "2 tracks"]);
+  assert.deepEqual((await queueRows(page)).map((r) => r.title).slice(-4), ["Queued track 34", "Queued track 36", "Queued track 35", "Queued track 37"]);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.documentElement.classList.contains("scx-player-queue"));
+  assert.equal(await inner(), "876px", "given back on closing");
+  noErrors(errors);
+});
+
+test("a row's menu stays open when SoundCloud recreates the row", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 12, 2);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  await openRowMenu(page, "Queued track 7");
+  await page.evaluate(() => {
+    const row = window.sim.queue[6];
+    window.sim.queueNodes.get(row.key).remove();
+    window.sim.queueNodes.delete(row.key);
+    window.sim.renderQueue();
+  });
+  await queueAtRest(page);
+  await page.waitForTimeout(300);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".menu").hidden), false);
+  const before = await nativeOrder(page);
+  await page.locator(".menu-item", { hasText: "Play next" }).click();
+  await page.waitForFunction(() => window.sim.queueLog.length === 1);
+  assert.notDeepEqual(await nativeOrder(page), before, "the menu still acts on the track");
   noErrors(errors);
 });
 

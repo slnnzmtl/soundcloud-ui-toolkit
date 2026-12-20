@@ -108,7 +108,7 @@ html.scx-theme-matrix {
   --scx-surface-raised: #001a00;
   --scx-border: #003b00;
   --scx-text: #00bb2f;
-  --scx-text-muted: #007a0e;
+  --scx-text-muted: #009411;
   --scx-accent: #00ff41;
   --scx-link: #00ff41;
   --scx-focus: #00ff41;
@@ -116,7 +116,7 @@ html.scx-theme-matrix {
   --scx-surface-rgb: 5, 5, 5;
   --scx-highlight-rgb: 0, 26, 0;
   --scx-primary-rgb: 0, 255, 65;
-  --scx-secondary-rgb: 0, 143, 17;
+  --scx-secondary-rgb: 0, 148, 17;
   --scx-special-rgb: 0, 255, 65;
   --scx-link-rgb: 0, 255, 65;
   --scx-waveform-filter: hue-rotate(115deg) saturate(1) brightness(1);
@@ -130,7 +130,7 @@ html.scx-theme-fallout {
   --scx-surface-raised: #1a1400;
   --scx-border: #665200;
   --scx-text: #ffe100;
-  --scx-text-muted: #8e6a00;
+  --scx-text-muted: #a27900;
   --scx-accent: #ffc14f;
   --scx-link: #ffa600;
   --scx-focus: #ffa600;
@@ -174,7 +174,7 @@ html.scx-theme-purple {
   --scx-surface-raised: #2e1065;
   --scx-border: #4c1d95;
   --scx-text: #faf5ff;
-  --scx-text-muted: #685b9c;
+  --scx-text-muted: #9086b8;
   --scx-accent: #bba5ff;
   --scx-link: #c4b5fd;
   --scx-focus: #a78bfa;
@@ -328,7 +328,7 @@ html.scx-theme-blood {
   --scx-surface-raised: #131416;
   --scx-border: #27292d;
   --scx-text: #ff2b2b;
-  --scx-text-muted: #a23232;
+  --scx-text-muted: #cc5a5a;
   --scx-accent: #f60000;
   --scx-link: #ff2b2b;
   --scx-focus: #ff2b2b;
@@ -336,7 +336,7 @@ html.scx-theme-blood {
   --scx-surface-rgb: 11, 11, 12;
   --scx-highlight-rgb: 19, 20, 22;
   --scx-primary-rgb: 255, 43, 43;
-  --scx-secondary-rgb: 163, 38, 38;
+  --scx-secondary-rgb: 204, 90, 90;
   --scx-special-rgb: 219, 0, 0;
   --scx-link-rgb: 255, 43, 43;
   --scx-waveform-filter: hue-rotate(-20deg) saturate(1) brightness(0.96);
@@ -350,7 +350,7 @@ html.scx-theme-carbon {
   --scx-surface-raised: #2f3237;
   --scx-border: #686c73;
   --scx-text: #e8eef6;
-  --scx-text-muted: #8e9298;
+  --scx-text-muted: #969a9f;
   --scx-accent: #8ab4ff;
   --scx-link: #8ab4ff;
   --scx-focus: #8ab4ff;
@@ -358,7 +358,7 @@ html.scx-theme-carbon {
   --scx-surface-rgb: 26, 29, 34;
   --scx-highlight-rgb: 47, 50, 55;
   --scx-primary-rgb: 232, 238, 246;
-  --scx-secondary-rgb: 142, 146, 152;
+  --scx-secondary-rgb: 150, 154, 159;
   --scx-special-rgb: 138, 180, 255;
   --scx-link-rgb: 138, 180, 255;
   --scx-waveform-filter: hue-rotate(198deg) saturate(1) brightness(1.54);
@@ -372,7 +372,7 @@ html.scx-theme-espresso {
   --scx-surface-raised: #39312c;
   --scx-border: #736b64;
   --scx-text: #f5ebe0;
-  --scx-text-muted: #999189;
+  --scx-text-muted: #a09991;
   --scx-accent: #d4a574;
   --scx-link: #93b2ee;
   --scx-focus: #99b1e3;
@@ -380,7 +380,7 @@ html.scx-theme-espresso {
   --scx-surface-rgb: 36, 28, 24;
   --scx-highlight-rgb: 57, 49, 44;
   --scx-primary-rgb: 245, 235, 224;
-  --scx-secondary-rgb: 153, 145, 137;
+  --scx-secondary-rgb: 160, 153, 145;
   --scx-special-rgb: 212, 165, 116;
   --scx-link-rgb: 147, 178, 238;
   --scx-waveform-filter: hue-rotate(11deg) saturate(0.53) brightness(1.29);
@@ -394,7 +394,7 @@ html.scx-theme-azure {
   --scx-surface-raised: #21303e;
   --scx-border: #5f6c7a;
   --scx-text: #e8f1ff;
-  --scx-text-muted: #89939e;
+  --scx-text-muted: #8d97a1;
   --scx-accent: #3d8bfd;
   --scx-link: #81afff;
   --scx-focus: #7bacff;
@@ -402,7 +402,7 @@ html.scx-theme-azure {
   --scx-surface-rgb: 11, 26, 40;
   --scx-highlight-rgb: 33, 48, 62;
   --scx-primary-rgb: 232, 241, 255;
-  --scx-secondary-rgb: 137, 147, 158;
+  --scx-secondary-rgb: 141, 151, 161;
   --scx-special-rgb: 61, 139, 253;
   --scx-link-rgb: 129, 175, 255;
   --scx-waveform-filter: hue-rotate(196deg) saturate(0.98) brightness(1.23);
@@ -416,7 +416,7 @@ html.scx-theme-flamingo {
   --scx-surface-raised: #35242e;
   --scx-border: #74616c;
   --scx-text: #ffe8f4;
-  --scx-text-muted: #9c8a94;
+  --scx-text-muted: #9d8b95;
   --scx-accent: #ff4fa3;
   --scx-link: #98a8f4;
   --scx-focus: #a1a0ed;
@@ -424,7 +424,7 @@ html.scx-theme-flamingo {
   --scx-surface-rgb: 31, 14, 24;
   --scx-highlight-rgb: 53, 36, 46;
   --scx-primary-rgb: 255, 232, 244;
-  --scx-secondary-rgb: 156, 138, 148;
+  --scx-secondary-rgb: 157, 139, 149;
   --scx-special-rgb: 255, 79, 163;
   --scx-link-rgb: 152, 168, 244;
   --scx-waveform-filter: hue-rotate(311deg) saturate(1) brightness(1.31);
@@ -460,7 +460,7 @@ html.scx-theme-sand {
   --scx-surface-raised: #3d3938;
   --scx-border: #77726e;
   --scx-text: #f5f0e8;
-  --scx-text-muted: #9a9690;
+  --scx-text-muted: #a6a39d;
   --scx-accent: #e7b56c;
   --scx-link: #95b4ed;
   --scx-focus: #9db4e2;
@@ -468,7 +468,7 @@ html.scx-theme-sand {
   --scx-surface-rgb: 41, 37, 36;
   --scx-highlight-rgb: 61, 57, 56;
   --scx-primary-rgb: 245, 240, 232;
-  --scx-secondary-rgb: 154, 150, 144;
+  --scx-secondary-rgb: 166, 163, 157;
   --scx-special-rgb: 231, 181, 108;
   --scx-link-rgb: 149, 180, 237;
   --scx-waveform-filter: hue-rotate(16deg) saturate(0.72) brightness(1.33);
@@ -482,7 +482,7 @@ html.scx-theme-blurple {
   --scx-surface-raised: #3f4145;
   --scx-border: #77787b;
   --scx-text: #f2f3f5;
-  --scx-text-muted: #999a9c;
+  --scx-text-muted: #abacae;
   --scx-accent: #5865f2;
   --scx-link: #84abfd;
   --scx-focus: #80a4fc;
@@ -490,7 +490,7 @@ html.scx-theme-blurple {
   --scx-surface-rgb: 43, 45, 49;
   --scx-highlight-rgb: 63, 65, 69;
   --scx-primary-rgb: 242, 243, 245;
-  --scx-secondary-rgb: 153, 154, 156;
+  --scx-secondary-rgb: 171, 172, 174;
   --scx-special-rgb: 88, 101, 242;
   --scx-link-rgb: 132, 171, 253;
   --scx-waveform-filter: hue-rotate(215deg) saturate(0.86) brightness(1.29);
@@ -526,7 +526,7 @@ html.scx-theme-harbor {
   --scx-surface-raised: #2b3230;
   --scx-border: #666e6c;
   --scx-text: #e8f4f3;
-  --scx-text-muted: #8c9594;
+  --scx-text-muted: #919a99;
   --scx-accent: #1da09a;
   --scx-link: #7db2f3;
   --scx-focus: #74b0eb;
@@ -534,7 +534,7 @@ html.scx-theme-harbor {
   --scx-surface-rgb: 22, 28, 26;
   --scx-highlight-rgb: 43, 50, 48;
   --scx-primary-rgb: 232, 244, 243;
-  --scx-secondary-rgb: 140, 149, 148;
+  --scx-secondary-rgb: 145, 154, 153;
   --scx-special-rgb: 29, 160, 154;
   --scx-link-rgb: 125, 178, 243;
   --scx-waveform-filter: hue-rotate(157deg) saturate(0.69) brightness(0.74);

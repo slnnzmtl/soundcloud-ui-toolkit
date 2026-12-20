@@ -186,6 +186,10 @@
         this.sync();
       });
       void el;
+      /** Live: the scroll area keeps the height measured while the panel was enlarged. */
+      this.queueStaleHeight = 0;
+      /** Rows kept on the page beyond the window; 0 keeps all (see renderQueue). */
+      this.queuePool = 0;
       this.queueNodes = new Map();
       this.q(".queue__scrollable").addEventListener("dragover", (event) => this.queueDragOver(event));
       document.addEventListener("drop", () => this.queueDrag && (this.queueDrag.dropped = true));
@@ -306,11 +310,11 @@
       const scroll = this.q(".queue__scrollableInner");
       // Live: the list is laid out before it can scroll, then SoundCloud
       // moves it near the playing row by itself.
-      scroll.style.height = open ? "0px" : "";
+      if (open || !this.queueStaleHeight) scroll.style.height = open ? "0px" : "";
       this.renderQueue();
       if (open) {
         setTimeout(() => {
-          scroll.style.height = "";
+          scroll.style.height = this.queueStaleHeight ? `${this.queueStaleHeight}px` : "";
           this.renderQueue();
           const from = scroll.scrollTop;
           const to = Math.max(0, (this.queueActive - 1) * 56);
@@ -347,7 +351,8 @@
         }
       }
       const from = scroll.scrollTop - 56;
-      const to = scroll.scrollTop + scroll.clientHeight + 56;
+      // Live (2026-12-20): placed only about this far down, however tall the scroll area is.
+      const to = scroll.scrollTop + Math.min(scroll.clientHeight, 472) + 56;
       this.queue.forEach((row, i) => {
         if (i * 56 < from || i * 56 > to) return;
         let node = this.queueNodes.get(row.key);
@@ -364,6 +369,17 @@
         item.classList.toggle("m-upcoming", i > this.queueActive);
         item.querySelector(".queueItemView__like").classList.toggle("sc-button-selected", row.liked);
       });
+      if (this.queuePool) {
+        // Live (2026-12-20): rows further than about ten from the window leave the page.
+        const index = new Map(this.queue.map((row, i) => [row.key, i]));
+        for (const [key, node] of this.queueNodes) {
+          const y = index.get(key) * 56;
+          if (y < from - this.queuePool * 56 || y > to + this.queuePool * 56) {
+            node.remove();
+            this.queueNodes.delete(key);
+          }
+        }
+      }
       let fallback = box.querySelector(".queue__fallback");
       if (!fallback) {
         fallback = document.createElement("div");

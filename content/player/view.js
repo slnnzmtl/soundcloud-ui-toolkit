@@ -18,6 +18,7 @@
   const SEEK_STEP_SEC = 5;
   const SEEK_PAGE_SEC = 30;
   const WAVE_BARS = 88;
+  const VOLUME_WHEEL_STEP = 5;
   const LEAVE = Object.freeze({ duration: 220, easing: "cubic-bezier(.4, 0, .6, 1)", fill: "forwards" });
   const GLIDE = Object.freeze({ duration: 420, easing: "cubic-bezier(.22, 1, .36, 1)" });
 
@@ -925,15 +926,40 @@
     titleLink.addEventListener("click", onLinkClick("track"));
     artist.addEventListener("click", onLinkClick("artist"));
 
+    // Volume follows the slider while it moves, like the slider in SoundCloud's
+    // bar. `volumePreview` keeps a late snapshot from moving the thumb mid-drag.
+    let volumeSent = null;
+    function sendVolume(percent) {
+      if (percent !== volumeSent) {
+        volumeSent = percent;
+        options.onIntent("volume", percent / 100);
+      }
+    }
     volumeInput.addEventListener("input", () => {
       volumePreview = Number(volumeInput.value);
       volumeInput.style.setProperty("--fill", `${volumePreview}%`);
+      sendVolume(volumePreview);
     });
     volumeInput.addEventListener("change", () => {
-      const value = Number(volumeInput.value) / 100;
+      sendVolume(Number(volumeInput.value));
       volumePreview = null;
-      options.onIntent("volume", value);
+      volumeSent = null;
     });
+    volumeGroup.addEventListener(
+      "wheel",
+      (event) => {
+        if (volumeInput.disabled || volumeInput.hidden || !event.deltaY) {
+          return;
+        }
+        event.preventDefault();
+        const next = Math.min(100, Math.max(0, Number(volumeInput.value) + (event.deltaY < 0 ? VOLUME_WHEEL_STEP : -VOLUME_WHEEL_STEP)));
+        volumeInput.value = String(next);
+        volumeInput.style.setProperty("--fill", `${next}%`);
+        volumeSent = null;
+        sendVolume(next);
+      },
+      { passive: false }
+    );
 
     // --- Seek rail (pointer + keyboard) -------------------------------------------
 

@@ -28,7 +28,8 @@
 
   /**
    * Word-level stamps of an enhanced LRC line: "<00:12.3>two words <00:13.1>more <00:14>".
-   * @returns {{ parts: { timeSec: number | null, text: string }[], endSec: number | null } | null}
+   * A part that continues the word before it ("moon<..>light") is marked `glue`.
+   * @returns {{ parts: { timeSec: number | null, text: string, glue?: boolean }[], endSec: number | null } | null}
    */
   function wordParts(body) {
     const parts = [];
@@ -36,10 +37,19 @@
     let last = 0;
     let endSec = null;
     let stamp;
+    let open = false; // the text so far ends inside a word
     const take = (until) => {
-      const text = body.slice(last, until).replace(/\s+/g, " ").trim();
+      const raw = body.slice(last, until);
+      const text = raw.replace(/\s+/g, " ").trim();
       if (text) {
-        parts.push({ timeSec: at, text });
+        const part = { timeSec: at, text };
+        if (open && !/^\s/.test(raw)) {
+          part.glue = true; // a syllable of the word before: no space between them
+        }
+        parts.push(part);
+      }
+      if (raw) {
+        open = !/\s$/.test(raw);
       }
       return Boolean(text);
     };
@@ -78,7 +88,11 @@
         const timeSec = stampSec(stamp);
         const line = { timeSec, text: words };
         if (timed) {
-          line.parts = timed.parts.map((part) => ({ timeSec: part.timeSec === null ? timeSec : part.timeSec, text: part.text }));
+          line.parts = timed.parts.map((part) => ({
+            timeSec: part.timeSec === null ? timeSec : part.timeSec,
+            text: part.text,
+            ...(part.glue ? { glue: true } : null),
+          }));
           if (timed.endSec !== null) {
             line.endSec = timed.endSec;
           }
@@ -95,7 +109,7 @@
    * is an estimate.
    * @param {{ timeSec: number, text: string, parts?: object[], endSec?: number }} line
    * @param {number | null} nextSec when the following line starts
-   * @returns {{ text: string, timeSec: number, endSec: number }[]}
+   * @returns {{ text: string, timeSec: number, endSec: number, glue?: boolean }[]} `glue`: no space before it
    */
   function wordTimes(line, nextSec) {
     const limit = typeof nextSec === "number" ? nextSec : Infinity;
@@ -120,11 +134,15 @@
       }
       const span = Math.max(0, end - part.timeSec);
       let at = part.timeSec;
-      for (const word of words) {
+      words.forEach((word, n) => {
         const until = at + (span * weight(word)) / total;
-        out.push({ text: word, timeSec: at, endSec: until });
+        const entry = { text: word, timeSec: at, endSec: until };
+        if (n === 0 && stamped && part.glue) {
+          entry.glue = true;
+        }
+        out.push(entry);
         at = until;
-      }
+      });
     });
     return out;
   }
