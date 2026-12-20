@@ -92,6 +92,7 @@
     merged.playerQueue = merged.playerQueue === true;
     // Queue and lyrics share one place below the player.
     merged.playerLyrics = merged.playerLyrics === true && !merged.playerQueue;
+    merged.playerKeepControls = merged.playerKeepControls === true;
     if (raw.customPalette && typeof raw.customPalette === "object") {
       merged.customPalette = sanitizeCustomPalette(raw.customPalette);
     } else if (merged.theme === "custom") {
@@ -114,6 +115,7 @@
       font: sanitizeFont(settings.font),
       playerQueue: settings.playerQueue === true,
       playerLyrics: settings.playerLyrics === true && settings.playerQueue !== true,
+      playerKeepControls: settings.playerKeepControls === true,
     };
     const player = sanitizePlayerSettings({ ...settings });
     for (const key of PLAYER_VISUAL_KEYS) {
@@ -154,6 +156,7 @@
       raw.font !== merged.font ||
       raw.playerQueue !== merged.playerQueue ||
       raw.playerLyrics !== merged.playerLyrics ||
+      raw.playerKeepControls !== merged.playerKeepControls ||
       PLAYER_VISUAL_KEYS.some((key) => raw[key] !== merged[key]) ||
       paletteChanged ||
       !customPresetsEqual(raw.customPresets || [], merged.customPresets)

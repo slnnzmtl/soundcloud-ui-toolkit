@@ -1084,6 +1084,8 @@
       setReduced,
       isReduced: () => state.reduced,
       effectiveBackground,
+      /** While a sound-led motion runs: whether it follows the sound or its own beat. */
+      audioStatus: () => (winamp && frames.raf ? (winamp.isLive() ? "live" : "synthetic") : null),
       dispose,
       debug: () => ({
         frameLoop: Boolean(frames.raf),

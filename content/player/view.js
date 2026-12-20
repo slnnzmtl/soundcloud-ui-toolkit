@@ -17,6 +17,14 @@
   const IDLE_MS = 3000;
   const SEEK_STEP_SEC = 5;
   const SEEK_PAGE_SEC = 30;
+  /** With Shift held: one second a key press, and a tenth of the pointer's travel. */
+  const SEEK_FINE_SEC = 1;
+  const SEEK_FINE_RATIO = 0.1;
+  const AUDIO_HINT_MS = 500;
+  const AUDIO_HINTS = Object.freeze({
+    live: "Moving with this track's sound.",
+    synthetic: "This track's sound can't be read here, so the motion keeps its own beat.",
+  });
   const WAVE_BARS = 88;
   const VOLUME_WHEEL_PX = 20; // wheel travel per 1% of volume
   const VOLUME_WHEEL_LINE_PX = 33;
@@ -294,6 +302,9 @@
       },
       [waveSvg, el(doc, "div", { className: "wave" }, [fill])]
     );
+    /** The time under the pointer, or the one being dragged to. */
+    const railTip = el(doc, "span", { className: "rail-tip", "aria-hidden": "true", hidden: true });
+    rail.appendChild(railTip);
     const elapsedText = el(doc, "span", { className: "elapsed", "aria-hidden": "true" });
     const durationText = el(doc, "span", { className: "duration", "aria-hidden": "true" });
     const seek = el(doc, "div", { className: "seek" }, [
@@ -497,6 +508,12 @@
       const size = slider("playerScale", "Player size", "75", "200", "5", (v) => `${v}%`);
       size.field.hidden = !CAN_SCALE;
       const sizeHint = el(doc, "p", { className: "hint", hidden: true });
+      const audioHint = el(doc, "p", { className: "hint audio-hint", hidden: true });
+      const keepInput = el(doc, "input", { type: "checkbox", id: "scx-keep-controls" });
+      const keepField = el(doc, "div", { className: "field check" }, [
+        keepInput,
+        el(doc, "label", { for: "scx-keep-controls", text: "Keep controls visible" }),
+      ]);
 
       const node = el(
         doc,
@@ -509,10 +526,12 @@
           imageHint,
           dim.field,
           el(doc, "fieldset", {}, [el(doc, "legend", { text: "Motion" }), motionChoices]),
+          audioHint,
           speed.field,
           intensity.field,
           size.field,
           sizeHint,
+          keepField,
         ]
       );
 
@@ -525,6 +544,8 @@
         bgName,
         motionInputs,
         imageHint,
+        audioHint,
+        keepInput,
         sliders: [speed, intensity, dim, size],
         sizeHint,
         speed,
@@ -880,8 +901,39 @@
       (checked || editor.closeEditor).focus();
     }
 
+    // Spectrum, Scope and Warp follow the sound where the page lets it be read,
+    // and keep a beat of their own where it doesn't. Say which, while it plays.
+    let audioHintTimer = null;
+    let audioHintWas = null;
+    function renderAudioHint() {
+      clearLater(audioHintTimer);
+      audioHintTimer = null;
+      const status = editorOpen && options.audioStatus ? options.audioStatus() : null;
+      // The first frames have no sound yet: believe "can't be read" the second time.
+      const shown = status === "synthetic" && audioHintWas !== "synthetic" ? null : status;
+      audioHintWas = status;
+      editor.audioHint.hidden = !shown;
+      editor.audioHint.textContent = shown ? AUDIO_HINTS[shown] : "";
+      if (editorOpen) {
+        audioHintTimer = later(renderAudioHint, AUDIO_HINT_MS);
+      }
+    }
+
+    let keepControls = false;
+    function setKeepControls(keep) {
+      keepControls = keep === true;
+      editor.keepInput.checked = keepControls;
+      scheduleIdle();
+    }
+    editor.keepInput.addEventListener("change", () => {
+      setKeepControls(editor.keepInput.checked);
+      options.onKeepControls(keepControls);
+    });
+
     function setEditorOpen(open, focusTarget) {
       editorOpen = Boolean(open);
+      audioHintWas = null;
+      renderAudioHint();
       editor.node.hidden = !editorOpen;
       visualsBtn.setAttribute("aria-expanded", String(editorOpen));
       wakeCursor();
@@ -993,11 +1045,25 @@
       return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * duration;
     }
 
+    /** Where the mouse rests over the rail (clientX), for the time shown above it. */
+    let hoverX = null;
+    function renderTip() {
+      const duration = snapshot && snapshot.durationSec;
+      const value = scrub ? scrub.value : hoverX == null ? null : railValueAt(hoverX);
+      const shown = value != null && duration > 0 && snapshot.capabilities.seek;
+      railTip.hidden = !shown;
+      if (shown) {
+        railTip.textContent = util.formatClock(value);
+        railTip.style.setProperty("--at", String(Math.min(1, Math.max(0, value / duration))));
+      }
+    }
+
     function beginScrub(value) {
       scrub = { value, identity: snapshot && snapshot.identity };
       rail.classList.add("scrubbing");
       reveal(true);
       renderTime();
+      renderTip();
     }
 
     function cancelScrub() {
@@ -1007,6 +1073,7 @@
       scrub = null;
       rail.classList.remove("scrubbing");
       renderTime();
+      renderTip();
     }
 
     function commitScrub() {
@@ -1016,6 +1083,7 @@
       const { value, identity } = scrub;
       scrub = null;
       rail.classList.remove("scrubbing");
+      renderTip();
       if (!snapshot || snapshot.identity !== identity) {
         renderTime();
         return;
@@ -1037,16 +1105,33 @@
       rail.setPointerCapture(event.pointerId);
       rail.focus({ preventScroll: true });
       beginScrub(value);
+      scrub.x = event.clientX;
     });
     rail.addEventListener("pointermove", (event) => {
+      if (event.pointerType === "mouse") {
+        hoverX = event.clientX;
+      }
       if (!scrub || !rail.hasPointerCapture(event.pointerId)) {
+        renderTip();
         return;
       }
-      const value = railValueAt(event.clientX);
+      // Shift slows the drag down: the position moves a tenth as far as the pointer.
+      const rect = rail.getBoundingClientRect();
+      const duration = snapshot && snapshot.durationSec;
+      const value =
+        event.shiftKey && rect.width && duration
+          ? Math.min(duration, Math.max(0, scrub.value + ((event.clientX - scrub.x) / rect.width) * duration * SEEK_FINE_RATIO))
+          : railValueAt(event.clientX);
+      scrub.x = event.clientX;
       if (value != null) {
         scrub.value = value;
         renderTime();
       }
+      renderTip();
+    });
+    rail.addEventListener("pointerleave", () => {
+      hoverX = null;
+      renderTip();
     });
     rail.addEventListener("pointerup", (event) => {
       if (rail.hasPointerCapture(event.pointerId)) {
@@ -1063,15 +1148,16 @@
       }
       const duration = snapshot.durationSec;
       const current = scrub ? scrub.value : displayedElapsed() || 0;
+      const step = event.shiftKey ? SEEK_FINE_SEC : SEEK_STEP_SEC;
       let value = null;
       switch (event.key) {
         case "ArrowLeft":
         case "ArrowDown":
-          value = current - SEEK_STEP_SEC;
+          value = current - step;
           break;
         case "ArrowRight":
         case "ArrowUp":
-          value = current + SEEK_STEP_SEC;
+          value = current + step;
           break;
         case "PageDown":
           value = current - SEEK_PAGE_SEC;
@@ -1096,6 +1182,7 @@
       } else {
         scrub.value = value;
         renderTime();
+        renderTip();
       }
     });
     rail.addEventListener("keyup", (event) => {
@@ -1112,6 +1199,7 @@
       return (
         !snapshot ||
         snapshot.playbackState !== "playing" ||
+        keepControls ||
         keyboardMode ||
         pointerOverChrome ||
         editorOpen ||
@@ -1376,6 +1464,7 @@
       setQueueOpen,
       setLyricsOpen,
       renderLyrics: lyrics.render,
+      setKeepControls,
       setLyricsTime: lyrics.setTime,
       lyricsSynced: lyrics.isSynced,
       renderQueue: queue.render,

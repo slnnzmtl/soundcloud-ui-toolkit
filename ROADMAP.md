@@ -39,7 +39,7 @@ Other gaps:
 | Release | Theme | Contents | Gate |
 |---|---|---|---|
 | **1.6.2** | Correctness | Publish 1.6.1 to the store first. Then: theme contrast fixes with a regression test, lyric whitespace between timed parts, live fullscreen volume (plus wheel), safer queue Clear, neutral-cover glow fix | None |
-| **1.6.3** | Player feel | Seek hover-time tooltip and Shift fine-seek, lyrics timing offset (session-only), "Back to current line" button, "keep controls visible" toggle, audio-reactive / ambient status line | None |
+| **1.6.3** | Player feel | Seek hover-time tooltip and Shift fine-seek, lyrics timing offset (session-only), "keep controls visible" toggle, audio-reactive / ambient status line | None |
 | **1.7** | Share and polish | Preset export/import codes, "update preset", dominant-hue cover colour, LRC import, sleep timer and stop-after-track, one new layout (Lyrics-first) | None; no new data or permissions |
 | **1.8** | Mini player | Document Picture-in-Picture with Minimal and Artwork layouts; lyrics layout if cheap | One-day spike on PiP from the content script |
 | **1.9** | Your data, locally | Opt-in local store, resume for long tracks, timestamp bookmarks with notes, "bookmark now" shortcut, per-track lyrics offset, delete-all | Privacy policy and store disclosure rewrite |
