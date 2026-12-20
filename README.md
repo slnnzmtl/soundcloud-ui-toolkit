@@ -93,7 +93,8 @@ Click the extension icon in the toolbar to open the **Control center**.
 Open it from the button at the right of SoundCloud’s bottom bar. It shows the
 track that is **playing**, not the page you are on, and follows track changes.
 
-The artwork sits left, the title, seek waveform and volume right. Play,
+The artwork sits left, the title, seek waveform and volume right. The volume
+follows the slider while you drag it, and the mouse wheel over it. Play,
 previous/next, like, shuffle and repeat appear over the artwork on hover or
 keyboard focus (always on touch screens). SoundCloud's bar exposes no waveform
 data, so the bars are a decorative pattern, stable per track, not the audio.
