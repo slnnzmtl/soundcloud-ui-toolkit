@@ -13,9 +13,16 @@ here remains Chrome Web Store only.
 ./scripts/pack.sh
 ```
 
-Upload: `dist/soundcloud-ui-toolkit-1.6.2.zip` (or the zip name printed by `pack.sh`)
+Upload: `dist/soundcloud-ui-toolkit-1.6.3.zip` (or the zip name printed by `pack.sh`)
 
 Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
+
+## What’s new in 1.6.3
+
+- Seek bar shows the time under the pointer; hold Shift to seek finely
+- Shift lyrics earlier or later when they run out of step with the song
+- Keep controls visible — optional toggle that stops the player’s controls from fading
+- The Visuals panel says whether a motion follows the track’s sound
 
 ## What’s new in 1.6.2
 

@@ -1,6 +1,14 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    "1.6.3": [
+      "Added a standalone player: open the playing track from the button in the bottom bar.",
+      "Pick a background, motion and dimming in the player's Visuals panel, or use your own image from this popup.",
+      "See what plays next in the player's queue, or follow along with live lyrics. If the words run early or late, shift them with − and +.",
+      "Point at the player's seek bar to see the time there, and hold Shift while dragging to seek finely.",
+      "Turn on Keep controls visible in the Visuals panel to stop the controls from fading.",
+      "Fixed Play next for tracks that already played, hard-to-read grey text in 11 themes, and lyrics that split words.",
+    ],
     "1.6.2": [
       "Added a standalone player: open the playing track from the button in the bottom bar.",
       "Pick a background, motion and dimming in the player's Visuals panel, or use your own image from this popup.",
