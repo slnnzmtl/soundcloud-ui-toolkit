@@ -393,8 +393,17 @@ html.scx-enabled.scx-full-width .readMoreTile__count {
 /* Enlarged queue — html.scx-enabled.scx-enlarged-queue */
 html.scx-enabled.scx-enlarged-queue .playControls__queue {
   width: 50vw !important;
-  height: 80vh !important;
   padding: 0 !important;
+}
+
+/*
+ * SoundCloud keeps row positions right only within its own panel height below
+ * the scroll offset. The standalone player reads those positions, so the panel
+ * keeps its native height while the player has it open underneath
+ * (.scx-player-queue, set by content/player/queue.js).
+ */
+html.scx-enabled.scx-enlarged-queue:not(.scx-player-queue) .playControls__queue {
+  height: 80vh !important;
 }
 
 html.scx-enabled.scx-enlarged-queue .queue__itemsHeight {
@@ -410,8 +419,11 @@ html.scx-enabled.scx-enlarged-queue .queueItemView__title.sc-truncate:hover {
 
 @media (min-height: 1200px) {
   html.scx-enabled.scx-enlarged-queue .playControls__queue {
-    height: 800px !important;
     width: 720px !important;
+  }
+
+  html.scx-enabled.scx-enlarged-queue:not(.scx-player-queue) .playControls__queue {
+    height: 800px !important;
   }
 }
 

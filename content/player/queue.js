@@ -8,7 +8,9 @@
  * - SoundCloud renders and updates queue rows only while its own queue panel is
  *   open, so the panel is opened underneath the player and closed again after.
  * - The list is virtual. Only rows inside the native scroll window have a
- *   reliable position, so the player mirrors that window.
+ *   reliable position, so the player mirrors that window. That window is as
+ *   tall as SoundCloud's own panel, also when CSS makes the panel taller
+ *   (2026-12-20): rows further down keep stale positions for good.
  *
  * Scroll rule: the player's list moves SoundCloud's once per user scroll, and
  * follows every move SoundCloud makes itself. Never reapply an offset: near
@@ -50,6 +52,8 @@
     station: ".sc-button-startstation",
   });
 
+  /** On the page while the player reads the queue: styles.css then leaves the native panel's height alone. */
+  const READING_CLASS = "scx-player-queue";
   const ROW_HEIGHT = 56;
   /** Native "Autoplay station" block after the last row. */
   const FALLBACK_HEIGHT = 80;
@@ -120,6 +124,16 @@
     let takenOut = 0;
     /** Moves sent to SoundCloud that its list does not show yet, oldest first. */
     let moves = [];
+    /**
+     * Rows sent to a place outside the drawn window. SoundCloud leaves such a
+     * row's node where it was, on top of the track that took its place, until
+     * it is scrolled to: node → { transform, to }.
+     */
+    const strays = new Map();
+    /** The playing row's place after a move, while its undrawn node still shows the old one. */
+    let activeHint = null;
+    /** The scroll area's own height while it is held at the panel's: { node, own, held }. */
+    let fitted = null;
     /** The native list is scrolled away to fetch a row; do not read it. */
     let fetching = false;
     let active = false;
@@ -176,12 +190,37 @@
       };
     }
 
+    /**
+     * SoundCloud sizes its scroll area once and keeps that size. Measured while
+     * the panel was enlarged, it is taller than the panel is now: the list then
+     * can't scroll to its end, and SoundCloud never places the last rows (it
+     * places about ten from the scroll offset). Hold it at the panel's height.
+     */
+    function fitScroller() {
+      const panel = root.querySelector(SEL.panel);
+      const own = parseFloat(scroller.style.height);
+      const height = panel ? panel.clientHeight : 0;
+      if (!own || !height || Math.abs(own - height) < 1) {
+        return;
+      }
+      fitted = { node: scroller, own: fitted && fitted.node === scroller ? fitted.own : scroller.style.height, held: `${height}px` };
+      scroller.style.height = fitted.held;
+    }
+
+    function releaseScroller() {
+      if (fitted && fitted.node.isConnected && fitted.node.style.height === fitted.held) {
+        fitted.node.style.height = fitted.own;
+      }
+      fitted = null;
+    }
+
     function read() {
       const state = { ready: false, total: 0, scrollTop: 0, base: 0, activeKey: null, activeIndex: null, rows: [] };
       const heightNode = root && root.querySelector(SEL.height);
       if (!isOpen() || !scroller || !heightNode || !scroller.clientHeight) {
         return state;
       }
+      fitScroller();
       const height = parseFloat(heightNode.style.height);
       if (!Number.isFinite(height)) {
         return state;
@@ -191,8 +230,10 @@
       const from = scroller.scrollTop - ROW_HEIGHT;
       const to = scroller.scrollTop + scroller.clientHeight + ROW_HEIGHT;
       const byIndex = new Map();
+      const strayAt = new Set();
       let total = null;
       let fallbackHeight = 0;
+      let activeNode = null;
       for (const wrapper of heightNode.querySelectorAll(SEL.wrapper)) {
         const offset = rowOffset(wrapper.style.transform);
         const y = offset == null ? null : base + offset;
@@ -204,7 +245,11 @@
         if (node && node.classList.contains("m-active") && y != null && wrapper.style.opacity !== "0" && !removed.has(node)) {
           // Outside the window this is only a hint: scrolling there corrects it.
           state.activeKey = trackKey(node);
-          state.activeIndex = Math.round(y / ROW_HEIGHT);
+          if (activeHint && (activeHint.node !== node || activeHint.transform !== wrapper.style.transform)) {
+            activeHint = null; // SoundCloud has drawn the row again
+          }
+          state.activeIndex = activeHint ? activeHint.index : Math.round(y / ROW_HEIGHT);
+          activeNode = node;
         }
         // Leaving rows fade out in place; rows outside the window keep stale positions.
         if (y == null || wrapper.style.opacity === "0" || y + ROW_HEIGHT <= from || y >= to) {
@@ -215,11 +260,37 @@
           total = index;
           continue;
         }
-        if (node && !removed.has(node)) {
-          byIndex.set(index, node);
+        if (!node || removed.has(node)) {
+          continue;
+        }
+        let stray = strays.get(node);
+        if (stray && (wrapper.style.transform !== stray.transform || index === stray.to)) {
+          strays.delete(node); // drawn again, or back where it belongs
+          stray = null;
+        }
+        if (stray) {
+          // Still waited for: it stands in for itself until the track that took
+          // its place is drawn. Afterwards it is only a leftover.
+          if (!byIndex.has(index) && moves.some((move) => move.key === trackKey(node))) {
+            byIndex.set(index, node);
+            strayAt.add(index);
+          }
+          continue;
+        }
+        byIndex.set(index, node);
+        strayAt.delete(index);
+      }
+      for (const node of strays.keys()) {
+        if (!node.isConnected) {
+          strays.delete(node);
         }
       }
-      settleMoves(byIndex);
+      const settled = settleMoves(byIndex);
+      if (settled.length && activeNode && state.activeIndex != null && ![...byIndex.values()].includes(activeNode)) {
+        const wrapper = activeNode.closest(SEL.wrapper);
+        activeHint = { node: activeNode, transform: wrapper.style.transform, index: settled.reduce(movedIndex, state.activeIndex) };
+        state.activeIndex = activeHint.index;
+      }
       if (state.activeIndex != null) {
         state.activeIndex = moves.reduce(movedIndex, state.activeIndex);
       }
@@ -234,6 +305,9 @@
           continue;
         }
         const row = readRow(node, index);
+        if (moves.some((move) => move.key === row.key)) {
+          row.moving = true; // its played / upcoming look is still the old place's
+        }
         rowNodes.set(row.id, { node, url: row.url });
         state.rows.push(row);
         if (row.active) {
@@ -298,6 +372,12 @@
           move.from += rows;
           move.to += rows;
         }
+        for (const stray of strays.values()) {
+          stray.to += rows;
+        }
+        if (activeHint) {
+          activeHint.index += rows;
+        }
       }
       return own > 0;
     }
@@ -306,11 +386,20 @@
       takenOut += base > 0 ? 1 : 0;
     }
 
-    /** Forget moves the native list shows by now. */
+    /**
+     * Forget moves the native list shows by now. A row sent outside the drawn
+     * window (a played track set to play next, far above the playing one) can't
+     * be seen arriving, so there the move shows by another track having taken
+     * its old place.
+     */
     function settleMoves(byIndex) {
       const shows = (move) => {
         const node = byIndex.get(move.to);
-        return Boolean(node) && trackKey(node) === move.key;
+        if (node) {
+          return trackKey(node) === move.key;
+        }
+        const left = byIndex.get(move.from);
+        return Boolean(left) && trackKey(left) !== move.key;
       };
       let done = 0;
       if (moves.length && shows(moves[moves.length - 1])) {
@@ -320,9 +409,11 @@
           done += 1;
         }
       }
-      for (const move of moves.splice(0, done)) {
+      const settled = moves.splice(0, done);
+      for (const move of settled) {
         move.finish("dispatched");
       }
+      return settled;
     }
 
     function schedule() {
@@ -400,12 +491,15 @@
         return;
       }
       active = true;
+      doc.documentElement.classList.add(READING_CLASS);
       last = "";
       wanted = null;
       base = 0;
       origin = 0;
       takenOut = 0;
       moves = [];
+      strays.clear();
+      activeHint = null;
       fetching = false;
       lastToggle = -Infinity;
       openedHere = false;
@@ -425,6 +519,7 @@
         frame = null;
       }
       const restore = openedHere && isOpen() && !keepOpen;
+      releaseScroller();
       unbind();
       rowNodes = new Map();
       for (const id of timers) {
@@ -434,6 +529,7 @@
       if (restore) {
         clickToggle();
       }
+      doc.documentElement.classList.remove(READING_CLASS);
     }
 
     /** The live popup a native button owns, if it is on the page. */
@@ -604,6 +700,9 @@
       const finished = new Promise((resolve) => (finish = resolve));
       const entry = { key: row.key, from: row.index, to, finish };
       const giveUp = (result) => {
+        if (node) {
+          strays.delete(node); // not moved after all: it is where it shows
+        }
         moves = [];
         emit();
         return result;
@@ -617,7 +716,11 @@
             return "cancelled";
           }
         }
+        const wrapper = node && node.closest(SEL.wrapper);
         const sent = Boolean(node) && trackKey(node) === row.key && dragNative(node, entry.to);
+        if (sent && wrapper && entry.to !== entry.from) {
+          strays.set(node, { transform: wrapper.style.transform, to: entry.to });
+        }
         if (fetching) {
           fetching = false;
           scroller.scrollTop = wanted;

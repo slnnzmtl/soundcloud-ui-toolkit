@@ -520,6 +520,7 @@ button, .btn {
 }
 .queue-history + .queue-clear { margin-left: -12px; }
 .queue-link:hover { color: var(--ink); }
+.queue-clear.confirm { color: var(--ink); font-weight: 700; }
 .queue-list { --above: 0px; --below: 0px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .queue-list.more-above { --above: 24px; }
 .queue-list.more-below { --below: 48px; }

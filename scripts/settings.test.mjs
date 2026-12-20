@@ -2104,3 +2104,31 @@ test("SPA parent history update strips leftover CSS and injects JS only", () => 
   });
   assert.equal(insertCalls.length, 0);
 });
+
+test("muted text keeps 4.5:1 on every built-in theme's grounds", () => {
+  const css = fs.readFileSync(path.join(ROOT, "shared/tokens.css"), "utf8");
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const themes = [...css.matchAll(/html\.scx-theme-([\w.-]+) \{([^}]*)\}/g)];
+  assert.ok(themes.length >= 24, "every theme block is read");
+  for (const [, id, body] of themes) {
+    const token = (name) => {
+      const found = body.match(new RegExp(`--scx-${name}: (#[0-9a-f]{6});`));
+      assert.ok(found, `${id} defines --scx-${name}`);
+      return found[1];
+    };
+    const muted = token("text-muted");
+    for (const ground of ["background", "surface", "surface-raised"]) {
+      const ratio = contrast(muted, token(ground));
+      assert.ok(ratio >= 4.5, `${id}: muted ${muted} on ${ground} is ${ratio.toFixed(2)}:1`);
+    }
+  }
+});

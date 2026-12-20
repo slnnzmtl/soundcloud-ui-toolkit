@@ -32,6 +32,7 @@
   const ROW = 68;
   /** How long a change can be taken back. */
   const UNDO_MS = 7000;
+  const CONFIRM_MS = 5000;
   /** SoundCloud's list shows a sent change by then, or it never will. */
   const SENT_MS = 2500;
   /** SoundCloud's list draws enough rows to be this many behind ours. */
@@ -124,12 +125,14 @@
       return next.activeIndex;
     }
     let at = next.activeIndex == null ? known : next.activeIndex;
-    for (const row of next.rows) {
+    // A row on its way to a new place still looks the way it did at the old one.
+    const rows = next.rows.filter((row) => !row.moving);
+    for (const row of rows) {
       if (row.played && (at == null || at <= row.index)) {
         at = row.index + 1;
       }
     }
-    for (const row of next.rows) {
+    for (const row of rows) {
       if (!row.played && row.title && at != null && at >= row.index) {
         at = row.index - 1;
       }
@@ -172,6 +175,8 @@
     /** The change "Undo" takes back: { send, undo, lapses, timer }. */
     let pending = null;
     let lagTimer = null;
+    /** Runs while Clear waits for its second press. */
+    let confirmTimer = null;
     let open = false;
     let menuRow = null;
     let menuOpener = null;
@@ -430,7 +435,8 @@
       if (next.ready) {
         activeAt = locateActive(next, activeAt == null ? null : activeAt + shift);
         settleChanges(next, shift);
-        if (pending && pending.lapses(next.activeKey)) {
+        // Far from the playing row SoundCloud keeps no node for it: nothing is known then.
+        if (pending && next.activeKey != null && pending.lapses(next.activeKey)) {
           const change = endOffer();
           if (change.send) {
             change.undo(); // it plays already: too late to take it out
@@ -462,6 +468,9 @@
         }
       }
       const keep = new Set(next.rows.map((row) => row.id));
+      // SoundCloud recreates a row now and then: its open menu stays with the track.
+      const menuWas = menuRow && !keep.has(menuRow) ? items.get(menuRow) : null;
+      const menuNow = menuWas && next.rows.find((row) => row.key === menuWas.row.key && row.index === menuWas.row.index + moved);
       if (drag) {
         keep.add(drag.item.id);
       }
@@ -499,7 +508,17 @@
           "Tracks you add to Next up on SoundCloud show here."
         );
       }
-      if (menuRow && !items.has(menuRow)) {
+      if (menuNow && items.has(menuNow.id)) {
+        const item = items.get(menuNow.id);
+        const focused = root.activeElement === menuOpener;
+        menuRow = item.id;
+        menuOpener = item.more;
+        item.li.classList.add("menu-open");
+        item.more.setAttribute("aria-expanded", "true");
+        if (focused) {
+          item.more.focus({ preventScroll: true });
+        }
+      } else if (menuRow && !items.has(menuRow)) {
         closeMenu(false);
       }
       if (next.ready && Math.abs(list.scrollTop - next.scrollTop) >= 1) {
@@ -758,7 +777,29 @@
     /** Both places count SoundCloud's rows without those just removed. */
     function moveNative(row, to, from = row.index + state.first) {
       settlePending();
-      return options.onMove({ ...row, index: from }, to);
+      return sendNative(row, from, to);
+    }
+
+    /**
+     * While the playing row is not drawn nothing reports its place, so a move
+     * across it is counted here, and taken back if SoundCloud refuses it.
+     */
+    function sendNative(row, from, to) {
+      const drawn = () => source.rows.some((entry) => entry.active);
+      const before = activeAt;
+      if (activeAt != null && !drawn()) {
+        activeAt = movedIndex(activeAt, { from, to });
+      }
+      const sent = options.onMove({ ...row, index: from }, to);
+      if (activeAt !== before) {
+        Promise.resolve(sent).then((ok) => {
+          if (!ok && open && activeAt != null && !drawn()) {
+            activeAt = movedIndex(activeAt, { from: to, to: from });
+            redraw();
+          }
+        });
+      }
+      return sent;
     }
 
     spacer.addEventListener("pointerdown", (event) => {
@@ -872,7 +913,28 @@
       },
       { passive: true }
     );
-    clearBtn.addEventListener("click", clearUpcoming);
+    // Clear can normally be undone. Where it can't (the track is about to end),
+    // the first press only asks; the second, within CONFIRM_MS, clears.
+    function endConfirm() {
+      if (confirmTimer !== null) {
+        view.clearTimeout(confirmTimer);
+        confirmTimer = null;
+        clearBtn.textContent = "Clear";
+        clearBtn.classList.remove("confirm");
+      }
+    }
+    clearBtn.addEventListener("click", () => {
+      if (confirmTimer === null && !options.canWait()) {
+        const what = tracks(state.left);
+        clearBtn.textContent = `Clear ${what}? No undo`;
+        clearBtn.classList.add("confirm");
+        live.textContent = `Clearing can't be undone this close to the end of the track. Press Clear again to remove ${what}.`;
+        confirmTimer = view.setTimeout(endConfirm, CONFIRM_MS);
+        return;
+      }
+      endConfirm();
+      clearUpcoming();
+    });
 
     // --- Changes that can be taken back --------------------------------------------
 
@@ -988,7 +1050,7 @@
         lapses: (key) => key !== playing,
         undo: () => {
           const shift = state.base - base;
-          options.onMove({ ...row, index: to + shift }, from + shift);
+          sendNative(row, to + shift, from + shift);
         },
       };
       offerUndo(`“${row.title}” plays next`, change);
@@ -1203,6 +1265,7 @@
           stopDrag();
         }
         endOffer();
+        endConfirm();
         open = false;
         holes = [];
         cleared = null;

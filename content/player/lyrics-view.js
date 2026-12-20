@@ -152,9 +152,11 @@
       const next = state.lines[active + 1];
       words = line.text ? wordTimes(line, next ? next.timeSec : null) : [];
       if (words.length) {
-        // The same text, one node per word.
+        // The same text, one node per word or timed syllable.
         wordNodes = words.map((entry) => el(doc, "span", { className: "lyrics-word", text: entry.text }));
-        textOf(item).replaceChildren(...wordNodes.flatMap((span, i) => (i ? [doc.createTextNode(" "), span] : [span])));
+        textOf(item).replaceChildren(
+          ...wordNodes.flatMap((span, i) => (i && !words[i].glue ? [doc.createTextNode(" "), span] : [span]))
+        );
       }
     }
 

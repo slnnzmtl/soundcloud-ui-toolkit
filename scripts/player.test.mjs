@@ -216,6 +216,15 @@ test("glowColor keeps hue but bounds lightness for dark and bright artwork", () 
     }
     assert.ok(color.luminance(out) < 0.5, `glow too bright for ${JSON.stringify(rgb)}`);
   }
+  // Grey samples (black-and-white art, or colours that average out) stay grey
+  // in every tint made from them instead of turning red.
+  const spread = (c) => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+  for (const grey of [{ r: 0, g: 0, b: 0 }, { r: 128, g: 128, b: 128 }, { r: 255, g: 255, b: 255 }, { r: 20, g: 14, b: 12 }]) {
+    for (const tint of [color.glowColor, color.companionColor, color.hazeColor, color.roseColor]) {
+      assert.ok(spread(tint(grey)) <= 2, `${tint.name} tints ${JSON.stringify(grey)}`);
+    }
+  }
+  assert.ok(spread(color.glowColor({ r: 90, g: 110, b: 140 })) > 60, "a dull blue is still lifted");
   assert.equal(JSON.stringify(color.parseCssColor("rgb(1, 2, 3)")), JSON.stringify({ r: 1, g: 2, b: 3 }));
   assert.equal(JSON.stringify(color.parseCssColor("#ff5500")), JSON.stringify({ r: 255, g: 85, b: 0 }));
   assert.equal(color.parseCssColor("url(x)"), null);
@@ -289,6 +298,22 @@ test("word starts come from word stamps, or are spread over the line by length",
   assert.deepEqual(plain(lyricsUtil.wordTimes({ ...stamped, timeSec: 90 }, 100).map((w) => w.text)), ["word", "by", "word"]);
   assert.equal(lyricsUtil.wordTimes({ ...stamped, timeSec: 90 }, 100)[0].timeSec, 90);
   assert.deepEqual(plain(lyricsUtil.wordTimes({ timeSec: 5, text: "" }, 9)), []);
+});
+
+test("timed syllables of one word stay joined; separate words keep their space", () => {
+  const { lyricsUtil } = loadPlayerPure();
+  const shown = (line, next) => lyricsUtil.wordTimes(line, next).map((w) => (w.glue ? "" : " ") + w.text).join("").trim();
+  const [latin] = lyricsUtil.parseLrc("[00:10.00]<00:10.00>moon<00:10.40>light <00:10.90>ri<00:11.20>ses<00:11.60>");
+  assert.equal(latin.text, "moonlight rises");
+  assert.equal(shown(latin, 20), "moonlight rises");
+  assert.equal(lyricsUtil.wordTimes(latin, 20)[1].timeSec, 10.4);
+  const [cjk] = lyricsUtil.parseLrc("[00:20.00]<00:20.00>今夜は<00:21.00>ここで<00:22.00>踊ろう<00:23.00>");
+  assert.equal(shown(cjk, 30), "今夜はここで踊ろう");
+  // A space on either side of the stamp is a word break.
+  const [spaced] = lyricsUtil.parseLrc("[00:30.00]<00:30.00>one<00:30.50> two <00:31.00>three");
+  assert.equal(shown(spaced, 40), "one two three");
+  // Untrusted stamps fall back to the plain text, which is already joined correctly.
+  assert.equal(shown({ ...latin, timeSec: 90 }, 100), "moonlight rises");
 });
 
 test("lyrics searches clean SoundCloud titles and try the artist in the title first", () => {

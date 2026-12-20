@@ -15,6 +15,8 @@
   const NS = (global.__scxPlayer = global.__scxPlayer || {});
 
   const FRAME_FPS = 30;
+  /** Channel spread (0–255) below which a cover sample counts as grey. */
+  const NEUTRAL_SPREAD = 18;
   const CONTOUR_LINES = 16;
   const CONTOUR_MAJOR = 4; // every fourth line is heavier
   const CONTOUR_POINTS = 72;
@@ -135,16 +137,27 @@
     };
   }
 
+  /**
+   * A sample with no hue of its own: black, white or grey artwork, or colours
+   * that average out. Lifting its saturation would paint it red (hue 0), so the
+   * glow colours leave it grey. Same spread as the cover sampler's own test.
+   */
+  function isNeutral(rgb) {
+    return Math.max(rgb.r, rgb.g, rgb.b) - Math.min(rgb.r, rgb.g, rgb.b) < NEUTRAL_SPREAD;
+  }
+
   /** Glow colour: keep hue, lift dull samples, cap lightness so it stays a glow. */
   function glowColor(rgb) {
     const c = hsl(rgb);
-    return rgbFromHsl({ h: c.h, s: Math.min(0.9, Math.max(0.35, c.s)), l: Math.min(0.58, Math.max(0.42, c.l)) });
+    const s = isNeutral(rgb) ? 0 : Math.min(0.9, Math.max(0.35, c.s));
+    return rgbFromHsl({ h: c.h, s, l: Math.min(0.58, Math.max(0.42, c.l)) });
   }
 
   /** Dimmer companion tint: neighbouring hue, darker. */
   function companionColor(rgb) {
     const c = hsl(rgb);
-    return rgbFromHsl({ h: (c.h + 0.08) % 1, s: Math.min(0.75, Math.max(0.3, c.s * 0.9)), l: Math.min(0.32, Math.max(0.16, c.l * 0.55)) });
+    const s = isNeutral(rgb) ? 0 : Math.min(0.75, Math.max(0.3, c.s * 0.9));
+    return rgbFromHsl({ h: (c.h + 0.08) % 1, s, l: Math.min(0.32, Math.max(0.16, c.l * 0.55)) });
   }
 
   /** The glow colour, its hue pulled towards another the shortest way round, at most `reach` of a turn. */
@@ -1095,6 +1108,7 @@
     glowColor,
     companionColor,
     hazeColor,
+    roseColor,
     parseCssColor,
   });
 })(typeof globalThis !== "undefined" ? globalThis : self);
