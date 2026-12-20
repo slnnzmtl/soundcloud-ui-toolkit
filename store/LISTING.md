@@ -13,9 +13,15 @@ here remains Chrome Web Store only.
 ./scripts/pack.sh
 ```
 
-Upload: `dist/soundcloud-ui-toolkit-1.6.1.zip` (or the zip name printed by `pack.sh`)
+Upload: `dist/soundcloud-ui-toolkit-1.6.2.zip` (or the zip name printed by `pack.sh`)
 
 Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
+
+## What’s new in 1.6.2
+
+- Player volume follows the slider as you drag, and the mouse wheel
+- Play next works for tracks that already played, also with Enlarged queue on
+- Readable grey text in 11 themes; lyrics no longer split words; Clear asks first when it can't be undone
 
 ## What’s new in 1.6.0
 
