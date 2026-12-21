@@ -1,12 +1,15 @@
 /**
  * Standalone player — visuals.
  *
- * One background layer, one optional motion layer and a contrast layer under
- * the foreground. A small registry of built-in effects, each with
+ * One background, the contrast layers that darken it, and one optional motion
+ * layer on top of those: dimming quiets the background, never the motion. A small registry of built-in effects, each with
  * update / pause / dispose. Drift runs as compositor-only Web Animations on
- * prepainted gradients. Contours (SVG paths, sharp at any pixel density) and
- * the Winamp-style painters share one throttled frame loop. One motion fades
- * into the next. Nothing animates while paused, hidden or reduced-motion.
+ * prepainted gradients and follows nothing: its pools float and breathe at
+ * their own pace. Contours and the Winamp-style painters (winamp.js) follow the
+ * beat of the playing sound and share one throttled frame loop; Drift uses it
+ * only to speed up and slow down. One motion fades into the next. Pausing lets
+ * the motion come to rest within a second; nothing animates while paused,
+ * hidden or reduced-motion.
  */
 (function (global) {
   if (global.window && global.window !== global.window.top) {
@@ -17,23 +20,25 @@
   const FRAME_FPS = 30;
   /** Channel spread (0–255) below which a cover sample counts as grey. */
   const NEUTRAL_SPREAD = 18;
-  const CONTOUR_LINES = 16;
-  const CONTOUR_MAJOR = 4; // every fourth line is heavier
-  const CONTOUR_POINTS = 72;
-  const MOTION_OUT_MS = 160;
-  const MOTION_IN_MS = 450;
+  /** Seconds a motion takes to reach full pace, and to come to rest on pause. */
+  const WAKE_SEC = 0.35;
+  const REST_SEC = 0.9;
+  const MOTION_OUT_MS = 250;
+  const MOTION_IN_MS = 500;
   /**
-   * Drift's pools of light. Size in vmax; x and y are [centre, reach] in % of the
-   * window; seconds are one way across, up and through the fade. They share no
-   * common period, so the picture never visibly repeats.
+   * Drift's pools of light: three wide ones far away, three smaller ones nearer.
+   * Size in vmax; x and y are [centre, reach] in % of the window; seconds are one
+   * way across, up, through the fade and through a breath. They share no common
+   * period, so the picture never visibly repeats.
    */
   const POOLS = Object.freeze([
-    { size: 78, x: [-24, 20], y: [-14, 16], seconds: [13.7, 18.5, 23], alpha: 0.55 },
-    { size: 89, x: [25, 18], y: [16, 20], seconds: [20.9, 15, 29], alpha: 0.6 },
-    { size: 53, x: [20, 26], y: [-20, 14], seconds: [16.5, 10.8, 19], alpha: 0.34 },
-    { size: 45, x: [-22, 22], y: [20, 18], seconds: [11.6, 24.2, 17], alpha: 0.3 },
+    { size: 78, x: [-24, 20], y: [-14, 16], seconds: [13.7, 18.5, 23, 9.7], alpha: 0.55 },
+    { size: 89, x: [25, 18], y: [16, 20], seconds: [20.9, 15, 29, 12.3], alpha: 0.6 },
+    { size: 53, x: [20, 26], y: [-20, 14], seconds: [16.5, 10.8, 19, 8.3], alpha: 0.34 },
+    { size: 45, x: [-22, 22], y: [20, 18], seconds: [11.6, 24.2, 17, 10.9], alpha: 0.3 },
+    { size: 34, x: [8, 30], y: [4, 24], seconds: [9.3, 12.7, 14.1, 7.1], alpha: 0.42 },
+    { size: 28, x: [-6, 32], y: [-6, 26], seconds: [8.1, 13.9, 11.3, 6.3], alpha: 0.32 },
   ]);
-  const SVG_NS = "http://www.w3.org/2000/svg";
   const BLUR_SURFACE_WIDTH = 112;
   const IMAGE_MAX_EDGE = 2048;
   const TEXT_LUMINANCE = 0.91; // #f5f5f7
@@ -198,7 +203,8 @@
   // ---------------------------------------------------------------------------
 
   /**
-   * @param {{ layers: HTMLElement, base: HTMLElement, player: HTMLElement, host: HTMLElement }} env
+   * @param {{ layers: HTMLElement, base: HTMLElement, player: HTMLElement, host: HTMLElement,
+   *   onPulse?: (kick: number | null) => void }} env onPulse gets the beat (0–1) on every frame, null when it stops
    */
   function createVisuals(env) {
     const doc = env.layers.ownerDocument;
@@ -248,15 +254,9 @@
       pool.style.setProperty("--size", `${size}vmax`);
       return pool;
     });
-    const contourSvg = doc.createElementNS(SVG_NS, "svg");
-    contourSvg.setAttribute("class", "contours");
-    contourSvg.setAttribute("fill", "none");
-    const contourPaths = Array.from({ length: CONTOUR_LINES }, () =>
-      contourSvg.appendChild(doc.createElementNS(SVG_NS, "path"))
-    );
     const scrim = mk("scrim");
     const legible = mk("legible");
-    env.layers.append(...surfaceSlots, imageSlot, ...lightSlots, motionLayer, scrim, legible);
+    env.layers.append(...surfaceSlots, imageSlot, ...lightSlots, scrim, legible, mk("vignette"), mk("ground"), motionLayer);
 
     // -------------------------------------------------------------------------
     // Accent fallback
@@ -308,13 +308,14 @@
       return id === "glow" || id === "horizon";
     }
 
-    /** The light, its second tint, the hot edge of the horizon and the ground below. */
+    /** The light, its second tint, a highlight, the hot edge of the horizon and the ground below. */
     function lightColors(horizon) {
       if (isThemed()) {
         const { accent, bg, text, light } = themeColors();
         return {
           glow: accent,
           second: horizon ? mix(accent, text, 0.35) : mix(accent, bg, 0.45),
+          third: mix(accent, text, 0.35),
           edge: light ? accent : mix(accent, { r: 255, g: 255, b: 255 }, 0.6),
           ground: bg,
           light,
@@ -324,6 +325,7 @@
       return {
         glow: glowColor(rgb),
         second: horizon ? hazeColor(rgb) : companionColor(rgb),
+        third: roseColor(rgb),
         edge: { r: 255, g: 236, b: 220 },
         ground: { r: 0, g: 0, b: 0 },
         light: false,
@@ -332,12 +334,13 @@
 
     function paintLight(instant) {
       const horizon = effectiveBackground() === "horizon";
-      const { glow, second, edge, ground, light } = lightColors(horizon);
+      const { glow, second, third, edge, ground, light } = lightColors(horizon);
       const next = lightSlots[1 - lightIndex];
       const current = lightSlots[lightIndex];
       next.classList.toggle("horizon", horizon);
       next.style.setProperty("--c", triplet(glow));
       next.style.setProperty("--c2", triplet(second));
+      next.style.setProperty("--c3", triplet(third));
       next.style.setProperty("--edge", triplet(edge));
       next.style.setProperty("--ground", triplet(ground));
       next.classList.toggle("pale", light);
@@ -480,10 +483,9 @@
       if (themed) {
         env.host.setAttribute("data-ink", "theme");
       }
-      scrim.style.setProperty("--scrim", themed ? "var(--p-bg)" : "#000");
+      env.layers.style.setProperty("--scrim", themed ? "var(--p-bg)" : "#000");
       // Dimming 0–100% → overlay 0–0.82.
       scrim.style.setProperty("--dim", String(Math.round(state.dim * 0.82) / 100));
-      legible.style.setProperty("--scrim", themed ? "var(--p-bg)" : "#000");
       let reference = null;
       let needed = 0;
       if (themed) {
@@ -508,6 +510,11 @@
       legible.style.setProperty("--legible", String(Math.round(needed * 100) / 100));
     }
 
+    /** rate eases between 0 at rest and 1 at full pace. */
+    const frames = { raf: 0, lastDraw: 0, lastTick: 0, rate: 0 };
+
+    const pulse = (kick) => env.onPulse && env.onPulse(kick);
+
     // -------------------------------------------------------------------------
     // Motion: Drift (Web Animations; compositor only)
 
@@ -521,13 +528,15 @@
     function driftColors() {
       if (state.colors === "theme") {
         const { accent, bg, text } = themeColors();
-        return [accent, mix(accent, bg, 0.4), mix(accent, text, 0.25), mix(accent, bg, 0.2)];
+        return [accent, mix(accent, bg, 0.4), mix(accent, text, 0.25), mix(accent, bg, 0.2), mix(accent, text, 0.4), accent];
       }
       const base = sampleColor();
-      return [glowColor(base), companionColor(base), hazeColor(base), roseColor(base)];
+      const glow = glowColor(base);
+      // The near pools: a paler glow and the companion, in front of the far ones.
+      return [glow, companionColor(base), hazeColor(base), roseColor(base), mix(glow, { r: 255, g: 255, b: 255 }, 0.3), companionColor(base)];
     }
 
-    /** Across, up and down, and the fade: three properties, so each keeps its own pace. */
+    /** Across, up and down, the fade and a breath: four properties, so each keeps its own pace. */
     function driftFrames({ x, y, alpha }) {
       const amount = motionAmount();
       const ends = ([centre, reach]) => [-1, 1].map((side) => (centre + side * reach * amount).toFixed(2));
@@ -537,6 +546,8 @@
         { translate: [`${left}vw 0`, `${right}vw 0`] },
         { transform: [`translate3d(0, ${top}vh, 0) scale(.94)`, `translate3d(0, ${bottom}vh, 0) scale(1.08)`] },
         { opacity: [alpha, alpha * 0.65] },
+        // `scale` is a property of its own, so it adds to the transform above.
+        { scale: [0.9, 1.1] },
       ];
     }
 
@@ -557,11 +568,17 @@
             direction: "alternate",
             easing: "cubic-bezier(.37,0,.63,1)",
           });
-          anim.updatePlaybackRate(state.speed);
           return anim;
         })
       );
+      paceDrift();
       syncRunning();
+    }
+
+    function paceDrift() {
+      for (const anim of driftAnimations) {
+        anim.updatePlaybackRate(state.speed * Math.max(0.05, frames.rate));
+      }
     }
 
     function resizeDrift() {
@@ -588,109 +605,18 @@
     }
 
     // -------------------------------------------------------------------------
-    // Motion: Contours (SVG paths in CSS pixels, throttled)
-
-    const contour = {
-      active: false,
-      phase: 0,
-      width: 0,
-      height: 0,
-    };
-
-    function sizeContours() {
-      const { w, h } = surfaceSize();
-      contour.width = w;
-      contour.height = h;
-    }
-
-    function colorContours() {
-      const theme = state.colors === "theme" ? themeColors() : null;
-      const accent = theme ? theme.accent : glowColor(sampleColor());
-      const towards = isThemed() ? theme.text : { r: 255, g: 255, b: 255 };
-      contourPaths.forEach((path, k) => {
-        path.setAttribute("stroke", `rgb(${triplet(mix(accent, towards, k % CONTOUR_MAJOR ? 0.5 : 0.65))})`);
-      });
-    }
-
-    function drawContours() {
-      const w = contour.width;
-      const h = contour.height;
-      const t = contour.phase;
-      const min = Math.min(w, h);
-      const amount = motionAmount();
-      // Centre on a slow Lissajous path around the player.
-      const cx = w * (0.5 + 0.025 * Math.sin(t * 0.11));
-      const cy = h * (0.5 + 0.02 * Math.sin(t * 0.083 + 1.3));
-      const step = (Math.PI * 2) / CONTOUR_POINTS;
-      // A brighter front runs outwards every two seconds, fading as it goes.
-      const front = (t * 0.5) % 1;
-      for (let k = 0; k < CONTOUR_LINES; k += 1) {
-        // 0 where a line appears in the middle, 1 where it leaves at the edge.
-        const u = ((k + t * 0.3) % CONTOUR_LINES) / CONTOUR_LINES;
-        const radius = min * (0.15 + 0.82 * u ** 1.2);
-        const p1 = t * 0.21 + u * 5.2;
-        const p2 = t * 0.13 - u * 4.1;
-        const p3 = t * 0.07 + u * 7.3;
-        let d = "";
-        let px = 0;
-        let py = 0;
-        // Quadratic curves through the midpoints: smooth, with no facets. The
-        // last pass returns to the first midpoint and closes the loop.
-        for (let i = 0; i <= CONTOUR_POINTS + 1; i += 1) {
-          const a = i * step;
-          const wobble =
-            1 +
-            amount *
-              (0.085 * Math.sin(2 * a + p1) +
-                0.05 * Math.sin(3 * a - p2) +
-                0.03 * Math.sin(5 * a + p3));
-          const r = radius * wobble;
-          // Slightly wide ellipse to follow the landscape frame.
-          const x = cx + Math.cos(a) * r * 1.32;
-          const y = cy + Math.sin(a) * r;
-          if (i > 0) {
-            const mid = `${((px + x) / 2).toFixed(2)} ${((py + y) / 2).toFixed(2)}`;
-            d += i === 1 ? `M${mid}` : `Q${px.toFixed(2)} ${py.toFixed(2)} ${mid}`;
-          }
-          px = x;
-          py = y;
-        }
-        const major = k % CONTOUR_MAJOR === 0;
-        const lit = Math.exp(-(((u - front * 1.1) / 0.07) ** 2)) * (1 - front);
-        const fade = Math.max(0, Math.sin(Math.PI * u)) ** 0.75;
-        const path = contourPaths[k];
-        path.setAttribute("d", `${d}Z`);
-        path.setAttribute("stroke-width", ((major ? 1.7 : 1) + 0.8 * lit).toFixed(2));
-        path.setAttribute("stroke-opacity", Math.min(1, fade * ((major ? 0.64 : 0.4) + 0.4 * lit)).toFixed(3));
-      }
-    }
-
-    function startContours() {
-      contour.active = true;
-      stage.append(contourSvg);
-      sizeContours();
-      colorContours();
-      drawContours();
-      syncRunning();
-    }
-
-    function stopContours() {
-      stopFrames();
-      contour.active = false;
-    }
-
-    // -------------------------------------------------------------------------
     // Motion: Winamp-style painters (see winamp.js)
 
     let winamp = null;
+    let winampPaint = null; // the colours it was last given
 
-    /** main and second; near is a softer partner for lines that run behind the text. */
+    /** main and its highlight, second; near is a softer partner for lines that run behind the text. pale: drawn as ink, not light. */
     function winampColors() {
       const theme = state.colors === "theme" ? themeColors() : null;
       if (theme && theme.light && isThemed()) {
         // On a pale ground the accent itself stands out; brighter would not.
         const second = mix(theme.accent, theme.bg, 0.35);
-        return { main: theme.accent, second, near: second };
+        return { main: theme.accent, second, near: second, pale: true };
       }
       const base = theme ? theme.accent : glowColor(sampleColor());
       // These draw thin light on dark: same hue, brought up to full brightness.
@@ -708,14 +634,14 @@
       const distance = (rgb) => Math.abs(((hsl(rgb).h - h + 1.5) % 1) - 0.5);
       const [haze, rose] = [hazeColor(base), roseColor(base)];
       const near = brighten(distance(haze) > distance(rose) ? haze : rose);
-      // Second colour: the same light with its channels rotated.
-      return { main, second: { r: main.b, g: main.r, b: main.g }, near };
+      return { main, second: mix(main, { r: 255, g: 255, b: 255 }, 0.55), near };
     }
 
     function sizeWinamp() {
       const { w, h } = surfaceSize();
       winamp.resize(w, h, view.devicePixelRatio || 1);
-      winamp.recolor(winampColors());
+      winampPaint = winampColors();
+      winamp.recolor(winampPaint);
       winamp.setAmount(motionAmount());
       if (winamp.prime) {
         winamp.prime();
@@ -761,18 +687,18 @@
     }
 
     // -------------------------------------------------------------------------
-    // Frame loop shared by Contours and the Winamp-style painters
+    // Frame loop shared by all motions (Drift: only while it speeds up or slows down)
 
-    const frames = { raf: 0, lastDraw: 0, lastTick: 0 };
+    /** Whether anything should move: playing, or still coming to rest. */
+    function motionShouldRun() {
+      return !state.disposed && (state.playing || frames.rate > 0) && state.visible && !state.reduced;
+    }
 
     function framesShouldRun() {
-      return (
-        !state.disposed &&
-        (contour.active || Boolean(winamp)) &&
-        state.playing &&
-        state.visible &&
-        !state.reduced
-      );
+      if (!motionShouldRun()) {
+        return false;
+      }
+      return Boolean(winamp) || (driftAnimations.length > 0 && frames.rate !== (state.playing ? 1 : 0));
     }
 
     function onFrame(now) {
@@ -788,21 +714,31 @@
       const dt = Math.min(100, now - (frames.lastTick || now));
       frames.lastTick = now;
       frames.lastDraw = now;
-      const step = (dt / 1000) * state.speed;
+      const seconds = dt / 1000;
+      const step = seconds * state.speed;
+      const rate = state.playing ? Math.min(1, frames.rate + seconds / WAKE_SEC) : Math.max(0, frames.rate - seconds / REST_SEC);
+      const paced = rate !== frames.rate;
+      frames.rate = rate;
       if (winamp) {
-        winamp.draw(step, dt / 1000);
-      } else {
-        contour.phase += step;
-        drawContours();
+        winamp.setRate(rate, !state.playing);
+        winamp.draw(step, seconds);
+        pulse(winamp.kick());
+      } else if (paced) {
+        paceDrift();
+      }
+      if (!framesShouldRun()) {
+        syncRunning(); // at rest
       }
     }
 
+    function isLive() {
+      return Boolean(winamp && winamp.isLive());
+    }
+
     function recolorFrames() {
-      if (contour.active) {
-        colorContours();
-      }
       if (winamp) {
-        winamp.recolor(winampColors());
+        winampPaint = winampColors();
+        winamp.recolor(winampPaint);
         if (!frames.raf) {
           winamp.draw(0);
         }
@@ -813,6 +749,7 @@
       if (frames.raf) {
         view.cancelAnimationFrame(frames.raf);
         frames.raf = 0;
+        pulse(null);
       }
     }
 
@@ -820,16 +757,18 @@
     // Running state (play/pause, visibility, reduced motion)
 
     function syncRunning() {
-      const run = state.playing && state.visible && !state.reduced;
+      const run = framesShouldRun();
+      const moving = motionShouldRun();
       for (const anim of driftAnimations) {
-        if (run && anim.playState !== "running") {
+        if (moving && anim.playState !== "running") {
           anim.play();
-        } else if (!run && anim.playState === "running") {
+        } else if (!moving && anim.playState === "running") {
           anim.pause();
         }
       }
-      if (!framesShouldRun()) {
+      if (!run) {
         stopFrames();
+        frames.rate = state.playing ? frames.rate : 0;
       } else if (!frames.raf) {
         frames.lastTick = 0;
         frames.raf = view.requestAnimationFrame(onFrame);
@@ -846,7 +785,7 @@
       }
       const old = stage;
       const releases = [stopDrift(), stopWinamp()];
-      stopContours();
+      stopFrames();
       const leave = () => {
         if (leaving.delete(leave)) {
           old.remove();
@@ -858,8 +797,6 @@
       motionLayer.append(stage);
       if (state.motion === "drift") {
         startDrift();
-      } else if (state.motion === "contours") {
-        startContours();
       } else if (NS.WINAMP_KINDS.includes(state.motion)) {
         startWinamp(state.motion);
       }
@@ -912,9 +849,7 @@
 
     function applyMotionLevels() {
       motionLayer.style.setProperty("--intensity", String(Math.min(1, state.intensity / 100 + 0.05)));
-      for (const anim of driftAnimations) {
-        anim.updatePlaybackRate(state.speed);
-      }
+      paceDrift();
     }
 
     /** Redraws what moves at the new intensity, also while it stands still. */
@@ -925,9 +860,6 @@
         if (!frames.raf) {
           winamp.draw(0);
         }
-      }
-      if (contour.active && !frames.raf) {
-        drawContours();
       }
     }
 
@@ -1022,10 +954,6 @@
         } else if (id === "image") {
           paintImage();
         }
-        if (contour.active) {
-          sizeContours();
-          drawContours();
-        }
         if (winamp) {
           sizeWinamp();
         }
@@ -1047,7 +975,7 @@
       }
       state.disposed = true;
       stopDrift()();
-      stopContours();
+      stopFrames();
       stopWinamp()();
       for (const leave of [...leaving]) {
         leave();
@@ -1084,8 +1012,8 @@
       setReduced,
       isReduced: () => state.reduced,
       effectiveBackground,
-      /** While a sound-led motion runs: whether it follows the sound or its own beat. */
-      audioStatus: () => (winamp && frames.raf ? (winamp.isLive() ? "live" : "synthetic") : null),
+      /** While a motion runs: whether it follows the sound or its own beat. */
+      audioStatus: () => (frames.raf && winamp ? (isLive() ? "live" : "synthetic") : null),
       dispose,
       debug: () => ({
         frameLoop: Boolean(frames.raf),
@@ -1093,9 +1021,9 @@
         driftRunning: driftAnimations.filter((a) => a.playState === "running").length,
         background: effectiveBackground(),
         legible: legible.style.getPropertyValue("--legible"),
-        contourSize: [contour.width, contour.height],
         winamp: winamp ? [winamp.canvas.width, winamp.canvas.height] : null,
         winampLive: Boolean(winamp && winamp.isLive()),
+        motionColor: winamp && winampPaint ? triplet(winampPaint.main) : null,
       }),
     };
   }

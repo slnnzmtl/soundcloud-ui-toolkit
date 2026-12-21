@@ -445,6 +445,28 @@
       }
       draw(listed(next));
       catchUp();
+      if (greet && items.size) {
+        greet = false;
+        riseRows();
+      }
+    }
+
+    /** The panel just opened: its rows rise in one after another. */
+    let rises = [];
+    function riseRows() {
+      const box = list.getBoundingClientRect();
+      rises = [...items.values()]
+        .map((item) => ({ li: item.li, top: item.li.getBoundingClientRect().top }))
+        .filter(({ top }) => top > box.top - ROW && top < box.bottom)
+        .sort((a, b) => a.top - b.top)
+        .map(({ li }, i) =>
+          li.animate([{ opacity: 0, translate: "0 24px" }, { opacity: 1, translate: "0 0" }], {
+            duration: 500,
+            delay: i * 50,
+            easing: NS.GLIDE.easing,
+            fill: "backwards",
+          })
+        );
     }
 
     const redraw = () => render(source);
@@ -712,6 +734,9 @@
       const box = item.li.getBoundingClientRect();
       const grab = Math.max(0, Math.min(y - box.top, box.height)); // it may have slid since the press
       endFold();
+      for (const rise of rises) {
+        rise.cancel(); // the held row belongs under the pointer at once
+      }
       drag = { item, pointerId, from: item.row.index, to: item.row.index, grab, y, frame: null, last: null };
       item.li.classList.add("dragging");
       panel.classList.add("reordering");
@@ -1207,6 +1232,7 @@
     // --- Panel -------------------------------------------------------------------
 
     const motion = NS.panelMotion({ node, panel, onGone: () => clear() });
+    let greet = false;
 
     function setOpen(next, animate) {
       if (open === next) {
@@ -1226,6 +1252,7 @@
           void node.offsetWidth; // hidden for a moment, so the entrance replays
         }
         clear();
+        greet = Boolean(animate) && !player.classList.contains("reduced");
         node.hidden = false;
       } else if (animate && !player.classList.contains("reduced")) {
         motion.leave();

@@ -3,7 +3,7 @@
  *
  * SoundCloud plays a detached <audio> element through its own Web Audio graph,
  * which content scripts can't see. This script remembers the source nodes the
- * page creates. While a Winamp-style visual asks for data it hangs an analyser
+ * page creates. While a moving visual asks for data it hangs an analyser
  * off the playing source: a side branch with no output, so the sound itself is
  * never changed. Levels go only to the content script in the same tab; nothing
  * is recorded, stored or sent anywhere.

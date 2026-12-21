@@ -30,6 +30,18 @@
   const VOLUME_WHEEL_LINE_PX = 33;
   const VOLUME_WHEEL_IDLE_MS = 300;
   const LEAVE = Object.freeze({ duration: 220, easing: "cubic-bezier(.4, 0, .6, 1)", fill: "forwards" });
+  /** A track change: the old cover leaves the way the track went, the next one follows. */
+  const COVER_OUT = Object.freeze({ duration: 300, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
+  const COVER_IN = Object.freeze({ duration: 700, easing: "cubic-bezier(.22, 1, .36, 1)" });
+  const TEXT_IN = Object.freeze({ duration: 600, easing: "cubic-bezier(.22, 1, .36, 1)", fill: "backwards" });
+  const HEART = Object.freeze({ duration: 500, easing: "cubic-bezier(.3, 1.7, .5, 1)" });
+  const RING = Object.freeze({ duration: 600, easing: "ease-out", pseudoElement: "::after" });
+  /** Going to the previous track counts as backwards for this long. */
+  const BACK_MS = 4000;
+  const TILT_DEG = 3.5;
+  const GROW_STEP_MS = 5;
+  const GROW_BAR_MS = 400;
+  const GROW_FRAMES = 12;
   const GLIDE = Object.freeze({ duration: 420, easing: "cubic-bezier(.22, 1, .36, 1)" });
 
   /**
@@ -82,9 +94,9 @@
     check: [["M5 12.5l4.2 4.2L19 7"]],
     close: [["M6 6l12 12M18 6L6 18"]],
     still: [["M4 12h16"]],
-    drift: [["M3.5 13c2.5-3 5-3 8.5 0s6 3 8.5 0"], ["M3.5 8.5c2.5-2 5-2 8.5 0s6 2 8.5 0"]],
-    contours: [["M12 4c4.4 0 8 3.6 8 8s-3.6 8-8 8-8-3.6-8-8"], ["M12 8c2.2 0 4 1.8 4 4s-1.8 4-4 4"]],
-    spectrum: [["M5 20v-7M9.7 20V6M14.3 20v-10M19 20v-4"], ["M5 9.5h.01M9.7 2.8h.01M14.3 6.5h.01M19 12.5h.01"]],
+    drift: [["M9 6.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM15 8.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"]],
+    contours: [["M3 8c3-3 6 3 9 0s6-3 9 0M3 12c3-3 6 3 9 0s6-3 9 0M3 16c3-3 6 3 9 0s6-3 9 0"]],
+    spectrum: [["M5 20V8M9.700 20v-6M14.300 20v-6M19 20V8"], ["M5 4.500h.01M9.700 10.500h.01M14.300 10.500h.01M19 4.500h.01"]],
     scope: [["M3 12h2.5l2-6 3.5 13 3-10 2 5 1.5-2H21"]],
     warp: [["M12 12a1.6 1.6 0 0 1 2.6 1.3c0 2-2.4 3-4.3 2.2-2.6-1-3.1-4.400-1.500-6.500 2.100-2.800 6.400-2.800 8.700-.5 3 3 2.500 8-.600 10.500"]],
     lyrics: [["M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"]],
@@ -107,6 +119,7 @@
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("focusable", "false");
+    svg.dataset.icon = name;
     for (const [d, filled] of ICONS[name] || []) {
       const path = doc.createElementNS(SVG_NS, "path");
       path.setAttribute("d", d);
@@ -182,6 +195,9 @@
   function setIcon(button, name) {
     const doc = button.ownerDocument;
     const old = button.querySelector("svg");
+    if (old && old.dataset.icon === name) {
+      return; // unchanged: an animation on it plays on
+    }
     const next = icon(doc, name);
     if (old) {
       old.replaceWith(next);
@@ -267,7 +283,8 @@
 
     // --- Artwork ---------------------------------------------------------------
     const artFallback = el(doc, "div", { className: "art-fallback" }, [icon(doc, "note")]);
-    const artWrap = el(doc, "div", { className: "art-wrap" }, [artFallback]);
+    const art = el(doc, "div", { className: "art" }, [artFallback]);
+    const artWrap = el(doc, "div", { className: "art-wrap" }, [art]);
     /** @type {HTMLImageElement[]} at most two live images */
     let artImages = [];
     let artKey = null;
@@ -280,6 +297,10 @@
 
     // --- Seek ----------------------------------------------------------------
     const fill = el(doc, "div", { className: "fill" });
+    const peek = el(doc, "div", { className: "peek" });
+    const wave = el(doc, "div", { className: "wave" }, [peek, fill]);
+    // The same bars a fifth taller, showing only the one at the playhead.
+    const headWave = el(doc, "div", { className: "wave tall" }, [el(doc, "div", { className: "head" })]);
     // Both colours are clipped to the bars, so progress stays one transform.
     const wavePathNode = doc.createElementNS(SVG_NS, "path");
     const waveClip = doc.createElementNS(SVG_NS, "clipPath");
@@ -300,7 +321,7 @@
         "aria-label": "Seek",
         "aria-valuemin": "0",
       },
-      [waveSvg, el(doc, "div", { className: "wave" }, [fill])]
+      [waveSvg, wave, headWave]
     );
     /** The time under the pointer, or the one being dragged to. */
     const railTip = el(doc, "span", { className: "rail-tip", "aria-hidden": "true", hidden: true });
@@ -344,7 +365,7 @@
     const modes = el(doc, "div", { className: "modes" }, [likeBtn, shuffleBtn, repeatBtn]);
     // Shown over the artwork on hover or keyboard focus (always on touch).
     const cover = el(doc, "div", { className: "cover chrome" }, [transport, modes]);
-    artWrap.appendChild(cover);
+    art.appendChild(cover);
 
     const meta = el(doc, "div", { className: "meta" }, [titleRow, artist, seek, controls]);
     const stage = el(doc, "main", { className: "stage" }, [artWrap, meta]);
@@ -651,6 +672,39 @@
       }
     }
 
+    const moves = () => !player.classList.contains("reduced");
+
+    /** Where the next cover comes from: 1 right, -1 left, 0 it only fades in. */
+    let coverFrom = 0;
+    let backUntil = 0;
+
+    /** The waveform's bars grow back from left to right, each a little after the last. */
+    function growWave(bars) {
+      const total = bars.length * GROW_STEP_MS + GROW_BAR_MS;
+      const frames = Array.from({ length: GROW_FRAMES + 1 }, (_, f) => {
+        const at = (total * f) / GROW_FRAMES;
+        const grown = bars.map((h, i) => {
+          const part = Math.min(1, Math.max(0, (at - i * GROW_STEP_MS) / GROW_BAR_MS));
+          return h * (0.06 + 0.94 * (1 - (1 - part) ** 3));
+        });
+        return { d: `path("${wavePath(grown)}")` };
+      });
+      wavePathNode.animate(frames, { duration: total });
+    }
+
+    /** The title and artist roll up and the waveform grows back; the cover follows in setArt. */
+    function turnTrack() {
+      coverFrom = view.performance.now() < backUntil ? -1 : 1;
+      backUntil = 0;
+      if (!moves()) {
+        return;
+      }
+      const roll = [{ opacity: 0, transform: "translateY(110%)" }, { opacity: 1, transform: "none" }];
+      title.animate(roll, TEXT_IN);
+      artist.animate(roll, { ...TEXT_IN, delay: 70 });
+      growWave(waveBars(snapshot.identity));
+    }
+
     function render(next) {
       const prev = snapshot;
       snapshot = next;
@@ -661,6 +715,9 @@
         cancelScrub();
         seekHold = null;
         wavePathNode.setAttribute("d", wavePath(waveBars(next.identity)));
+        if (prev) {
+          turnTrack();
+        }
         if (prev && next.title) {
           live.textContent = `Now playing: ${next.title}${next.artist ? ` by ${next.artist}` : ""}`;
         }
@@ -670,6 +727,7 @@
 
       const caps = next.capabilities;
       const playing = next.playbackState === "playing";
+      player.classList.toggle("paused", !playing);
       setIcon(playBtn, playing ? "pause" : "play");
       playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
       playBtn.setAttribute("title", playing ? "Pause" : "Play");
@@ -687,6 +745,10 @@
       setButton(likeBtn, caps.like, next.liked != null);
       likeBtn.setAttribute("aria-pressed", String(Boolean(next.liked)));
       setIcon(likeBtn, next.liked ? "heartFilled" : "heart");
+      if (next.liked && prev && prev.identity === next.identity && prev.liked === false && moves()) {
+        likeBtn.querySelector("svg").animate([{ transform: "scale(.3)" }, { transform: "none" }], HEART);
+        likeBtn.animate([{ opacity: 0.9, transform: "scale(.4)" }, { opacity: 0, transform: "scale(1.7)" }], RING);
+      }
       renderTime();
       renderVolume();
       if (!playing) {
@@ -711,8 +773,12 @@
         return;
       }
       artKey = key || null;
+      const slide = moves() ? coverFrom * 18 : 0;
       for (const old of artImages) {
         old.classList.remove("on");
+        if (slide) {
+          old.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${-slide}%) scale(.9)` }], COVER_OUT);
+        }
       }
       const outgoing = artImages;
       artImages = [];
@@ -720,8 +786,12 @@
         img.className = "art-img";
         img.alt = "";
         img.draggable = false;
-        artWrap.insertBefore(img, cover);
+        art.insertBefore(img, cover);
         artImages.push(img);
+        if (slide) {
+          img.animate([{ transform: `translateX(${slide}%) scale(.9)`, filter: "blur(8px)" }, { transform: "none", filter: "blur(0)" }], COVER_IN);
+        }
+        coverFrom = 0;
         // Next frame so the transition runs from opacity 0.
         view.requestAnimationFrame(() => {
           if (!destroyed && artImages.includes(img)) {
@@ -843,8 +913,35 @@
     }
 
     function setGlowColor(rgb) {
-      editor.node.style.setProperty("--c", rgb ? `${rgb.r} ${rgb.g} ${rgb.b}` : "255 85 0");
+      const value = rgb ? `${rgb.r} ${rgb.g} ${rgb.b}` : "255 85 0";
+      editor.node.style.setProperty("--c", value);
+      player.style.setProperty("--halo", value);
     }
+
+    /**
+     * The playing row's bars keep the motion's beat.
+     * @param {number|null} kick 0–1, null when nothing moves
+     */
+    function pulse(kick) {
+      const bars = queue.isOpen() ? root.querySelector(".queue-row.active .queue-bars") : null;
+      if (bars) {
+        bars.style.transform = kick == null ? "" : `scaleY(${(0.5 + 0.5 * kick).toFixed(3)})`;
+      }
+    }
+
+    artWrap.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "mouse" || !moves()) {
+        return;
+      }
+      const box = artWrap.getBoundingClientRect();
+      const at = (value, from, size) => ((value - from) / size - 0.5) * 2 * TILT_DEG;
+      art.style.setProperty("--tilt-y", `${at(event.clientX, box.left, box.width).toFixed(2)}deg`);
+      art.style.setProperty("--tilt-x", `${(-at(event.clientY, box.top, box.height)).toFixed(2)}deg`);
+    });
+    artWrap.addEventListener("pointerleave", () => {
+      art.style.removeProperty("--tilt-x");
+      art.style.removeProperty("--tilt-y");
+    });
 
     /** Still has no speed or intensity, and Reset only works once something differs. */
     function renderEditorState() {
@@ -901,8 +998,8 @@
       (checked || editor.closeEditor).focus();
     }
 
-    // Spectrum, Scope and Warp follow the sound where the page lets it be read,
-    // and keep a beat of their own where it doesn't. Say which, while it plays.
+    // Every motion follows the sound where the page lets it be read,
+    // and keeps a beat of its own where it doesn't. Say which, while it plays.
     let audioHintTimer = null;
     let audioHintWas = null;
     function renderAudioHint() {
@@ -955,7 +1052,10 @@
     closeBtn.addEventListener("click", () => options.onClose());
     fsBtn.addEventListener("click", () => options.onToggleFullscreen());
     playBtn.addEventListener("click", () => options.onIntent("toggle"));
-    prevBtn.addEventListener("click", () => options.onIntent("prev"));
+    prevBtn.addEventListener("click", () => {
+      backUntil = view.performance.now() + BACK_MS;
+      options.onIntent("prev");
+    });
     nextBtn.addEventListener("click", () => options.onIntent("next"));
     shuffleBtn.addEventListener("click", () => options.onIntent("shuffle"));
     repeatBtn.addEventListener("click", () => options.onIntent("repeat"));
@@ -1052,9 +1152,12 @@
       const value = scrub ? scrub.value : hoverX == null ? null : railValueAt(hoverX);
       const shown = value != null && duration > 0 && snapshot.capabilities.seek;
       railTip.hidden = !shown;
+      rail.classList.toggle("peeking", Boolean(shown && !scrub));
       if (shown) {
         railTip.textContent = util.formatClock(value);
-        railTip.style.setProperty("--at", String(Math.min(1, Math.max(0, value / duration))));
+        for (const node of [railTip, peek]) {
+          node.style.setProperty("--at", String(Math.min(1, Math.max(0, value / duration))));
+        }
       }
     }
 
@@ -1457,6 +1560,7 @@
       setVisualSettings,
       setImagePreview,
       setGlowColor,
+      pulse,
       setFullscreen,
       setFullscreenAvailable,
       setEditorOpen,

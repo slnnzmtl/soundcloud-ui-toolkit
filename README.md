@@ -144,10 +144,14 @@ and the motion together: Cover takes them from the playing track's artwork, Them
 from the toolkit theme, which then also sets the text; your own image is never
 tinted, only the motion over it. The size applies to the artwork, details,
 lyrics and queue together, and stops growing where the player with its lyrics
-would no longer fit the window (needs Chrome 128 or newer). Spectrum, Scope and Warp are Winamp-style visuals that
-follow the playing sound; if it can't be read (protected tracks, or a tab
+would no longer fit the window (needs Chrome 128 or newer). Drift's pools of
+light float and breathe at their own pace and never read the sound. Contours,
+Spectrum, Scope and Warp follow the playing sound: Contours keep the last few
+seconds in view as ridges that travel from the top and bottom edges to the
+middle, the one on each beat lit, and Spectrum, Scope and Warp are Winamp-style
+visuals drawn from it. Horizon is a dark curve with a thin rim of light. If it can't be read (protected tracks, or a tab
 opened before the extension was installed or updated) a simulated beat stands
-in, and the panel says which of the two is running. Drift and Contours move on their own and never read the sound. Speed sets
+in, and the panel says which of the two is running. Speed sets
 the pace of a motion, Intensity how bright it is and how far it moves, and one
 motion fades into the next. "Keep controls visible" stops the controls from
 fading while a track plays; it is remembered. Motion pauses while playback is paused, while the tab is hidden and when
@@ -193,7 +197,7 @@ and `queue.js` (Next up) are the only modules with SoundCloud selectors;
 `view.js`, `queue-view.js`, `lyrics-view.js` + `styles.js` (closed shadow root),
 `visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
 world and hangs a silent analyser off SoundCloud's own Web Audio source while a
-Winamp-style visual is running. The popup’s image pipeline is
+moving visual is running. The popup’s image pipeline is
 `popup/player-image.js`. Tests: `npm test` (Node unit tests) and
 `npm run test:browser` (Playwright against the bottom-bar fixture in
 `scripts/fixtures/`; uses the preinstalled Playwright, no account, no live

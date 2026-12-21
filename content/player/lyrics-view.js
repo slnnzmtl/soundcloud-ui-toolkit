@@ -195,6 +195,7 @@
       if (words.length) {
         // The same text, one node per word or timed syllable.
         wordNodes = words.map((entry) => el(doc, "span", { className: "lyrics-word", text: entry.text }));
+        wordNodes.forEach((span, i) => span.style.setProperty("--len", `${Math.max(0.12, words[i].endSec - words[i].timeSec).toFixed(2)}s`));
         textOf(item).replaceChildren(
           ...wordNodes.flatMap((span, i) => (i && !words[i].glue ? [doc.createTextNode(" "), span] : [span]))
         );

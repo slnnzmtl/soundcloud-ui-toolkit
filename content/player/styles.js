@@ -74,15 +74,19 @@
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes rise-in { from { transform: translateY(var(--rise)); } }
 .player { animation: fade-in .32s ease-out; }
-.stage > * { --rise: 20px; animation: rise-in .52s var(--enter); }
+.art-wrap, .meta > * { --rise: 24px; animation: rise-in .7s var(--enter) backwards; }
+.meta > :nth-child(1) { animation-delay: .06s; }
+.meta > :nth-child(2) { animation-delay: .11s; }
+.meta > :nth-child(3) { animation-delay: .16s; }
+.meta > :nth-child(4) { animation-delay: .22s; }
 .queue { --rise: 12px; animation: fade-in .3s ease-out, rise-in .42s var(--enter); }
 
 /* Mouse at rest: hide the cursor everywhere, also over buttons and links. */
 .player.still, .player.still * { cursor: none !important; }
 
-/* Layers: background → motion → contrast → foreground */
+/* Layers: background → contrast → motion → foreground */
 .bg, .bg > * { position: absolute; inset: 0; pointer-events: none; }
-.bg { overflow: hidden; }
+.bg { overflow: hidden; container-type: size; }
 .base { background: #070709; transition: background-color .6s ease; }
 .player[data-themed] .base {
   background:
@@ -102,33 +106,60 @@
 .light {
   --c: 255 85 0;
   --c2: 90 30 0;
+  --c3: 220 60 90;
+  /* Hides banding in the ramps; it is black, so it never greys the black. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0 0 0 -.18'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
   --edge: 255 236 220;
   --ground: 0 0 0;
   background:
+    var(--grain),
+    radial-gradient(30vmax 24vmax at 68% 14%, rgb(var(--c3) / 30%), transparent 72%),
     radial-gradient(46vmax 40vmax at 34% 30%, rgb(var(--c) / 78%), rgb(var(--c) / 30%) 42%, rgb(var(--c) / 8%) 68%, transparent 82%),
     radial-gradient(54vmax 44vmax at 76% 84%, rgb(var(--c2) / 70%), rgb(var(--c2) / 18%) 55%, transparent 78%);
 }
-/* Horizon: a low band of the chosen colour with a bright edge, a haze above and
-   clear ground between: black, or the theme's background. Tuned to look right under the default 45% dimming. The
-   grain hides banding in the ramps; it is black, so it never greys the black. */
+/* Horizon: a dark curve, like a planet seen from space, with one thin bright rim
+   and a soft bloom above its top; a faint tint high up, the sides fading to the
+   ground: black, or the theme's background. The circle is 150% of the width
+   wide, so the curve stays gentle on any window. Tuned under the default 45% dimming. */
 .light.horizon {
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0 0 0 -.18'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+  --rim: color-mix(in srgb, rgb(var(--edge)) 55%, rgb(var(--c)));
+  --top: calc(74cqh + 150cqw);
   background:
     var(--grain),
-    radial-gradient(70% 15% at 50% 102%, rgb(var(--edge) / 34%), rgb(var(--edge) / 10%) 45%, transparent 80%),
-    radial-gradient(100% 42% at 50% 106%, rgb(var(--c)), rgb(var(--c) / 46%) 34%, rgb(var(--c) / 14%) 64%, transparent 92%),
-    radial-gradient(70% 34% at 50% -14%, rgb(var(--c2) / 34%), transparent 76%),
+    linear-gradient(90deg, rgb(var(--ground) / 90%), transparent 32%, transparent 68%, rgb(var(--ground) / 90%)),
+    radial-gradient(30cqw 9cqh at 50% 74cqh, color-mix(in srgb, var(--rim) 62%, transparent), transparent),
+    radial-gradient(circle 150cqw at 50% var(--top),
+      rgb(var(--ground)) 96.5%, color-mix(in srgb, rgb(var(--c)) 30%, rgb(var(--ground))) 99.6%, var(--rim) 99.93%, var(--rim) 100%,
+      rgb(var(--c) / 78%) 100.1%, rgb(var(--c) / 34%) 101.4%, rgb(var(--c2) / 15%) 104.5%, transparent 110%),
+    radial-gradient(80cqw 44cqh at 50% -12cqh, rgb(var(--c2) / 22%), transparent),
     rgb(var(--ground));
 }
-.light.horizon.pale { --grain: linear-gradient(transparent, transparent); } /* black grain would show */
+/* On a pale theme: a tinted wash with a fine ink edge, and no bloom. */
+.light.horizon.pale {
+  background:
+    linear-gradient(90deg, rgb(var(--ground) / 90%), transparent 32%, transparent 68%, rgb(var(--ground) / 90%)),
+    radial-gradient(circle 150cqw at 50% var(--top),
+      color-mix(in srgb, rgb(var(--c)) 12%, rgb(var(--ground))) 96.5%, color-mix(in srgb, rgb(var(--c)) 40%, rgb(var(--ground))) 99.7%,
+      rgb(var(--c)) 99.93%, rgb(var(--c)) 100%, rgb(var(--c) / 34%) 100.1%, rgb(var(--c) / 12%) 102.5%, transparent 108%),
+    rgb(var(--ground));
+}
+.light.pale { --grain: linear-gradient(transparent, transparent); } /* black grain would show */
 .motion-layer { opacity: var(--intensity, .35); }
-.motion-stage, .contours, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Quieter edges hold the picture together; Spectrum also gets a darker floor. */
+.vignette { background: radial-gradient(120% 95% at 50% 46%, transparent 45%, var(--scrim, #000)); opacity: .5; }
+.ground { background: linear-gradient(transparent 46%, var(--scrim, #000) 84%); opacity: 0; transition: opacity .75s ease; }
+.player[data-motion="spectrum"] .ground { opacity: .62; }
+.motion-stage, .winamp { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Quieter behind the artwork, title and waveform so they stay readable. */
 .winamp {
-  --quiet: linear-gradient(90deg, #000 calc(50% - 600px * var(--scale, 1)), rgb(0 0 0 / 40%) calc(50% - 400px * var(--scale, 1)), rgb(0 0 0 / 40%) calc(50% + 400px * var(--scale, 1)), #000 calc(50% + 600px * var(--scale, 1)));
+  --quiet: linear-gradient(90deg, #000 calc(50% - 600px * var(--scale, 1)), rgb(0 0 0 / var(--behind, 30%)) calc(50% - 400px * var(--scale, 1)), rgb(0 0 0 / var(--behind, 30%)) calc(50% + 400px * var(--scale, 1)), #000 calc(50% + 600px * var(--scale, 1)));
   -webkit-mask-image: var(--quiet);
   mask-image: var(--quiet);
 }
+/* Contours fade towards the middle anyway: quieter all round the player, not in a column. */
+.winamp.contours { --quiet: radial-gradient(62% 60% at 50% 50%, rgb(0 0 0 / 40%) 45%, #000); }
+/* The bars stay below the player. */
+.winamp.spectrum { --behind: 85%; }
 @media (max-width: 720px), (max-height: 640px) {
   .winamp { -webkit-mask-image: none; mask-image: none; opacity: .4; }
 }
@@ -141,14 +172,6 @@
   border-radius: 50%;
   background: radial-gradient(closest-side, rgb(var(--c, 255 255 255)), rgb(var(--c, 255 255 255) / 30%) 55%, transparent);
   will-change: transform, opacity;
-}
-/* Drift moves along the horizon instead of across the clear space above it. */
-.player[data-bg="horizon"] .pool { top: calc(100% + 17vmax - var(--size) / 2); }
-/* Quieter behind the player, where the lines appear. */
-.contours {
-  --quiet: radial-gradient(70% 70% at 50% 50%, rgb(0 0 0 / 45%) 30%, #000 70%);
-  -webkit-mask-image: var(--quiet);
-  mask-image: var(--quiet);
 }
 .scrim { background: var(--scrim, #000); opacity: var(--dim, .45); transition: opacity .3s ease; }
 .legible { background: var(--scrim, #000); opacity: var(--legible, 0); transition: opacity .6s ease; }
@@ -189,11 +212,22 @@
   width: var(--art);
   height: var(--art);
   flex: none;
+}
+/* Leans a little towards the mouse; paused, it settles back and loses some colour. */
+.art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   border-radius: var(--radius);
   background: rgb(255 255 255 / 6%);
   box-shadow: 0 28px 80px rgb(0 0 0 / 55%), 0 4px 18px rgb(0 0 0 / 35%);
-  overflow: hidden;
+  transform: perspective(900px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) scale(var(--settle, 1));
+  transition: transform .5s var(--enter);
 }
+.player.paused .art { --settle: .94; }
+.art-img { filter: saturate(var(--vivid, 1)); }
+.player.paused .art-img { --vivid: .7; }
+.art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%); pointer-events: none; }
 .art-img {
   position: absolute;
   inset: 0;
@@ -201,7 +235,7 @@
   height: 100%;
   object-fit: cover;
   opacity: 0;
-  transition: opacity .25s ease;
+  transition: opacity .25s ease, filter .6s ease;
   -webkit-user-drag: none;
 }
 .art-img.on { opacity: 1; }
@@ -226,6 +260,14 @@
 }
 .art-wrap:hover .cover, .cover:has(:focus-visible) { opacity: 1; transition-duration: .18s; }
 @media (hover: none) { .cover { opacity: 1; } }
+/* The buttons grow in one after another. */
+.cover .btn { scale: .7; transition: background-color .15s ease, opacity .15s ease, transform .15s ease, scale .3s var(--enter); }
+.art-wrap:hover .cover .btn, .cover:has(:focus-visible) .btn { scale: 1; }
+.cover .btn:nth-child(2) { transition-delay: 0s, 0s, 0s, .03s; }
+.cover .btn:nth-child(3) { transition-delay: 0s, 0s, 0s, .06s; }
+@media (hover: none) { .cover .btn { scale: 1; } }
+/* A ring leaves the heart as a track is liked (view.js). */
+.btn.like::after { content: ""; position: absolute; inset: 4px; border: 2px solid currentColor; border-radius: 50%; opacity: 0; pointer-events: none; }
 .transport, .modes { display: flex; align-items: center; justify-content: center; }
 .transport { gap: 8px; }
 /* 20px puts the three icons under previous, play and next. */
@@ -286,15 +328,24 @@
 }
 .wave-defs { position: absolute; width: 0; height: 0; }
 .wave { position: absolute; inset: 0; clip-path: url(#scx-wave); }
-.wave::before, .fill { content: ""; position: absolute; inset: 0; }
+.wave::before, .fill, .peek, .head { content: ""; position: absolute; inset: 0; }
 .wave::before { background: var(--ink-faint); }
+.wave.tall { inset: -10% 0; pointer-events: none; }
+.wave.tall::before { display: none; }
 .fill {
   background: var(--ink);
   transform-origin: 0 50%;
   transform: scaleX(var(--p, 0));
   will-change: transform;
 }
-.player.ticking .fill { transition: transform 1s linear; }
+/* The bars up to the pointer. */
+.peek { background: var(--ink); opacity: 0; transform-origin: 0 50%; transform: scaleX(var(--at, 0)); transition: opacity .18s ease; }
+.rail.peeking .peek { opacity: .4; }
+/* The bar at the playhead takes the cover's colour. */
+.head { transform: translateX(calc(var(--p, 0) * 100%)); will-change: transform; }
+.head::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 1.14%; background: color-mix(in srgb, rgb(var(--halo, 255 85 0)) 72%, #fff); }
+.player[data-themed] .head::before { background: var(--p-accent); }
+.player.ticking :is(.fill, .head) { transition: transform 1s linear; }
 .rail[aria-disabled="true"] { cursor: default; }
 .rail-tip {
   position: absolute;
@@ -490,8 +541,18 @@ button, .btn {
 }
 /* The current line's words: the one being sung is lit, sung ones settle. */
 .lyrics-word { color: color-mix(in srgb, var(--ink) 46%, transparent); transition: color .18s ease; }
-.lyrics-word.past { color: color-mix(in srgb, var(--ink) 80%, transparent); }
-.lyrics-word.now { color: var(--ink); }
+/* Light crosses the word in the time it is sung (--len, from lyrics-view.js). */
+@keyframes word-wipe { from { background-position: 100% 0; } }
+.lyrics-word.past { transition: none; color: color-mix(in srgb, var(--ink) 80%, transparent); }
+.lyrics-word.now {
+  color: transparent;
+  background: linear-gradient(90deg, var(--ink) 47%, color-mix(in srgb, var(--ink) 46%, transparent) 53%) 0 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  transition: none;
+  animation: word-wipe var(--len, .3s) linear;
+}
+.player.paused .lyrics-word.now { animation-play-state: paused; }
 .lyrics-message { display: grid; place-items: center; height: 202px; margin: 0; font-size: 14px; color: var(--ink-muted); }
 .lyrics-retry {
   justify-self: center;
@@ -586,7 +647,7 @@ button, .btn {
   font-variant-numeric: tabular-nums;
 }
 .queue-bars { display: none; width: 18px; height: 18px; color: var(--accent); }
-.queue-row.active .queue-bars { display: block; }
+.queue-row.active .queue-bars { display: block; transform-origin: 50% 85%; }
 .queue-row.active .queue-number { display: none; }
 .queue-grip { display: none; width: 18px; height: 18px; }
 /* The number area is the grip: the only part of a row a finger can drag by. */
@@ -762,8 +823,11 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
 }
 
-/* Visuals editor */
+/* Visuals editor: grows out of its button. */
+@keyframes pop-in { from { opacity: 0; transform: translateY(-10px) scale(.95); } }
 .editor {
+  transform-origin: calc(100% - 40px) 0;
+  animation: pop-in .35s var(--enter);
   position: absolute;
   z-index: 3;
   top: 66px;
@@ -774,9 +838,9 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   overscroll-behavior: contain;
   padding: 8px 16px;
   border-radius: var(--radius);
-  background: rgb(14 14 18 / 98%);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  background: rgb(14 14 18 / 92%);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
   color: #f5f5f7;
   border: 1px solid rgb(255 255 255 / 9%);
   box-shadow: 0 18px 60px rgb(0 0 0 / 50%);
@@ -818,6 +882,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 .choice input:focus-visible + .card .thumbnail, .palette .choice input:focus-visible + .card, .motion .choice input:focus-visible + .card { outline: 2px solid var(--focus); outline-offset: 4px; }
 .thumbnail {
   position: relative;
+  transition: box-shadow .2s ease;
   height: 48px;
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -825,10 +890,10 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 }
 .thumbnail canvas, .thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .thumb-glow { background: radial-gradient(70% 90% at 30% 35%, rgb(var(--c, 255 85 0) / 70%), transparent 70%), #08080a; }
-.thumb-horizon { background: radial-gradient(90% 70% at 50% 110%, rgb(var(--c, 255 85 0) / 80%), transparent 80%), #000; }
+.thumb-horizon { background: radial-gradient(150% 120% at 50% 186%, #000 92%, rgb(255 236 220 / 90%) 94%, rgb(var(--c, 255 85 0) / 55%) 96%, transparent 106%), #000; }
 .thumb-blur img { filter: blur(6px) brightness(.7); transform: scale(1.25); }
 [data-colors="theme"] .thumb-glow { background: radial-gradient(70% 90% at 30% 35%, color-mix(in srgb, var(--p-accent) 70%, transparent), transparent 70%), var(--p-bg); }
-[data-colors="theme"] .thumb-horizon { background: radial-gradient(90% 70% at 50% 110%, color-mix(in srgb, var(--p-accent) 80%, transparent), transparent 80%), var(--p-bg); }
+[data-colors="theme"] .thumb-horizon { background: radial-gradient(150% 120% at 50% 186%, var(--p-bg) 92%, var(--p-accent) 94%, color-mix(in srgb, var(--p-accent) 45%, transparent) 96%, transparent 106%), var(--p-bg); }
 [data-colors="theme"] .thumb-blur { isolation: isolate; background: var(--p-accent); }
 [data-colors="theme"] .thumb-blur img { filter: blur(6px) grayscale(1); mix-blend-mode: multiply; }
 [data-pale] [data-colors="theme"] .thumb-blur img { mix-blend-mode: screen; }
@@ -891,6 +956,8 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    animation-delay: 0s !important;
   }
 }
 @media (forced-colors: active) {
@@ -898,7 +965,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   .btn.play { border: 1px solid ButtonText; }
   .wave { forced-color-adjust: none; }
   .wave::before { background: GrayText; }
-  .fill { background: Highlight; }
+  .fill, .head::before { background: Highlight; }
 }
 `;
 })(typeof globalThis !== "undefined" ? globalThis : self);

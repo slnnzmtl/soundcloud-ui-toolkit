@@ -94,9 +94,9 @@ New features:
 
 Polish:
 
-- Audio-reactive Glow, Horizon, Drift and Contours — means reading audio during
-  every motion, which `PRIVACY.md` limits to Spectrum, Scope and Warp, and it
-  costs battery. Opt-in at most.
+- Audio-reactive Glow and Horizon — the backgrounds would move even with Still
+  and Drift, the motions `PRIVACY.md` promises never read the sound. Contours
+  already follow the beat.
 - Custom image position and blur.
 - Theme hover preview — needs a non-persisted preview path to the page.
 - Track-change transition polish.

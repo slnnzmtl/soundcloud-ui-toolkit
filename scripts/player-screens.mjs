@@ -35,6 +35,9 @@ const PALE = { background: "#f4f1ea", surface: "#ffffff", accent: "#d6336c", tex
 
 const SHOTS = [
   { name: "glow-drift-1440", viewport: [1440, 900], settings: { playerBackground: "glow", playerMotion: "drift" } },
+  { name: "horizon-still-1440", viewport: [1440, 900], settings: { playerBackground: "horizon", playerMotion: "still" } },
+  { name: "horizon-contours-1440", viewport: [1440, 900], settings: { playerBackground: "horizon", playerMotion: "contours", playerIntensity: 70 } },
+  { name: "narrow-horizon-contours-390x844", viewport: [390, 844], settings: { playerBackground: "horizon", playerMotion: "contours", playerIntensity: 70 } },
   { name: "blur-still-1440", viewport: [1440, 900], track: 2, settings: { playerBackground: "blur", playerMotion: "still" } },
   { name: "theme-contours-1440", viewport: [1440, 900], settings: { theme: "midnight", playerBackground: "glow", playerColors: "theme", playerMotion: "contours", playerIntensity: 70 } },
   { name: "horizon-drift-1440", viewport: [1440, 900], settings: { playerBackground: "horizon", playerMotion: "drift" } },

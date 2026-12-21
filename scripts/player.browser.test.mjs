@@ -571,17 +571,18 @@ test("Colors switches the background and motion between the cover and the theme,
   const { page, errors } = await setup(t, { settings: { enabled: true, theme: "midnight", playerBackground: "glow", playerMotion: "contours" } });
   await openPlayer(page, 0);
   await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
-  const look = () =>
-    inPlayer(page, (root, host) => {
+  const look = async () => ({
+    ...(await inPlayer(page, (root, host) => {
       const light = root.querySelector(".light.on").style;
       return {
         glow: light.getPropertyValue("--c"),
         ground: light.getPropertyValue("--ground"),
-        line: root.querySelector(".contours path").getAttribute("stroke"),
         ink: getComputedStyle(root.querySelector(".title")).color,
         themed: host.dataset.ink === "theme",
       };
-    });
+    })),
+    line: (await debug(page)).session.visuals.motionColor,
+  });
   const pick = (id) => inPlayer(page, (root, _h, value) => root.querySelector(`input[name="scx-colors"][value="${value}"]`).click(), id);
   assert.deepEqual(await inPlayer(page, (root) => [...root.querySelectorAll('input[name="scx-bg"]')].map((i) => i.value)), ["glow", "horizon", "blur", "image"]);
   // Wait for the cover to be sampled, so the comparison below is with its colour.
@@ -860,8 +861,11 @@ test("all background × motion combinations render without errors", async (t) =>
       const d = (await debug(page)).session.visuals;
       // No local image is stored: "image" falls back to glow visually.
       assert.equal(d.background, bg === "image" ? "glow" : bg, `${bg}/${motion}`);
-      const winamp = ["spectrum", "scope", "warp"].includes(motion);
-      assert.equal(d.frameLoop, winamp || motion === "contours", `${bg}/${motion} raf`);
+      const winamp = ["contours", "spectrum", "scope", "warp"].includes(motion);
+      if (motion !== "drift") {
+        // Drift runs the loop only while it speeds up.
+        assert.equal(d.frameLoop, winamp, `${bg}/${motion} raf`);
+      }
       assert.equal(Boolean(d.winamp), winamp, `${bg}/${motion} winamp`);
       assert.equal(d.driftRunning > 0, motion === "drift", `${bg}/${motion} drift`);
     }
@@ -871,30 +875,45 @@ test("all background × motion combinations render without errors", async (t) =>
   noErrors(errors);
 });
 
-test("contours are closed vector paths drawn at the full viewport size", async (t) => {
+/** Pausing lets the motion come to rest first; then nothing runs. */
+const motionAtRest = (page) =>
+  page.waitForFunction(() => {
+    const { visuals } = window.__scxPlayer.controller.debug().session;
+    return !visuals.frameLoop && !visuals.driftRunning;
+  }, null, { timeout: 3000 });
+
+test("contours open on a full trail of ridges at the top and bottom, and keep moving inwards", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
   await page.evaluate(() => {
     const current = window.__stub.stores.sync.scxSettings || {};
     window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: "contours" } });
   });
-  await page.waitForTimeout(200);
-  const { lines, box } = await inPlayer(page, (root) => {
-    const svg = root.querySelector(".motion-layer svg.contours");
-    const rect = svg.getBoundingClientRect();
-    return {
-      lines: [...svg.querySelectorAll("path")].map((p) => [p.getAttribute("d"), p.getAttribute("stroke")]),
-      box: [rect.width, rect.height],
-    };
-  });
-  assert.equal(lines.length, 16);
-  for (const [d, stroke] of lines) {
-    assert.match(d, /^M[\d.-]+ [\d.-]+(Q[\d. -]+)+Z$/);
-    assert.match(stroke, /^rgb\(/);
-  }
-  const viewport = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
-  assert.deepEqual(box, viewport);
-  assert.deepEqual((await debug(page)).session.visuals.contourSize, viewport);
+  await until(page, (root) => root.querySelector(".motion-layer canvas.winamp.contours"));
+  /** Lit pixels in the top and bottom quarters, and a fingerprint of the picture. */
+  const read = () =>
+    inPlayer(page, (root) => {
+      const canvas = root.querySelector("canvas.winamp.contours");
+      const copy = document.createElement("canvas");
+      copy.width = 160;
+      copy.height = 100;
+      const ctx = copy.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(canvas, 0, 0, 160, 100);
+      const { data } = ctx.getImageData(0, 0, 160, 100);
+      const lit = (from, to) => {
+        let n = 0;
+        for (let i = from * 160 * 4 + 3; i < to * 160 * 4; i += 4) n += data[i] > 20 ? 1 : 0;
+        return n;
+      };
+      let print = 0;
+      for (let i = 0; i < data.length; i += 4) print = (print * 31 + data[i + 3]) % 1e9;
+      return { top: lit(0, 25), bottom: lit(75, 100), print, box: [canvas.getBoundingClientRect().width, canvas.getBoundingClientRect().height] };
+    });
+  const first = await read();
+  assert.ok(first.top > 100 && first.bottom > 100, JSON.stringify(first));
+  assert.deepEqual(first.box, await page.evaluate(() => [window.innerWidth, window.innerHeight]));
+  await page.waitForTimeout(300);
+  assert.notEqual((await read()).print, first.print, "the trail moves");
   noErrors(errors);
 });
 
@@ -906,12 +925,12 @@ test("Winamp-style visuals paint, freeze on pause and release their canvas", asy
       const current = window.__stub.stores.sync.scxSettings || {};
       window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: m } });
     }, motion);
-  for (const motion of ["spectrum", "scope", "warp"]) {
+  for (const motion of ["contours", "spectrum", "scope", "warp"]) {
     await setMotion(motion);
     await page.waitForTimeout(300);
     assert.equal((await debug(page)).session.visuals.frameLoop, true, `${motion} runs`);
     await inPlayer(page, (root) => root.querySelector(".btn.play").click());
-    await page.waitForTimeout(200);
+    await motionAtRest(page);
     const visuals = (await debug(page)).session.visuals;
     assert.equal(visuals.frameLoop, false, `${motion} paused`);
     assert.ok(visuals.winamp[0] >= (await page.evaluate(() => window.innerWidth)), `${motion} is full resolution`);
@@ -939,8 +958,7 @@ test("Winamp-style visuals paint, freeze on pause and release their canvas", asy
     await page.waitForTimeout(100);
   }
   await setMotion("still");
-  await page.waitForTimeout(200);
-  assert.equal(await inPlayer(page, (root) => root.querySelectorAll("canvas.winamp").length), 0);
+  await until(page, (root) => !root.querySelector("canvas.winamp"));
   assert.equal((await debug(page)).session.visuals.winamp, null);
   noErrors(errors);
 });
@@ -973,10 +991,12 @@ test("one motion fades into the next and leaves nothing behind, also when switch
     await setMotion(motion);
   }
   await settled();
-  assert.deepEqual(await stages(), [[0, 0, 4]]);
+  assert.deepEqual(await stages(), [[0, 0, 6]]);
+  // At full pace Drift needs no frame loop: it follows nothing.
+  await page.waitForFunction(() => !window.__scxPlayer.controller.debug().session.visuals.frameLoop, null, { timeout: 3000 });
   const visuals = (await debug(page)).session.visuals;
   assert.equal(visuals.driftRunning, visuals.driftAnimations);
-  assert.equal(visuals.frameLoop, false);
+  assert.equal(visuals.driftAnimations, 24, "six pools, four properties each");
   assert.equal(visuals.winamp, null);
 
   // Intensity changes how far the light travels, without restarting it.
@@ -997,11 +1017,11 @@ test("one motion fades into the next and leaves nothing behind, also when switch
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.waitForTimeout(200);
   await setMotion("contours");
-  assert.deepEqual(await stages(), [[0, 1, 0]]);
+  assert.deepEqual(await stages(), [[1, 0, 0]]);
   noErrors(errors);
 });
 
-test("the Visuals panel says when a motion can't read the sound, and nothing for other motions", async (t) => {
+test("the Visuals panel says when a motion can't read the sound, and nothing for Still or Drift", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
   const setMotion = (motion) =>
@@ -1013,8 +1033,14 @@ test("the Visuals panel says when a motion can't read the sound, and nothing for
   await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
   await until(page, (root) => /keeps its own beat/.test(root.querySelector(".audio-hint").textContent));
   assert.equal(await inPlayer(page, (root) => root.querySelector(".audio-hint").hidden), false);
+  await setMotion("still");
+  await until(page, (root) => root.querySelector(".audio-hint").hidden);
+  await setMotion("contours");
+  await until(page, (root) => /keeps its own beat/.test(root.querySelector(".audio-hint").textContent));
   await setMotion("drift");
   await until(page, (root) => root.querySelector(".audio-hint").hidden);
+  await page.waitForTimeout(800);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".audio-hint").hidden), true, "Drift reads nothing");
   noErrors(errors);
 });
 
@@ -1041,7 +1067,7 @@ test("the controls stay up while playing once Keep controls visible is on", asyn
   noErrors(errors);
 });
 
-test("Spectrum follows the playing audio through a silent side branch", async (t) => {
+test("motions follow the playing audio through a silent side branch", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
   const setMotion = (motion) =>
@@ -1114,13 +1140,146 @@ test("Spectrum follows the playing audio through a silent side branch", async (t
   });
   assert.ok(Math.abs(tallest - Math.log(25) / Math.log(400) / 2) < 0.03, `tallest bar at ${tallest}`);
 
-  // Leaving the Winamp visuals removes the analyser and never touches playback.
+  // Contours take their beat from the same place.
+  await setMotion("contours");
+  await page.waitForTimeout(300);
+  assert.equal((await visuals()).winampLive, true, "contours");
+  assert.equal(await page.evaluate(() => window.__taps.open), 1, "contours");
+
+  // Drift reads nothing: the analyser goes.
   await setMotion("drift");
+  await page.waitForFunction(() => window.__taps.open === 0, null, { timeout: 5000 });
+  await setMotion("spectrum");
+  await page.waitForFunction(() => window.__taps.open === 1, null, { timeout: 5000 });
+
+  // Still reads nothing: the analyser goes, and playback was never touched.
+  await setMotion("still");
   await page.waitForFunction(() => window.__taps.open === 0, null, { timeout: 5000 });
   const after = await page.evaluate(() => ({ paused: window.__audio.paused, volume: window.__audio.volume, spy: window.__taps }));
   assert.equal(after.paused, false);
   assert.equal(after.volume, 1);
   assert.equal(after.spy.fromAnalyser, 0, "the analyser feeds nothing");
+  noErrors(errors);
+});
+
+test("Drift ignores the beat, Contours move with it, and both stand still when paused", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const setMotion = (motion) =>
+    page.evaluate((m) => {
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, playerMotion: m } });
+    }, motion);
+  /** How many different pictures show over about two of the stand-in beats. */
+  const pictures = (motion) =>
+    inPlayer(
+      page,
+      async (root, _host, m) => {
+        const seen = new Set();
+        const copy = document.createElement("canvas");
+        copy.width = 80;
+        copy.height = 50;
+        const ctx = copy.getContext("2d", { willReadFrequently: true });
+        const until = performance.now() + 1100;
+        while (performance.now() < until) {
+          await new Promise(requestAnimationFrame);
+          if (m === "drift") {
+            seen.add(root.querySelector(".pool").getAnimations().map((a) => Math.round(a.currentTime)).join());
+          } else {
+            ctx.clearRect(0, 0, 80, 50);
+            ctx.drawImage(root.querySelector("canvas.winamp.contours"), 0, 0, 80, 50);
+            seen.add(ctx.getImageData(0, 0, 80, 50).data.join());
+          }
+        }
+        return seen.size;
+      },
+      motion
+    );
+  await setMotion("contours");
+  await page.waitForTimeout(300);
+  assert.ok((await pictures("contours")) > 5, "contours move");
+  await setMotion("drift");
+  await page.waitForTimeout(300);
+  assert.ok((await pictures("drift")) > 5, "drift moves");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".pool").style.scale), "", "nothing set on the beat");
+  await page.waitForFunction(() => !window.__scxPlayer.controller.debug().session.visuals.frameLoop, null, { timeout: 3000 });
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await motionAtRest(page);
+  for (const motion of ["contours", "drift"]) {
+    await setMotion(motion);
+    await page.waitForTimeout(300);
+    assert.equal(await pictures(motion), 1, `${motion} rests while paused`);
+  }
+  noErrors(errors);
+});
+
+test("dimming darkens the background and leaves the motion above it", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const order = await inPlayer(page, (root) => [...root.querySelector(".bg").children].map((n) => n.className.split(" ")[0]));
+  const at = (name) => order.indexOf(name);
+  assert.ok(at("light") < at("scrim") && at("scrim") < at("motion-layer") && at("ground") < at("motion-layer"), order.join());
+  noErrors(errors);
+});
+
+test("a track change slides the cover the way the track went, and only fades with reduced motion", async (t) => {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const { page, errors } = await setup(t, { reducedMotion });
+    await openPlayer(page, 0);
+    await until(page, (root) => root.querySelector(".art-img.on"));
+    // Records the first position of every cover that slides, and whether the title rolled.
+    await page.evaluate(() => {
+      window.__moves = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        window.__moves.push([this.getAttribute("class") || this.tagName, frames[0]?.transform || Object.keys(frames[0] || frames)[0]]);
+        return animate.call(this, frames, options);
+      };
+    });
+    const go = async (button) => {
+      await page.evaluate(() => (window.__moves = []));
+      const before = await text(page, ".title");
+      await inPlayer(page, (root, _h, label) => root.querySelector(`[aria-label="${label}"]`).click(), button);
+      await until(page, (root, was) => root.querySelector(".title").textContent !== was, before);
+      await page.waitForTimeout(500);
+      return page.evaluate(() => window.__moves);
+    };
+    const next = await go("Next track"); // a track with another cover may follow only after two
+    const more = await go("Next track");
+    const forward = [...next, ...more];
+    const back = [...(await go("Previous track")), ...(await go("Previous track"))];
+    const entering = (moves) => moves.filter(([name, from]) => name.startsWith("art-img") && /^translateX/.test(from)).map(([, from]) => from);
+    if (reducedMotion === "reduce") {
+      assert.deepEqual([...forward, ...back], []);
+    } else {
+      assert.ok(entering(forward).length && entering(forward).every((from) => from.startsWith("translateX(18%")), JSON.stringify(forward));
+      assert.ok(entering(back).length && entering(back).every((from) => from.startsWith("translateX(-18%")), JSON.stringify(back));
+      assert.ok(forward.some(([name]) => name === "title"), "the title rolls up");
+    }
+    await until(page, (root) => root.querySelectorAll(".art-img").length === 1);
+    noErrors(errors);
+  }
+});
+
+test("pausing settles the cover, and liking a track pops the heart once", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const pops = () => inPlayer(page, (root) => root.querySelector(".like svg").getAnimations().length);
+  const liked = await inPlayer(page, (root) => root.querySelector(".like").getAttribute("aria-pressed"));
+  if (liked === "true") {
+    await inPlayer(page, (root) => root.querySelector(".like").click());
+    await until(page, (root) => root.querySelector(".like").getAttribute("aria-pressed") === "false");
+  }
+  assert.equal(await pops(), 0);
+  await inPlayer(page, (root) => root.querySelector(".like").click());
+  await until(page, (root) => root.querySelector(".like").getAttribute("aria-pressed") === "true");
+  assert.equal(await pops(), 1);
+  const size = () => inPlayer(page, (root) => root.querySelector(".art").getBoundingClientRect().width / root.querySelector(".art-wrap").getBoundingClientRect().width);
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await until(page, (root) => Math.abs(root.querySelector(".art").getBoundingClientRect().width / root.querySelector(".art-wrap").getBoundingClientRect().width - 0.94) < 0.005);
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await page.waitForTimeout(600);
+  assert.ok(Math.abs((await size()) - 1) < 0.005);
   noErrors(errors);
 });
 
@@ -1134,8 +1293,7 @@ test("pause, hidden tab and reduced motion stop animation work", async (t) => {
   await page.waitForTimeout(200);
   assert.equal((await debug(page)).session.visuals.frameLoop, true);
   await inPlayer(page, (root) => root.querySelector(".btn.play").click());
-  await page.waitForTimeout(200);
-  assert.equal((await debug(page)).session.visuals.frameLoop, false, "paused");
+  await motionAtRest(page);
   await inPlayer(page, (root) => root.querySelector(".btn.play").click());
   await page.waitForTimeout(200);
   assert.equal((await debug(page)).session.visuals.frameLoop, true, "resumed");
@@ -1150,8 +1308,7 @@ test("pause, hidden tab and reduced motion stop animation work", async (t) => {
   await page.waitForTimeout(200);
   assert.ok((await debug(page)).session.visuals.driftRunning > 0);
   await inPlayer(page, (root) => root.querySelector(".btn.play").click());
-  await page.waitForTimeout(200);
-  assert.equal((await debug(page)).session.visuals.driftRunning, 0, "drift paused");
+  await motionAtRest(page);
   noErrors(errors);
 });
 
@@ -1921,7 +2078,8 @@ test("played tracks slide in and out, and switch at once with reduced motion", a
           const rows = [...root.querySelectorAll(".queue-row")];
           await Promise.allSettled(rows.flatMap((li) => li.getAnimations()).map((animation) => animation.finished));
         }
-        return { moved: Math.round(top() - before), ghosts: root.querySelectorAll(".queue-ghost").length };
+        // + 0 turns a -0 from a sub-pixel shift into 0.
+        return { moved: Math.round(top() - before) + 0, ghosts: root.querySelectorAll(".queue-ghost").length };
       }, !smooth);
     const atRest = (root) =>
       !root.querySelector(".queue-ghost") && [...root.querySelectorAll(".queue-row")].every((li) => li.getAnimations().length === 0);
