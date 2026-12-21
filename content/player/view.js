@@ -146,7 +146,7 @@
   /** Viewport pixels per CSS pixel inside `node`. */
   NS.zoomOf = (node) => node.currentCSSZoom || 1;
   /** One-word names under the background thumbnails; the full name is beside the heading. */
-  const BACKGROUND_SHORT = Object.freeze({ glow: "Glow", horizon: "Horizon", blur: "Blur", image: "Image" });
+  const BACKGROUND_SHORT = Object.freeze({ clear: "Clear", glow: "Glow", horizon: "Horizon", blur: "Blur", image: "Image" });
   /** A little longer than the size transition in styles.js. */
   const SIZING_MS = 450;
   /** Space the player with open lyrics takes at 100%, beside or above its details, below the top bar. */
@@ -481,7 +481,7 @@
       const bgInputs = new Map();
       const bgThumbs = {};
       const bgName = el(doc, "span", { className: "current", "aria-hidden": "true" });
-      const bgChoices = el(doc, "div", { className: "choices" });
+      const bgChoices = el(doc, "div", { className: "choices backgrounds" });
       for (const id of Object.keys(BACKGROUND_SHORT)) {
         const name = options.labels.backgrounds[id] || id;
         const input = el(doc, "input", { type: "radio", name: "scx-bg", value: id, "aria-label": name });

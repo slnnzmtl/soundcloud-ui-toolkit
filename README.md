@@ -9,7 +9,7 @@ and Safari are not supported.
 ### What’s new in 1.6.0
 
 - **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
-- **Visuals** — Glow, Horizon, Blurred artwork or your own image, in the cover's or your theme's colors, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
+- **Visuals** — Clear (plain black), Glow, Horizon, Blurred artwork or your own image, in the cover's or your theme's colors, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
 - **Queue and lyrics** — the player lists Next up (play, reorder, like, add to playlist) or shows live lyrics from LRCLIB that follow the vocals; lyrics stay off until you press the button
 - **Your own image** — chosen in the popup, stored on this device only
 
@@ -138,7 +138,7 @@ title, artist and length are sent to LRCLIB (see PRIVACY.md).
 | Tab | Moves between player controls only |
 
 **Visuals** (sliders icon): colors (Cover or Theme), background (Glow,
-Horizon, Blurred artwork, My image), motion (Still, Drift, Contours, Spectrum, Scope, Warp), speed, intensity,
+Horizon, Blurred artwork, My image, or Clear for a plain black ground), motion (Still, Drift, Contours, Spectrum, Scope, Warp), speed, intensity,
 background dimming and player size (75–200%). Colors applies to the background
 and the motion together: Cover takes them from the playing track's artwork, Theme
 from the toolkit theme, which then also sets the text; your own image is never

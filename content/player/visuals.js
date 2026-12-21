@@ -303,7 +303,7 @@
       return state.colors === "theme" && effectiveBackground() !== "image";
     }
 
-    /** Backgrounds drawn as CSS light. */
+    /** Backgrounds drawn as CSS light. Clear draws nothing: the plain ground shows. */
     function isLight(id) {
       return id === "glow" || id === "horizon";
     }
@@ -491,7 +491,9 @@
       if (themed) {
         // Glow and Horizon peak around half the accent; a bright cover reaches further.
         const { accent, bg, text } = themeColors();
-        needed = groundAlpha(text, bg, mix(bg, accent, bgId === "blur" ? 0.65 : 0.5));
+        // Clear is the theme's background itself.
+        const reach = bgId === "clear" ? 0 : bgId === "blur" ? 0.65 : 0.5;
+        needed = groundAlpha(text, bg, mix(bg, accent, reach));
       } else if (bgId === "blur") {
         reference = state.rgb;
       } else if (bgId === "image") {

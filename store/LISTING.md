@@ -42,7 +42,7 @@ Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
 ## What’s new in 1.6.0
 
 - Standalone player — open the playing track full-tab from the bottom bar; controls appear over the cover on hover
-- Visuals — cover glow, horizon, blurred artwork or your own image, in the cover’s or your theme’s colors, with Still, Drift, Contours, Spectrum, Scope or Warp motion
+- Visuals — cover glow, horizon, blurred artwork, plain black or your own image, in the cover’s or your theme’s colors, with Still, Drift, Contours, Spectrum, Scope or Warp motion
 - Queue and lyrics in the player — reorder and play from Next up, or follow live lyrics (off until you turn them on) and click a line to jump there
 - Redesigned control panel with a live preview
 
@@ -93,7 +93,7 @@ Standalone player
 
 • Full-tab player: open the playing track from a button in SoundCloud’s bottom bar, then go fullscreen if you like. SoundCloud keeps playing while you watch.
 • Karaoke mode: press the microphone button to see live lyrics. The current line is large, the word being sung lights up, and you can click any line to jump to it.
-• Moving visuals: choose a glow, horizon or blurred artwork background, or use your own image. Add one of five motions, including Winamp-style Spectrum, Scope and Warp visuals that react to the music.
+• Moving visuals: choose a glow, horizon, blurred artwork or plain black background, or use your own image. Add one of five motions, including Winamp-style Spectrum, Scope and Warp visuals that react to the music.
 • Colors that match: take them from the track’s cover or from your theme.
 • Queue in the player: see what’s next, play any track, drag to reorder, and like or add tracks to playlists.
 
