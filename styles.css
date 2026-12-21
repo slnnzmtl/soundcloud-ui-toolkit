@@ -461,6 +461,15 @@ html.scx-enabled.scx-hide-artist-tools .homeCreditTracker,
 html.scx-enabled.scx-hide-artist-tools .quotaMeterWrapper,
 html.scx-enabled.scx-hide-artist-tools
   .announcement-wrapper__alert:has(a[href*="checkout.soundcloud.com/artist"]),
+/* The bar that sells a plan ("Reactivate Artist Pro… Upgrade"), whatever page its button leads to. */
+html.scx-enabled.scx-hide-artist-tools
+  .announcement-wrapper__alert:has(
+    a[href*="checkout.soundcloud.com"],
+    a[href*="artist-pro" i],
+    a[href*="/artists/pro" i],
+    a[href*="upgrade" i],
+    a[href*="/you/subscriptions"]
+  ),
 html.scx-enabled.scx-hide-artist-tools
   .l-user-sidebar-right
   .sidebarModule:has([src*="credit-tracker"], [href*="credit-tracker"]),
