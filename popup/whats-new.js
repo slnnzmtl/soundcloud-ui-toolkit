@@ -3,6 +3,9 @@
   const WHATS_NEW_BY_VERSION = {
     "1.6.5": [
       "Added a clock to the player: turn it on under Clock in the Visuals panel, pick 12 or 24-hour, and show it in the top bar, above the title, or large while the controls are faded. Click the clock to switch formats.",
+      "Turn on Open the player when idle in this popup to have the player open fullscreen after a few minutes without the mouse or keyboard while music plays.",
+      "Choose your own background image right in the player's Visuals panel, under Background.",
+      "Double-click the player's background to enter or leave fullscreen.",
     ],
     "1.6.4": [
       "Refreshed the player's visuals: Horizon is now a dark curve with a rim of light, and the motions are smoother and follow the beat more clearly.",

@@ -13,6 +13,7 @@ const PLAYER_FRAME_JS = [
   "content/player/queue-view.js",
   "content/player/lyrics.js",
   "content/player/lyrics-view.js",
+  "content/player/image-file.js",
   "content/player/view.js",
   "content/player/winamp.js",
   "content/player/visuals.js",
@@ -399,6 +400,28 @@ chrome.permissions.onRemoved.addListener((permissions) => {
 // LRCLIB allows any origin, so no host permission is needed.
 
 const LYRICS_FETCH_MESSAGE = "scx-lyrics-fetch";
+/** The player opened on its own: fullscreen its window, then put it back on close. */
+const PLAYER_WINDOW_MESSAGE = "scx-player-window";
+const RESTORABLE_WINDOW_STATES = ["normal", "maximized", "minimized"];
+
+/** Fullscreens the window; answers the state to restore, or null if it already was. */
+async function fullscreenWindow(windowId) {
+  const win = await chrome.windows.get(windowId);
+  if (win.state === "fullscreen") {
+    return { ok: true, previous: null };
+  }
+  await chrome.windows.update(windowId, { state: "fullscreen" });
+  return { ok: true, previous: win.state };
+}
+
+/** Leaves fullscreen only if the window is still in it (the user may have left already). */
+async function restoreWindow(windowId, state) {
+  const win = await chrome.windows.get(windowId);
+  if (win.state === "fullscreen") {
+    await chrome.windows.update(windowId, { state: RESTORABLE_WINDOW_STATES.includes(state) ? state : "normal" });
+  }
+  return { ok: true };
+}
 const LYRICS_API = "https://lrclib.net/api/";
 const LYRICS_TIMEOUT_MS = 8000;
 const LYRICS_DURATION_SLACK_SEC = 3;
@@ -560,9 +583,21 @@ function lyricsName(value) {
   return typeof value === "string" ? value.trim().slice(0, 200) : "";
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message) {
     return undefined;
+  }
+  if (message.type === PLAYER_WINDOW_MESSAGE) {
+    // Only the SoundCloud page itself (top frame) can ask, and only for its own window.
+    const windowId = sender && sender.tab && sender.frameId === 0 ? sender.tab.windowId : null;
+    if (typeof windowId !== "number" || !chrome.windows) {
+      sendResponse({ ok: false });
+      return undefined;
+    }
+    (message.fullscreen ? fullscreenWindow(windowId) : restoreWindow(windowId, message.restore))
+      .catch(() => ({ ok: false }))
+      .then(sendResponse);
+    return true;
   }
   if (message.type === LYRICS_FETCH_MESSAGE) {
     const title = lyricsName(message.title);

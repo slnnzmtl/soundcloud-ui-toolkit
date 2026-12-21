@@ -362,6 +362,113 @@
     }
 
     // -------------------------------------------------------------------------
+    // Opening on its own after a while without input, while music plays
+
+    const ACTIVITY_EVENTS = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "scroll"];
+    const ACTIVITY_OPTIONS = { capture: true, passive: true };
+    let idleWatching = false;
+    let idleTimer = 0;
+    let lastActivity = 0;
+
+    function markActive() {
+      lastActivity = view.performance.now();
+    }
+
+    /** One minute; tests shorten it through __scxPlayer.autoOpenMinuteMs. */
+    function minuteMs() {
+      return NS.autoOpenMinuteMs > 0 ? NS.autoOpenMinuteMs : 60000;
+    }
+
+    // An auto-opened player fills the screen: the extension fullscreens the
+    // window (a page can't go fullscreen without a click), and puts the window
+    // back as it was when the player closes.
+    const PLAYER_WINDOW_MESSAGE = "scx-player-window";
+    let windowRestore = null;
+
+    function sendWindow(message) {
+      return new Promise((resolve) => {
+        const runtime = global.chrome && global.chrome.runtime;
+        if (!runtime || !runtime.id || typeof runtime.sendMessage !== "function") {
+          resolve(null);
+          return;
+        }
+        try {
+          runtime.sendMessage({ type: PLAYER_WINDOW_MESSAGE, ...message }, (response) => {
+            void runtime.lastError;
+            resolve(response && typeof response === "object" ? response : null);
+          });
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    function fullscreenWindow() {
+      sendWindow({ fullscreen: true }).then((response) => {
+        if (!response || !response.ok || !response.previous) {
+          return;
+        }
+        windowRestore = response.previous;
+        if (session) {
+          session.setWindowFullscreen(true);
+        } else {
+          // Closed before the window got there.
+          restoreWindow();
+        }
+      });
+    }
+
+    function restoreWindow() {
+      if (!windowRestore) {
+        return;
+      }
+      const restore = windowRestore;
+      windowRestore = null;
+      sendWindow({ fullscreen: false, restore });
+    }
+
+    function checkIdle() {
+      // Idle time only counts while the tab is in view, the player is closed and
+      // music plays: pausing, switching tabs or closing the player starts over.
+      if (session || !adapter || !latest || doc.visibilityState !== "visible") {
+        markActive();
+        return;
+      }
+      if (adapter.readSnapshot().playbackState !== "playing") {
+        markActive();
+        return;
+      }
+      if (view.performance.now() - lastActivity >= latest.playerAutoOpenDelay * minuteMs()) {
+        markActive();
+        openPlayer();
+        if (session) {
+          fullscreenWindow();
+        }
+      }
+    }
+
+    function syncIdleWatch() {
+      const want = Boolean(
+        !destroyed && latest && latest.enabled && latest.playerEnabled && latest.playerAutoOpen
+      );
+      if (want === idleWatching) {
+        return;
+      }
+      idleWatching = want;
+      const method = want ? "addEventListener" : "removeEventListener";
+      for (const type of ACTIVITY_EVENTS) {
+        doc[method](type, markActive, ACTIVITY_OPTIONS);
+      }
+      doc[method]("visibilitychange", markActive);
+      view.clearInterval(idleTimer);
+      idleTimer = 0;
+      if (want) {
+        markActive();
+        idleTimer = view.setInterval(checkIdle, Math.min(2000, minuteMs() / 10));
+      }
+    }
+
+    // -------------------------------------------------------------------------
     // Open / close
 
     function openPlayer() {
@@ -444,6 +551,8 @@
         labels: { backgrounds: S.PLAYER_BACKGROUND_LABELS, colors: S.PLAYER_COLORS_LABELS, motions: S.PLAYER_MOTION_LABELS },
         onIntent: dispatch,
         onVisualChange,
+        onImageFile,
+        onImageRemove,
         onResetVisuals,
         visualDefaults: pickVisual(S.DEFAULTS),
         onClose: () => close("button"),
@@ -921,7 +1030,7 @@
       // --- Visual settings ----------------------------------------------------------
 
       function applyVisualLocal() {
-        ui.setVisualSettings(local, { imageAvailable: imageState.available !== false && imageState.loaded });
+        ui.setVisualSettings(local, imageFacts());
         visuals.setSettings(local);
       }
 
@@ -936,7 +1045,7 @@
         local = next;
         visuals.setSettings(local);
         if (changed.playerBackground || changed.playerColors || changed.playerMotion) {
-          ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
+          ui.setVisualSettings(local, imageFacts());
         }
         if (changed.playerBackground === "image") {
           loadImage();
@@ -954,7 +1063,7 @@
 
       function onResetVisuals() {
         onVisualChange(pickVisual(S.DEFAULTS), true);
-        ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
+        ui.setVisualSettings(local, imageFacts());
       }
 
       function flushWrites() {
@@ -1013,6 +1122,14 @@
       }
 
       // --- Device-local image ---------------------------------------------------------
+
+      /** What the panel knows: an image is shown, or the device is known to have none. */
+      function imageFacts() {
+        return {
+          imageAvailable: imageState.available === true,
+          imageMissing: imageState.loaded && imageState.available === false,
+        };
+      }
 
       function onImageRecord(record) {
         if (closed) {
@@ -1092,6 +1209,31 @@
           });
       }
 
+      /** Stores a file chosen in the Visuals panel and shows it; rejects with a message for the panel. */
+      function onImageFile(file) {
+        const Img = NS.imageFile;
+        if (!Img || !hasChromeStorage()) {
+          return Promise.reject(new Error("Images can't be saved in this tab."));
+        }
+        return Img.prepareImage(file)
+          .then((record) => Img.saveImage(record))
+          .then(
+            // The storage change shows the new image; this picks it.
+            () => onVisualChange({ playerBackground: "image" }, true),
+            (error) => {
+              throw new Error(error instanceof Img.ImageError ? error.message : "This image could not be used.");
+            }
+          );
+      }
+
+      function onImageRemove() {
+        const Img = NS.imageFile;
+        if (!Img || !hasChromeStorage()) {
+          return Promise.resolve();
+        }
+        return Img.removeImage();
+      }
+
       function loadImage() {
         if (imageState.loading || closed) {
           return;
@@ -1156,6 +1298,12 @@
         }
         if (doc.fullscreenElement === host) {
           doc.exitFullscreen().catch(() => {});
+          return;
+        }
+        if (windowRestore) {
+          // Opened on its own in a fullscreen window: this button leaves it.
+          restoreWindow();
+          ui.setFullscreen(false);
           return;
         }
         if (!host.isConnected || !doc.fullscreenEnabled || typeof host.requestFullscreen !== "function") {
@@ -1397,6 +1545,7 @@
         if (session === api) {
           session = null;
         }
+        restoreWindow();
         if (reason !== "navigate" && reason !== "native-prompt" && reason !== "native-popup") {
           const target =
             restore.focus && restore.focus.isConnected && restore.focus !== doc.body
@@ -1415,6 +1564,12 @@
         onSnapshot,
         applySettings,
         close,
+        /** The window went fullscreen for this player: the button now leaves it. */
+        setWindowFullscreen: (active) => {
+          if (!closed) {
+            ui.setFullscreen(active);
+          }
+        },
         /** Tests/diagnostics only. */
         debug: () => ({
           generation,
@@ -1457,6 +1612,7 @@
       }
       ensureAdapter();
       placeBarVolume();
+      syncIdleWatch();
       if (session) {
         session.applySettings(settings);
       }
@@ -1473,11 +1629,12 @@
       removeLauncher();
       removeBarVolume();
       dropAdapter();
+      syncIdleWatch();
     }
 
     function destroy() {
-      disable();
       destroyed = true;
+      disable();
     }
 
     return {
@@ -1493,6 +1650,8 @@
         adapterObservers: adapter ? adapter.observerCount() : 0,
         launcher: Boolean(launcher && launcher.isConnected),
         barVolume: Boolean(barVolume && barVolume.isConnected),
+        autoOpen: idleWatching,
+        windowRestore,
       }),
     };
   }

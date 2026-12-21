@@ -37,6 +37,7 @@
     PLAYER_CLOCK_FORMATS,
     PLAYER_CLOCK_POSITIONS,
     PLAYER_CLOCK_SCALE_RANGE,
+    PLAYER_AUTO_OPEN_DELAYS,
   } = S;
 
   /** Stock SoundCloud played-waveform orange (#ff5500 / #f50). */
@@ -374,6 +375,15 @@
       typeof scale === "number" && Number.isFinite(scale)
         ? Math.round(Math.min(PLAYER_CLOCK_SCALE_RANGE[1], Math.max(PLAYER_CLOCK_SCALE_RANGE[0], scale)))
         : DEFAULTS.playerClockScale;
+    return target;
+  }
+
+  /** Sanitize the idle auto-open fields in place: a boolean and a listed delay in minutes. */
+  function sanitizeAutoOpenSettings(target) {
+    target.playerAutoOpen = target.playerAutoOpen === true;
+    if (!PLAYER_AUTO_OPEN_DELAYS.includes(target.playerAutoOpenDelay)) {
+      target.playerAutoOpenDelay = DEFAULTS.playerAutoOpenDelay;
+    }
     return target;
   }
 
@@ -1178,6 +1188,7 @@
     sanitizePlayerNumber,
     sanitizePlayerSettings,
     sanitizeClockSettings,
+    sanitizeAutoOpenSettings,
     heroStylesForTheme,
     desiredHeroClasses,
     sanitizeCustomPresets,

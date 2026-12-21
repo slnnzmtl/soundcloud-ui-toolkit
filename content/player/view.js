@@ -238,6 +238,8 @@
    *   visualDefaults: object, what "Reset" goes back to
    *   onClose: () => void,
    *   onToggleFullscreen: () => void,
+   *   onImageFile: (file: File) => Promise<void>,
+   *   onImageRemove: () => Promise<void>,
    *   onNavigate: (target: "track" | "artist") => void,
    *   onLyricsToggle: (open: boolean) => void,
    *   onLyricsRetry: () => void,
@@ -266,6 +268,8 @@
     let volumePreview = null;
     let noticeTimer = null;
     let imageAvailable = false;
+    /** Loaded and known to be absent (not merely still loading). */
+    let imageMissing = false;
     let editorOpen = false;
     /** [min, max] of the clock size in percent. */
     const CLOCK_RANGE = options.clockScaleRange || [75, 150];
@@ -520,7 +524,22 @@
         bgChoices.appendChild(el(doc, "label", { className: "choice", title: name }, [input, card]));
         bgInputs.set(id, input);
       }
-      const imageHint = el(doc, "p", { className: "hint", hidden: true });
+      const imageHint = el(doc, "p", { className: "hint" });
+      const imageFile = el(doc, "input", {
+        type: "file",
+        accept: "image/jpeg,image/png,image/webp",
+        hidden: true,
+        tabindex: "-1",
+      });
+      const imageChoose = el(doc, "button", { type: "button", className: "image-btn", text: "Choose image" });
+      const imageRemove = el(doc, "button", { type: "button", className: "image-btn", text: "Remove", hidden: true });
+      const imageStatus = el(doc, "p", { className: "hint image-status", role: "status", "aria-live": "polite" });
+      const imageRow = el(doc, "div", { className: "image-row", hidden: true }, [
+        imageHint,
+        el(doc, "div", { className: "image-actions" }, [imageChoose, imageRemove]),
+        imageStatus,
+        imageFile,
+      ]);
 
       const motionInputs = new Map();
       const motionChoices = el(doc, "div", { className: "choices motion" });
@@ -650,7 +669,7 @@
           head,
           palette,
           el(doc, "fieldset", {}, [el(doc, "legend", { text: "Background" }), bgName, bgChoices]),
-          imageHint,
+          imageRow,
           dim.field,
           el(doc, "fieldset", {}, [el(doc, "legend", { text: "Motion" }), motionChoices]),
           audioHint,
@@ -672,6 +691,11 @@
         bgName,
         motionInputs,
         imageHint,
+        imageRow,
+        imageFile,
+        imageChoose,
+        imageRemove,
+        imageStatus,
         audioHint,
         keepInput,
         clock: {
@@ -987,6 +1011,7 @@
       visual = { ...next };
       applyScale(true);
       imageAvailable = Boolean(extra && extra.imageAvailable);
+      imageMissing = Boolean(extra && extra.imageMissing);
       for (const [id, input] of editor.bgInputs) {
         input.checked = id === next.playerBackground;
       }
@@ -1010,10 +1035,12 @@
         s.input.style.setProperty("--at", String((raw - min) / (max - min)));
       }
       const imageSelected = next.playerBackground === "image";
-      editor.imageHint.hidden = !imageSelected;
+      editor.imageRow.hidden = !imageSelected;
       editor.imageHint.textContent = imageAvailable
-        ? "Choose or replace your image in the toolbar popup under Standalone player. It stays on this device."
-        : "No image on this device yet, so Glow is shown. Choose one in the toolbar popup under Standalone player.";
+        ? "Your image stays on this device."
+        : "No image yet, so Glow is shown. JPEG, PNG or WebP, up to 10 MB; it stays on this device.";
+      editor.imageChoose.textContent = imageAvailable ? "Replace" : "Choose image";
+      editor.imageRemove.hidden = !imageAvailable;
       const thumbImage = editor.bgThumbs.image;
       if (!imageAvailable) {
         thumbImage.classList.add("empty");
@@ -1084,8 +1111,65 @@
     }
 
     for (const [id, input] of editor.bgInputs) {
-      input.addEventListener("change", () => input.checked && emitVisual({ playerBackground: id }, true));
+      input.addEventListener("change", () => {
+        if (!input.checked) {
+          return;
+        }
+        emitVisual({ playerBackground: id }, true);
+        // Picking Image with none saved goes straight to choosing one.
+        if (id === "image" && imageMissing) {
+          chooseImage();
+        }
+      });
     }
+
+    // --- Device-local image: chosen and removed here, kept by the controller ---
+    let imageBusy = false;
+    function setImageStatus(message, tone) {
+      editor.imageStatus.textContent = message || "";
+      if (tone) {
+        editor.imageStatus.dataset.tone = tone;
+      } else {
+        delete editor.imageStatus.dataset.tone;
+      }
+    }
+    function chooseImage() {
+      if (!imageBusy) {
+        editor.imageFile.click();
+      }
+    }
+    editor.imageChoose.addEventListener("click", chooseImage);
+    editor.imageFile.addEventListener("change", () => {
+      const file = editor.imageFile.files && editor.imageFile.files[0];
+      editor.imageFile.value = "";
+      if (!file || imageBusy) {
+        return;
+      }
+      imageBusy = true;
+      editor.imageChoose.disabled = true;
+      setImageStatus("Preparing image…");
+      Promise.resolve()
+        .then(() => options.onImageFile(file))
+        .then(
+          () => setImageStatus("Saved."),
+          (error) => setImageStatus((error && error.message) || "This image could not be used.", "error")
+        )
+        .finally(() => {
+          imageBusy = false;
+          editor.imageChoose.disabled = false;
+        });
+    });
+    editor.imageRemove.addEventListener("click", () => {
+      Promise.resolve()
+        .then(() => options.onImageRemove())
+        .then(
+          () => {
+            setImageStatus("Image removed.");
+            editor.imageChoose.focus();
+          },
+          (error) => setImageStatus((error && error.message) || "The image could not be removed.", "error")
+        );
+    });
     for (const [id, input] of editor.colorInputs) {
       input.addEventListener("change", () => input.checked && emitVisual({ playerColors: id }, true));
     }
@@ -1319,6 +1403,18 @@
 
     closeBtn.addEventListener("click", () => options.onClose());
     fsBtn.addEventListener("click", () => options.onToggleFullscreen());
+    // Double-click on empty background toggles fullscreen, like the button. Only
+    // the background and the empty layout boxes count: never text, the cover,
+    // controls or any panel.
+    const emptyAreas = new Set([player, fg, top, stage, bigClock]);
+    player.addEventListener("dblclick", (event) => {
+      const target = event.composedPath()[0];
+      if (fsBtn.hidden || !(emptyAreas.has(target) || bg.contains(target) || target.classList?.contains("top-group"))) {
+        return;
+      }
+      event.preventDefault();
+      options.onToggleFullscreen();
+    });
     playBtn.addEventListener("click", () => options.onIntent("toggle"));
     prevBtn.addEventListener("click", () => {
       backUntil = view.performance.now() + BACK_MS;

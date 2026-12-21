@@ -183,11 +183,12 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
 - [ ] Standalone player with a logged-in account: like state and toggle; queue like, repost and add to playlist (use a test account)
-- [ ] Popup background image: choose, replace, remove; file picker on macOS (popup may close — use “Choose in a tab”)
+- [ ] Visuals panel background image: choose, replace, remove; picking My image with none saved opens the file chooser
+- [ ] Open the player when idle: opens after the delay only while playing; window goes fullscreen and returns on close
 
 ## Pre-submit checklist
 
-- [ ] `./scripts/pack.sh` succeeds and zip opens cleanly; it contains `content/player/*.js` and `popup/player-image.js`, and no `scripts/`, fixtures or screenshots
+- [ ] `./scripts/pack.sh` succeeds and zip opens cleanly; it contains `content/player/*.js` (with `image-file.js`), and no `scripts/`, fixtures or screenshots
 - [ ] `npm test` and `npm run test:browser` pass
 - [ ] Icons appear on `chrome://extensions` after Load unpacked
 - [ ] Enlarged layout, enlarged queue, and accent hero backdrop work on main SoundCloud UI

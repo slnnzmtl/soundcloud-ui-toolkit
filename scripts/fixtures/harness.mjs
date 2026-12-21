@@ -107,6 +107,11 @@ export const CHROME_STUB = `(() => {
           setTimeout(() => cb && cb(clone(answer)), S.lyricsDelay || 0);
           return;
         }
+        if (msg && msg.type === "scx-player-window") {
+          // The window was "normal" before; it is fullscreen until restored.
+          setTimeout(() => cb && cb(msg.fullscreen ? { ok: true, previous: "normal" } : { ok: true }), 0);
+          return;
+        }
         setTimeout(() => cb && cb(clone(S.coverResponse)), 0);
       },
       onMessage: { addListener(fn) { messageListeners.add(fn); } },

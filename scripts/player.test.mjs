@@ -15,6 +15,7 @@ const PLAYER_FILES = [
   "content/player/queue-view.js",
   "content/player/lyrics.js",
   "content/player/lyrics-view.js",
+  "content/player/image-file.js",
   "content/player/view.js",
   "content/player/winamp.js",
   "content/player/visuals.js",
@@ -515,6 +516,25 @@ test("clock settings default to off and sanitize booleans, enums and the size", 
   }
 });
 
+test("opening when idle is off by default, and its delay is one of the listed minutes", () => {
+  const { S } = loadSettings();
+  const defaults = S.mergeWithDefaults({});
+  assert.equal(defaults.playerAutoOpen, false);
+  assert.equal(defaults.playerAutoOpenDelay, 5);
+  const bad = S.mergeWithDefaults({ playerAutoOpen: "true", playerAutoOpenDelay: 7 });
+  assert.equal(bad.playerAutoOpen, false);
+  assert.equal(bad.playerAutoOpenDelay, 5);
+  assert.equal(S.mergeWithDefaults({ playerAutoOpenDelay: "10" }).playerAutoOpenDelay, 5);
+  const kept = S.mergeWithDefaults({ playerAutoOpen: true, playerAutoOpenDelay: 15 });
+  assert.equal(kept.playerAutoOpen, true);
+  assert.equal(kept.playerAutoOpenDelay, 15);
+  const stored = S.persistableSettings(kept);
+  for (const key of S.PLAYER_AUTO_OPEN_KEYS) {
+    assert.equal(stored[key], kept[key], key);
+    assert.equal(S.PLAYER_VISUAL_KEYS.includes(key), false, key);
+  }
+});
+
 test("player settings have documented defaults and sanitize enums and ranges", () => {
   const { S } = loadSettings();
   const merged = S.mergeWithDefaults({
@@ -735,10 +755,10 @@ test("pack.sh ships content/player and leaves fixtures and tests out", () => {
   assert.ok(!/scripts|fixtures|snapshots/.test(pack.split("zip -r")[1].split("-x")[0]));
 });
 
-test("popup image helpers sniff real formats and bound sizes", () => {
+test("player image helpers sniff real formats and bound sizes", () => {
   const context = { btoa };
   context.globalThis = context;
-  vm.runInNewContext(read("popup/player-image.js"), context, { filename: "popup/player-image.js" });
+  vm.runInNewContext(read("content/player/image-file.js"), context, { filename: "content/player/image-file.js" });
   const Img = context.ScxPlayerImage;
   const bytes = (...b) => Uint8Array.from(b);
   assert.equal(Img.sniffMime(bytes(0xff, 0xd8, 0xff, 0xe0)), "image/jpeg");
@@ -749,8 +769,11 @@ test("popup image helpers sniff real formats and bound sizes", () => {
   assert.equal(JSON.stringify(Img.fitSize(4000, 3000)), JSON.stringify({ width: 2048, height: 1536 }));
   assert.equal(JSON.stringify(Img.fitSize(800, 600)), JSON.stringify({ width: 800, height: 600 }));
   assert.equal(Img.IMAGE_KEY, "scxPlayerImage");
+  assert.equal(context.__scxPlayer.imageFile, Img);
   const popupHtml = read("popup/popup.html");
-  assert.ok(popupHtml.indexOf('src="player-image.js"') < popupHtml.indexOf('src="popup.js"'));
+  // The image is chosen in the player's Visuals panel now, not in the popup.
+  assert.ok(!/player-image/.test(popupHtml));
   assert.match(popupHtml, /id="player-enabled"/);
+  assert.match(popupHtml, /id="player-auto-open"/);
   assert.match(read("popup/popup.js"), /\{ id: "player-enabled", key: "playerEnabled" \}/);
 });

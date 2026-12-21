@@ -34,7 +34,10 @@ These values do not sync and are not personal data.
 
 Standalone player: its on/off switch, whether its queue or its lyrics are shown, and visual
 choices (background, motion, speed, intensity and dimming) are stored with the other preferences in
-`chrome.storage.sync`. If you choose your own background image in the popup,
+`chrome.storage.sync`, as is whether it opens on its own when you are idle (and after how
+many minutes). Idle time is only measured in the SoundCloud tab, from whether you moved the
+mouse or pressed a key; nothing about that input is kept. If you choose your own background
+image in the player's Visuals panel,
 the extension stores a resized JPEG copy (`scxPlayerImage`: image data,
 width, height, format) in `chrome.storage.local` on this device only. The file
 name, path and original file are not kept, and the image is never synced,

@@ -805,6 +805,86 @@ test("fullscreen denial is reported and close works during fullscreen", async (t
   noErrors(errors);
 });
 
+test("a double click on empty background toggles fullscreen, but not on the cover, text or controls", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.evaluate(() => {
+    window.__fsCalls = 0;
+    Element.prototype.requestFullscreen = function () {
+      window.__fsCalls += 1;
+      return Promise.reject(new TypeError("denied"));
+    };
+  });
+  const centre = (selector) =>
+    inPlayer(page, (root, _h, sel) => {
+      const r = root.querySelector(sel).getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    }, selector);
+  for (const selector of [".art", "#scx-player-title", '[aria-label="Enter fullscreen"]']) {
+    const [x, y] = await centre(selector);
+    await page.mouse.dblclick(x, y);
+  }
+  await page.waitForTimeout(100);
+  // The button's own two clicks each toggle; the cover and title never do.
+  assert.equal(await page.evaluate(() => window.__fsCalls), 2);
+  const size = page.viewportSize();
+  await page.mouse.dblclick(24, size.height - 24);
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.__fsCalls), 3, "empty background toggles");
+  noErrors(errors);
+});
+
+test("the player opens on its own after the idle time, only while music plays", async (t) => {
+  const { page, errors } = await setup(t);
+  const setAutoOpen = (on) =>
+    page.evaluate((value) => {
+      // One "minute" lasts 400 ms here, so two of them are 0.8 s.
+      window.__scxPlayer.autoOpenMinuteMs = 400;
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: value, playerAutoOpenDelay: 2 } });
+    }, on);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  await load(page, 0, false);
+  await setAutoOpen(true);
+  await page.waitForFunction(() => window.__scxPlayer.controller.debug().autoOpen);
+  // Paused: no idle time counts.
+  await page.waitForTimeout(1300);
+  assert.equal(await isOpen(), false);
+  // Playing, but the mouse keeps moving.
+  await page.evaluate(() => window.sim.toggle());
+  for (let i = 0; i < 14; i += 1) {
+    await page.mouse.move(100 + i * 10, 300);
+    await page.waitForTimeout(100);
+  }
+  assert.equal(await isOpen(), false);
+  // Left alone: it opens, and asks for its window to go fullscreen.
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
+    timeout: 3000,
+  });
+  await page.waitForFunction(() => window.__scxPlayer.controller.debug().windowRestore === "normal");
+  assert.equal(
+    await inPlayer(page, (root) => Boolean(root.querySelector('[aria-label="Exit fullscreen"]'))),
+    true,
+    "the fullscreen button now leaves the fullscreen window"
+  );
+  // Closed again: the wait starts over rather than reopening at once.
+  await page.keyboard.press("Escape");
+  const closedAt = Date.now();
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.waitForTimeout(Math.max(0, 500 - (Date.now() - closedAt)));
+  assert.equal(await isOpen(), false);
+  const windowMessages = await page.evaluate(() =>
+    window.__stub.messages.filter((m) => m.type === "scx-player-window").map((m) => [m.fullscreen, m.restore || null])
+  );
+  assert.deepEqual(windowMessages, [[true, null], [false, "normal"]], "the window goes back as it was");
+  // Switched off: it stops watching and never opens.
+  await setAutoOpen(false);
+  await page.waitForFunction(() => !window.__scxPlayer.controller.debug().autoOpen);
+  await page.waitForTimeout(1300);
+  assert.equal(await isOpen(), false);
+  noErrors(errors);
+});
+
 test("double injection leaves one launcher and one working player", async (t) => {
   const { page, errors } = await setup(t);
   await load(page, 0);
@@ -2719,7 +2799,8 @@ test("an enlarged player never outgrows the window", async (t) => {
         clientW: fg.clientWidth,
         scrollH: fg.scrollHeight,
         clientH: fg.clientHeight,
-        hint: root.querySelector(".hint:not([hidden])")?.textContent,
+        // The size hint sits right after the Player size slider.
+        hint: root.querySelector(".field + .hint:not([hidden])")?.textContent,
       };
     });
     const scale = await scaleOf(page);
@@ -2861,6 +2942,21 @@ test("popup player switch writes playerEnabled and fits 800×600", async (t) => 
   noErrors(errors);
 });
 
+test("popup idle switch shows the delay, writes both settings and fits 800×600", async (t) => {
+  const { page, errors } = await popup(t);
+  assert.equal(await page.isChecked("#player-auto-open"), false);
+  assert.equal(await page.isVisible("#player-auto-open-delay"), false);
+  await page.click('label[for="player-auto-open"]');
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings?.playerAutoOpen === true);
+  assert.equal(await page.isVisible("#player-auto-open-delay"), true);
+  assert.equal(await page.inputValue("#player-auto-open-delay"), "5");
+  await page.selectOption("#player-auto-open-delay", "10");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerAutoOpenDelay === 10);
+  const size = await page.evaluate(() => ({ h: document.body.scrollHeight, w: document.body.scrollWidth }));
+  assert.ok(size.h <= 600 && size.w <= 800, JSON.stringify(size));
+  noErrors(errors);
+});
+
 test("popup enhanced bar switch writes enhancedPlayerBar and fits 800×600", async (t) => {
   const { page, errors } = await popup(t);
   assert.equal(await page.isChecked("#enhanced-player-bar"), true);
@@ -2872,10 +2968,43 @@ test("popup enhanced bar switch writes enhancedPlayerBar and fits 800×600", asy
   noErrors(errors);
 });
 
-test("popup stores a chosen image as a flattened, resized JPEG with no file name", async (t) => {
-  const { page, errors } = await popup(t);
+/** A real click on an element of the player, so file choosers are allowed to open. */
+async function clickInPlayer(page, selector) {
+  const [x, y] = await inPlayer(
+    page,
+    (root, _h, sel) => {
+      const r = root.querySelector(sel).getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    },
+    selector
+  );
+  await page.mouse.click(x, y);
+}
+
+/** Opens the player's Visuals panel with a real click. */
+async function openVisualsPanel(page) {
+  await clickInPlayer(page, '[aria-controls="scx-visuals"]');
+  await page.waitForFunction(() => !document.getElementById("scx-player-host").shadowRoot.querySelector(".editor").hidden);
+}
+
+/** Chooses a file through the panel: `selector` is what opens the chooser. */
+async function chooseImage(page, selector, file) {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, selector)]);
+  await chooser.setFiles(file);
+}
+
+const imageStatus = (page) =>
+  inPlayer(page, (root) => {
+    const el = root.querySelector(".image-status");
+    return { text: el.textContent, tone: el.dataset.tone || null };
+  });
+
+test("picking Image with none saved opens the file chooser and stores a flattened, resized JPEG with no file name", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await openVisualsPanel(page);
   const big = await makeArtwork(browser, { label: "BIG", size: 3000 });
-  await page.setInputFiles("#player-image-file", { name: "my-holiday-photo.png", mimeType: "image/png", buffer: big });
+  await chooseImage(page, ".thumb-image", { name: "my-holiday-photo.png", mimeType: "image/png", buffer: big });
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   const record = await localImage(page);
   assert.deepEqual(Object.keys(record).sort(), ["data", "height", "mime", "v", "width"]);
@@ -2886,53 +3015,68 @@ test("popup stores a chosen image as a flattened, resized JPEG with no file name
   const json = JSON.stringify(await page.evaluate(() => window.__stub.stores));
   assert.ok(!json.includes("holiday"), "no file name is stored");
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings?.playerBackground === "image");
-  assert.equal(await page.textContent("#player-image-state"), "2048 × 2048");
-  assert.equal(await page.isVisible("#player-image-remove"), true);
+  await page.waitForFunction(() => {
+    const root = document.getElementById("scx-player-host").shadowRoot;
+    return !root.querySelector(".image-row").hidden && root.querySelector(".image-btn").textContent === "Replace";
+  });
+  assert.match((await imageStatus(page)).text, /Saved/);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".image-btn")[1].hidden), false, "Remove shows");
   noErrors(errors);
 });
 
-test("popup rejects fake, oversized or failing images and keeps the previous one", async (t) => {
-  const { page, errors } = await popup(t);
+test("the panel rejects fake, oversized or failing images and keeps the previous one", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerBackground: "image" } });
+  await openPlayer(page, 0);
+  await openVisualsPanel(page);
   const good = art.get("fixtureC");
-  await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: good });
+  await chooseImage(page, ".image-btn", { name: "a.png", mimeType: "image/png", buffer: good });
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   const first = (await localImage(page)).data;
+  const status = async (pattern) => {
+    await page.waitForFunction(
+      (source) => new RegExp(source).test(document.getElementById("scx-player-host").shadowRoot.querySelector(".image-status").textContent),
+      pattern.source
+    );
+    assert.equal((await imageStatus(page)).tone, "error");
+  };
 
-  await page.setInputFiles("#player-image-file", {
+  await chooseImage(page, ".image-btn", {
     name: "b.png",
     mimeType: "image/png",
     buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
   });
-  await page.waitForFunction(() => document.getElementById("player-image-status").dataset.tone === "error");
-  assert.match(await page.textContent("#player-image-status"), /JPEG, PNG or WebP/);
+  await status(/JPEG, PNG or WebP/);
 
   const huge = Buffer.concat([good.subarray(0, 16), Buffer.alloc(11 * 1024 * 1024)]);
-  await page.setInputFiles("#player-image-file", { name: "c.png", mimeType: "image/png", buffer: huge });
-  await page.waitForFunction(() => /10 MB/.test(document.getElementById("player-image-status").textContent));
+  await chooseImage(page, ".image-btn", { name: "c.png", mimeType: "image/png", buffer: huge });
+  await status(/10 MB/);
 
   const corrupt = Buffer.concat([good.subarray(0, 16), Buffer.alloc(2000, 7)]);
-  await page.setInputFiles("#player-image-file", { name: "d.png", mimeType: "image/png", buffer: corrupt });
-  await page.waitForFunction(() => /could not be read/.test(document.getElementById("player-image-status").textContent));
+  await chooseImage(page, ".image-btn", { name: "d.png", mimeType: "image/png", buffer: corrupt });
+  await status(/could not be read/);
 
   await page.evaluate(() => {
     window.__stub.failNextSet = "local";
   });
-  const other = art.get("fixtureA");
-  await page.setInputFiles("#player-image-file", { name: "e.png", mimeType: "image/png", buffer: other });
-  await page.waitForFunction(() => /previous image is kept/.test(document.getElementById("player-image-status").textContent));
+  await chooseImage(page, ".image-btn", { name: "e.png", mimeType: "image/png", buffer: art.get("fixtureA") });
+  await status(/previous image is kept/);
 
   assert.equal((await localImage(page)).data, first);
   noErrors(errors);
 });
 
-test("popup removes the image; the synced background preference stays", async (t) => {
-  const { page, errors } = await popup(t, { settings: { enabled: true, playerBackground: "image" } });
-  await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: art.get("fixtureC") });
+test("Remove in the panel deletes the image; the synced background preference stays", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerBackground: "image" } });
+  await openPlayer(page, 0);
+  await openVisualsPanel(page);
+  await chooseImage(page, ".image-btn", { name: "a.png", mimeType: "image/png", buffer: art.get("fixtureC") });
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
-  await page.click("#player-image-remove");
-  await page.waitForFunction(() => document.getElementById("player-image-state").textContent === "None");
-  assert.equal(await localImage(page), null);
-  assert.equal(await page.isVisible("#player-image-remove"), false);
+  await page.waitForFunction(() => !document.getElementById("scx-player-host").shadowRoot.querySelectorAll(".image-btn")[1].hidden);
+  await clickInPlayer(page, ".image-btn + .image-btn");
+  await page.waitForFunction(() => !window.__stub.stores.local.scxPlayerImage);
+  await page.waitForFunction(() => /Image removed/.test(document.getElementById("scx-player-host").shadowRoot.querySelector(".image-status").textContent));
+  await page.waitForFunction(() => document.getElementById("scx-player-host").shadowRoot.querySelectorAll(".image-btn")[1].hidden);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".image-btn").textContent), "Choose image");
   assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerBackground), "image");
   assert.equal(await page.evaluate(() => window.__stub.permissionRequests || 0), 0);
   noErrors(errors);
@@ -3039,12 +3183,18 @@ test("popup editing a saved preset's colors leaves the preset alone", async (t) 
   noErrors(errors);
 });
 
-test("popup fits 800×600 at its fullest: six presets, custom colors, stored image", async (t) => {
+test("popup fits 800×600 at its fullest: six presets, custom colors, idle opening on", async (t) => {
   const { page, errors } = await popup(t, {
-    settings: { enabled: true, theme: "custom", customPalette: savedPalette, customPresets: savedPresets(6), heroBackgroundStyle: "cover" },
+    settings: {
+      enabled: true,
+      theme: "custom",
+      customPalette: savedPalette,
+      customPresets: savedPresets(6),
+      heroBackgroundStyle: "cover",
+      playerAutoOpen: true,
+    },
   });
-  await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: art.get("fixtureC") });
-  await page.waitForFunction(() => /Saved/.test(document.getElementById("player-image-status").textContent));
+  assert.equal(await page.isVisible("#player-auto-open-delay"), true);
   assert.equal(await page.isDisabled("#custom-save"), true);
   const bottoms = await page.evaluate(() =>
     [".type-row", ".control-center__column--layout > :last-child"].map((q) => document.querySelector(q).getBoundingClientRect().bottom)

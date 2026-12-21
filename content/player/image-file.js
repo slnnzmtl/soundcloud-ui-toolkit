@@ -1,5 +1,5 @@
 /**
- * Standalone player — local background image (popup side).
+ * Standalone player — local background image, chosen in the Visuals panel.
  *
  * Validates a user-chosen file, flattens it to a still on black, resizes it to
  * at most 2048 px and re-encodes it as JPEG until it fits 2 MiB. The result is
@@ -8,6 +8,9 @@
  * name, path or original bytes are kept anywhere.
  */
 (function (global) {
+  if (global.window && global.window !== global.window.top) {
+    return;
+  }
   const IMAGE_KEY = "scxPlayerImage";
   const MAX_INPUT_BYTES = 10 * 1024 * 1024;
   const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -129,7 +132,8 @@
   const removeImage = () => storageCall("remove", IMAGE_KEY);
   const readImage = () => storageCall("get", IMAGE_KEY).then((r) => (r && r[IMAGE_KEY]) || null);
 
-  global.ScxPlayerImage = Object.freeze({
+  const NS = (global.__scxPlayer = global.__scxPlayer || {});
+  NS.imageFile = global.ScxPlayerImage = Object.freeze({
     IMAGE_KEY,
     MAX_INPUT_BYTES,
     MAX_OUTPUT_BYTES,

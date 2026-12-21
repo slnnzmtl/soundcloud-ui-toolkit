@@ -11,7 +11,8 @@ and Safari are not supported.
 - **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
 - **Visuals** — Clear (plain black), Glow, Horizon, Blurred artwork or your own image, in the cover's or your theme's colors, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
 - **Queue and lyrics** — the player lists Next up (play, reorder, like, add to playlist) or shows live lyrics from LRCLIB that follow the vocals; lyrics stay off until you press the button
-- **Your own image** — chosen in the popup, stored on this device only
+- **Your own image** — chosen in the player's Visuals panel, stored on this device only
+- **Opens when idle** — optional: after 1–30 minutes without mouse or keyboard input while music plays, the player opens with its window in fullscreen; closing it puts the window back
 
 ### What’s new in 1.5.4
 
@@ -86,7 +87,7 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Rounding             | Medium  | Corner radius for artwork, buttons, and play (`default` = native; `none` / `small` / `medium` / `large` / `xlarge`; play is circular at `xlarge`) |
 | Appearance           | Default | Classic, Accent, Style, and Homage catalog themes as a swatch grid, followed by saved custom presets and Custom (pencil), which starts from the current colors |
 | Standalone player    | On      | Adds the standalone player button to the bottom bar (off removes it and closes an open player) |
-| Background image     | None    | Optional still image for the player’s “My image” background; JPEG/PNG/WebP up to 10 MB, resized to 2048 px and kept in local storage on this device only |
+| Open the player when idle | Off | Opens the standalone player after the chosen time (1, 2, 5, 10, 15 or 30 min; 5 by default) with no mouse or keyboard input, while music plays and the tab is in view. Its window goes fullscreen (through `chrome.windows`, as a page can't go fullscreen without a click) and returns to how it was when the player closes |
 
 ### Standalone player
 
@@ -142,7 +143,10 @@ Horizon, Blurred artwork, My image, or Clear for a plain black ground), motion (
 background dimming and player size (75–200%). Colors applies to the background
 and the motion together: Cover takes them from the playing track's artwork, Theme
 from the toolkit theme, which then also sets the text; your own image is never
-tinted, only the motion over it. The size applies to the artwork, details,
+tinted, only the motion over it. Choose, replace or remove that image under
+Background when My image is picked (picking it with none saved opens the file
+chooser); JPEG, PNG or WebP up to 10 MB, resized to 2048 px and kept in local
+storage on this device only. The size applies to the artwork, details,
 lyrics and queue together, and stops growing where the player with its lyrics
 would no longer fit the window (needs Chrome 128 or newer). Drift's pools of
 light float and breathe at their own pace and never read the sound. Contours,
@@ -208,8 +212,8 @@ and `queue.js` (Next up) are the only modules with SoundCloud selectors;
 `view.js`, `queue-view.js`, `lyrics-view.js` + `styles.js` (closed shadow root),
 `visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
 world and hangs a silent analyser off SoundCloud's own Web Audio source while a
-moving visual is running. The popup’s image pipeline is
-`popup/player-image.js`. Tests: `npm test` (Node unit tests) and
+moving visual is running. The image pipeline for your own background is
+`content/player/image-file.js`. Tests: `npm test` (Node unit tests) and
 `npm run test:browser` (Playwright against the bottom-bar fixture in
 `scripts/fixtures/`; uses the preinstalled Playwright, no account, no live
 site). `npm run screens:player` writes review screenshots with synthetic
