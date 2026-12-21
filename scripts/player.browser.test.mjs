@@ -3420,7 +3420,11 @@ test("the Idle clock takes over the stage while the controls are faded, never ov
     inPlayer(page, (root) => ({
       big: getComputedStyle(root.querySelector(".clock-big")).opacity,
       stage: getComputedStyle(root.querySelector(".stage")).opacity,
-      caption: root.querySelector(".clock-caption").textContent,
+      artist: root.querySelector(".clock-track-artist").textContent,
+      title: root.querySelector(".clock-track-title").textContent,
+      cover: root.querySelector(".clock-art img")?.src || "",
+      art: root.querySelector(".art-img")?.src || "",
+      coverBox: root.querySelector(".clock-art").getBoundingClientRect().width,
     }));
   assert.equal(await clockWhere(page), "bar", "small in the top bar while the controls are up");
   assert.equal((await look()).big, "0");
@@ -3429,7 +3433,11 @@ test("the Idle clock takes over the stage while the controls are faded, never ov
   const idle = await look();
   assert.equal(idle.big, "1");
   assert.equal(idle.stage, "0");
-  assert.match(idle.caption, / · Fixture Artist/);
+  assert.match(idle.artist, /^Fixture Artist/);
+  assert.ok(idle.title.length > 0);
+  // The track's cover sits beside its name.
+  assert.ok(idle.cover && idle.cover === idle.art, "the Idle clock shows the track's cover");
+  assert.equal(idle.coverBox, 56);
   // Waking the player brings the stage back.
   await page.mouse.move(40, 320);
   await until(page, (root) => !root.querySelector(".player").classList.contains("idle"));

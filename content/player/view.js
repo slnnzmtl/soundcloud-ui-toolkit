@@ -302,10 +302,16 @@
     const clockBtn = el(doc, "button", { type: "button", className: "clock", hidden: true }, [clockTime, clockMarker]);
     const bigTime = el(doc, "span", { className: "clock-time" });
     const bigMarker = el(doc, "span", { className: "clock-marker", hidden: true });
-    const bigCaption = el(doc, "span", { className: "clock-caption" });
+    const bigTitle = el(doc, "span", { className: "clock-track-title" });
+    const bigArtist = el(doc, "span", { className: "clock-track-artist" });
+    // The cover, small, beside the track's name; a note stands in without one.
+    const bigArt = el(doc, "span", { className: "clock-art" }, [icon(doc, "note")]);
     const bigClock = el(doc, "div", { className: "clock-big", "aria-hidden": "true" }, [
       el(doc, "span", { className: "clock-face" }, [bigTime, bigMarker]),
-      bigCaption,
+      el(doc, "span", { className: "clock-track" }, [
+        bigArt,
+        el(doc, "span", { className: "clock-caption" }, [bigTitle, bigArtist]),
+      ]),
     ]);
 
     // --- Artwork ---------------------------------------------------------------
@@ -864,7 +870,8 @@
       }
       setLink(titleLink, next.trackUrl, next.title, "Untitled track");
       setLink(artist, next.artistUrl, next.artist, "Unknown artist");
-      bigCaption.textContent = `${next.title || "Untitled track"} · ${next.artist || "Unknown artist"}`;
+      bigTitle.textContent = next.title || "Untitled track";
+      bigArtist.textContent = next.artist || "Unknown artist";
 
       const caps = next.capabilities;
       const playing = next.playbackState === "playing";
@@ -923,6 +930,14 @@
       }
       const outgoing = artImages;
       artImages = [];
+      // The Idle clock's cover: the same, already loaded, picture.
+      const bigImg = bigArt.querySelector("img");
+      if (bigImg) {
+        bigImg.remove();
+      }
+      if (img && img.src) {
+        bigArt.appendChild(el(doc, "img", { alt: "", src: img.src, draggable: false }));
+      }
       if (img) {
         img.className = "art-img";
         img.alt = "";

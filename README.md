@@ -169,7 +169,7 @@ follows the system's 12 or 24-hour setting), Position, Clock size (75–150%) an
 Show seconds. Top bar centres it between the buttons, where it stays while
 they fade; Title puts it above the track title; Idle keeps it small in the top
 bar and, while a track plays and the controls are faded, shows it large over
-the stage with the track's name below (not while the queue or lyrics are open,
+the stage with the track's cover and name below (not while the queue or lyrics are open,
 and never with Keep controls visible on); choosing Idle in the panel shows it
 large for a moment. Clicking the clock switches between
 12 and 24-hour. The clock settings sync like the others and are not part of

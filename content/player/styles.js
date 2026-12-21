@@ -261,14 +261,26 @@
   white-space: nowrap;
 }
 .clock-face .clock-marker { font-size: .2em; letter-spacing: .08em; }
-.clock-caption {
-  max-width: min(520px, 100%);
+.clock-track { display: flex; align-items: center; gap: 14px; max-width: min(560px, 100%); min-width: 0; }
+.clock-art {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  color: var(--ink-muted);
+  border-radius: var(--radius-sm);
+  color: var(--ink-faint);
+  background: rgb(255 255 255 / 8%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%), inset 0 0 0 1px rgb(255 255 255 / 12%);
 }
+.clock-art svg { width: 40%; height: 40%; }
+.clock-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.clock-caption { display: grid; gap: 3px; min-width: 0; font-size: 14px; line-height: 1.3; }
+.clock-caption > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clock-track-title { font-weight: 600; color: var(--ink); }
+.clock-track-artist { color: var(--ink-muted); }
 /* "Idle": the large clock takes over from the stage while the controls are
    faded, but never over an open queue or lyrics. Small in the top bar otherwise. */
 /* .clock-preview: shown for a moment when Idle is chosen in the panel. */
