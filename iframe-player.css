@@ -6,7 +6,7 @@
 html.scx-enabled.scx-full-width main#main,
 html.scx-enabled.scx-full-width main.MuiBox-root {
   width: 100% !important;
-  max-width: 1800px !important;
+  max-width: var(--scx-max-width, 1800px) !important;
   min-width: 0 !important;
   box-sizing: border-box !important;
 }
