@@ -141,7 +141,7 @@ Use these answers in the dashboard Privacy tab.
 - **Does this extension sell user data?** No.
 - **Does this extension use remote code?** No. All scripts ship inside the extension package.
 - **Privacy policy URL** (after `PRIVACY.md` is on the default branch):  
-  `https://github.com/slnnzmtl/soundcloud-wide/blob/main/PRIVACY.md`
+  `https://github.com/slnnzmtl/soundcloud-ui-toolkit/blob/main/PRIVACY.md`
 
 ## Images
 
