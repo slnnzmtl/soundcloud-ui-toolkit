@@ -2402,6 +2402,8 @@ test("the player and the queue open and close smoothly, and at once with reduced
     await page.evaluate(() => window.sim.fillQueue(30));
     await load(page, 0);
     const entrance = await page.evaluate(() => {
+      // In the tab: closing from fullscreen is instant, and this test watches the fade.
+      Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("refused in tests"));
       document.querySelector("[data-scx-player-launcher]").click();
       const root = document.getElementById("scx-player-host").shadowRoot;
       return root.getAnimations().filter((a) => a.animationName).map((a) => [a.animationName, a.effect.getTiming().duration]);
