@@ -73,6 +73,9 @@
   const HIGH_HZ = 16000;
   const WAVE_WINDOW = 1200; // samples shown, about 27 ms
   const SILENCE_GRACE = 2; // seconds before an unreadable source counts as silent
+  const ONSET_HIGH_HZ = 160; // the kick's band: LOW_HZ up to here
+  const ONSET_SEC = 0.13; // how far back a rise of the bass is measured
+  const ONSET_DEAD = 0.03; // per bin: smaller rises are noise, not a hit
 
   function clamp01(v) {
     return Math.min(1, Math.max(0, v));
@@ -125,6 +128,13 @@
     let bass = 0;
     let bassAverage = 0;
     let kick = 0;
+    // Onset: how far each bass bin has risen over the last ONSET_SEC, averaged.
+    // Analyser bytes are decibels, so a kick rises about as far in a loud master
+    // as in a quiet one. Bin by bin, the kick's falling sweep stands out even
+    // over a bassline, and on fast tracks where the last kick has not faded.
+    let onset = 0;
+    let clock = 0;
+    const bassHistory = []; // [seconds, Uint8Array of the bass bins]
 
     function onFrame(event) {
       const d = event.detail;
@@ -150,6 +160,27 @@
       bassAverage += (bass - bassAverage) * (1 - Math.exp(-1.5 * dt));
       const hit = clamp01((bass - bassAverage) * 5);
       kick += (hit - kick) * (1 - Math.exp(-(hit > kick ? 22 : 6) * dt));
+      clock += dt;
+      const perBin = frame.rate / 2 / frame.freq.length;
+      const from = Math.max(1, Math.ceil(LOW_HZ / perBin));
+      const to = Math.max(from, Math.min(frame.freq.length - 1, Math.floor(ONSET_HIGH_HZ / perBin)));
+      const bins = frame.freq.slice(from, to + 1);
+      if (bassHistory.length && bassHistory[0][1].length !== bins.length) {
+        bassHistory.length = 0;
+      }
+      bassHistory.push([clock, bins]);
+      while (bassHistory.length > 2 && clock - bassHistory[0][0] > ONSET_SEC) {
+        bassHistory.shift();
+      }
+      let sum = 0;
+      for (let i = 0; i < bins.length; i += 1) {
+        let low = bins[i];
+        for (const [, past] of bassHistory) {
+          low = Math.min(low, past[i]);
+        }
+        sum += Math.max(0, (bins[i] - low) / 255 - ONSET_DEAD);
+      }
+      onset = sum / bins.length;
       if (peak > 0) {
         heard = true;
         silentFor = 0;
@@ -176,6 +207,7 @@
           sourceId = frame.id;
           heard = false;
           silentFor = 0;
+          bassHistory.length = 0;
         }
         measure(dt);
         live = heard || silentFor < SILENCE_GRACE;
@@ -207,6 +239,8 @@
         return ((value - 128) / 128 / waveRef) * 0.85 * height;
       },
       kick: () => (live ? kick : pulse(t, 2, 3)) * rate,
+      /** Rise of the bass (about 0–0.6); a kick drum reaches about 0.1 or more. */
+      onset: () => (live ? onset : 0.4 * pulse(t, 2, 3)) * rate,
       isLive: () => live,
       dispose() {
         doc.removeEventListener("scx-audio-frame", onFrame);
@@ -449,8 +483,13 @@
   /** A row is born every ROW_SEC and lives for CONTOUR_ROWS of them (about three seconds). */
   const ROW_SEC = 1 / 15;
   const CONTOUR_ROWS = 48;
-  const BEAT_ON = 0.55; // kick level that marks a beat
-  const BEAT_OFF = 0.3; // and the level it has to fall below before the next one
+  // A beat is a bass onset reaching half of the strongest recent ones; it re-arms
+  // once the onset has fallen back.
+  const BEAT_SHARE = 0.5; // of the recent peak that marks a beat
+  const BEAT_FLOOR = 0.06; // the least onset that counts: a bassline alone stays below
+  const BEAT_REARM = 0.6; // of that level the kick has to fall below before the next one
+  const BEAT_GAP = 0.2; // seconds: at most 300 beats a minute
+  const PEAK_FALL = 0.6; // per second, how fast the remembered peak fades
 
   function lobe(x, centre, spread) {
     return Math.exp(-((x - centre) * (x - centre)) / (spread * spread));
@@ -492,17 +531,24 @@
     let born = 0;
     let since = 0; // seconds since the newest row
     let armed = true;
+    let peak = 0; // the strongest recent kick
+    let sinceBeat = BEAT_GAP;
     let onBeat = false;
 
-    function listen() {
-      const kick = signal.kick();
-      if (armed && kick > BEAT_ON) {
+    function listen(dt) {
+      const rise = signal.onset();
+      peak = Math.max(rise, peak * Math.exp(-PEAK_FALL * dt));
+      sinceBeat += dt;
+      const level = Math.max(BEAT_FLOOR, peak * BEAT_SHARE);
+      if (armed && rise > level && sinceBeat >= BEAT_GAP) {
         armed = false;
         onBeat = true;
-      } else if (kick < BEAT_OFF) {
+        sinceBeat = 0;
+      } else if (rise < level * BEAT_REARM) {
         armed = true;
       }
-      return kick;
+      // The ridge's height still follows the kick's swell.
+      return signal.kick();
     }
 
     /** A row's heights never change once it is born: it only travels and shrinks. */
@@ -646,14 +692,14 @@
         if (!rows.length) {
           for (let i = 0; i < CONTOUR_ROWS; i += 1) {
             signal.skip(ROW_SEC);
-            birth(listen());
+            birth(listen(ROW_SEC));
           }
         }
         paint();
       },
       draw(dt) {
         signal.update(dt);
-        const kick = listen();
+        const kick = listen(dt * signal.rate());
         // Rows travel at the motion's pace, so pausing lets them settle.
         since += dt * signal.rate();
         while (since >= ROW_SEC) {
