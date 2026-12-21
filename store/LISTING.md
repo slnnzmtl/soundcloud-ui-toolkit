@@ -184,7 +184,7 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
 - [ ] Standalone player with a logged-in account: like state and toggle; queue like, repost and add to playlist (use a test account)
 - [ ] Visuals panel background image: choose, replace, remove; picking My image with none saved opens the file chooser
-- [ ] Open the player when idle: opens after the delay only while playing; window goes fullscreen and returns on close
+- [ ] Open the player when idle: opens after the delay only while playing; the tab moves to a bar-less fullscreen window and back to its place (index, pin, group) on close; a window's only tab goes fullscreen in place and gets its size back
 
 ## Pre-submit checklist
 

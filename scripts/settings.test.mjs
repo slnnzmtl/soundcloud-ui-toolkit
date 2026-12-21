@@ -1493,7 +1493,10 @@ test("manifest allows Google Fonts host permissions", () => {
   assert.match(background, /chrome\.permissions\.contains\(\{ origins: \[COVER_HOST_PERMISSION\] \}/);
   assert.doesNotMatch(background, /chrome\.permissions\.request\(/);
   assert.doesNotMatch(background, /scx-request-cover-host/);
-  assert.doesNotMatch(background, /chrome\.windows\.create\(/);
+  // The worker opens no pages of its own: a window is only ever created to
+  // hold an existing tab (the auto-opened player's), never from a URL.
+  const created = background.match(/chrome\.windows\.create\(\{[^}]*\}/g) || [];
+  assert.ok(created.every((call) => /tabId:/.test(call) && !/url/.test(call)), created.join("\n"));
   assert.match(background, /COVER_HOST_GRANTED_MESSAGE = "scx-cover-host-granted"/);
   assert.match(background, /COVER_HOST_SETTLED_MESSAGE = "scx-cover-host-settled"/);
   assert.match(background, /COVER_PERMISSION_PENDING_KEY = "scxCoverPermissionPending"/);

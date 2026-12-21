@@ -936,7 +936,7 @@
       for (const minutes of ScxSettings.PLAYER_AUTO_OPEN_DELAYS) {
         const option = document.createElement("option");
         option.value = String(minutes);
-        option.textContent = `${minutes} min`;
+        option.textContent = minutes < 1 ? `${Math.round(minutes * 60)} sec` : `${minutes} min`;
         select.appendChild(option);
       }
     }

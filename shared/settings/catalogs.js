@@ -512,8 +512,8 @@
   const PLAYER_CLOCK_POSITIONS = Object.freeze(["bar", "title", "idle"]);
   /** [min, max] of the clock size, in percent. */
   const PLAYER_CLOCK_SCALE_RANGE = Object.freeze([75, 150]);
-  /** Minutes without input, while music plays, before the player opens on its own. */
-  const PLAYER_AUTO_OPEN_DELAYS = Object.freeze([1, 2, 5, 10, 15, 30]);
+  /** Minutes without input, while music plays, before the player opens on its own (0.25 = 15 seconds). */
+  const PLAYER_AUTO_OPEN_DELAYS = Object.freeze([0.25, 1, 2, 5, 10, 15, 30]);
   /** Local-only key for the user's imported still (never in sync/page cache). */
   const PLAYER_IMAGE_KEY = "scxPlayerImage";
 

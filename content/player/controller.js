@@ -364,7 +364,8 @@
     // -------------------------------------------------------------------------
     // Opening on its own after a while without input, while music plays
 
-    const ACTIVITY_EVENTS = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "scroll"];
+    // Not "scroll": pages scroll on their own; a person's scrolling arrives as wheel, keys or a drag.
+    const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"];
     const ACTIVITY_OPTIONS = { capture: true, passive: true };
     let idleWatching = false;
     let idleTimer = 0;
@@ -374,15 +375,29 @@
       lastActivity = view.performance.now();
     }
 
+    // Chrome also sends pointermove for a cursor at rest whenever the page
+    // under it changes (SoundCloud's progress bar does every second): only a
+    // move to a new place on the screen is the person's.
+    let lastPointer = null;
+    function onPointerMove(event) {
+      const moved = !lastPointer || lastPointer.x !== event.screenX || lastPointer.y !== event.screenY;
+      lastPointer = { x: event.screenX, y: event.screenY };
+      if (moved) {
+        markActive();
+      }
+    }
+
     /** One minute; tests shorten it through __scxPlayer.autoOpenMinuteMs. */
     function minuteMs() {
       return NS.autoOpenMinuteMs > 0 ? NS.autoOpenMinuteMs : 60000;
     }
 
-    // An auto-opened player fills the screen: the extension fullscreens the
-    // window (a page can't go fullscreen without a click), and puts the window
-    // back as it was when the player closes.
+    // An auto-opened player fills the screen. A page can't go fullscreen
+    // without a click, so the extension moves the tab into a fullscreen window
+    // of its own with no browser bars (or fullscreens the window, for its only
+    // tab), and puts everything back when the player closes.
     const PLAYER_WINDOW_MESSAGE = "scx-player-window";
+    /** How to put the window back: { state, left, top, width, height } from the background script. */
     let windowRestore = null;
 
     function sendWindow(message) {
@@ -405,12 +420,13 @@
 
     function fullscreenWindow() {
       sendWindow({ fullscreen: true }).then((response) => {
-        if (!response || !response.ok || !response.previous) {
+        if (!response || !response.ok || !response.previous || typeof response.previous !== "object") {
           return;
         }
         windowRestore = response.previous;
         if (session) {
-          session.setWindowFullscreen(true);
+          // In a window of its own there are no bars left to hide: no hint.
+          session.setWindowFullscreen(true, response.previous.mode === "moved");
         } else {
           // Closed before the window got there.
           restoreWindow();
@@ -442,6 +458,7 @@
         markActive();
         openPlayer();
         if (session) {
+          session.armFullscreenOnPress();
           fullscreenWindow();
         }
       }
@@ -459,6 +476,7 @@
       for (const type of ACTIVITY_EVENTS) {
         doc[method](type, markActive, ACTIVITY_OPTIONS);
       }
+      doc[method]("pointermove", onPointerMove, ACTIVITY_OPTIONS);
       doc[method]("visibilitychange", markActive);
       view.clearInterval(idleTimer);
       idleTimer = 0;
@@ -1306,8 +1324,15 @@
           ui.setFullscreen(false);
           return;
         }
+        enterFullscreen(false);
+      }
+
+      /** Needs transient activation (a click or key press); `quiet` skips the notices. */
+      function enterFullscreen(quiet) {
         if (!host.isConnected || !doc.fullscreenEnabled || typeof host.requestFullscreen !== "function") {
-          ui.showNotice("Fullscreen isn't available in this tab. The player still fills the tab.");
+          if (!quiet) {
+            ui.showNotice("Fullscreen isn't available in this tab. The player still fills the tab.");
+          }
           return;
         }
         let request;
@@ -1316,7 +1341,9 @@
           request = host.requestFullscreen({ navigationUI: "hide" });
         } catch {
           fsPending = false;
-          ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
+          if (!quiet) {
+            ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
+          }
           return;
         }
         Promise.resolve(request).then(
@@ -1329,12 +1356,37 @@
           },
           () => {
             fsPending = false;
-            if (!closed) {
+            if (!closed && !quiet) {
               ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
             }
           }
         );
       }
+
+      // Opened on its own: a page can only go fullscreen on a click or key
+      // press, so the first one anywhere in the player does it (the window is
+      // already fullscreen by then, but the browser's own bars may still show).
+      let fullscreenOnPress = false;
+      let pressHintShown = false;
+      function onPressForFullscreen(event) {
+        if (!fullscreenOnPress || closed || event.key === "Escape") {
+          return;
+        }
+        fullscreenOnPress = false;
+        // The fullscreen button handles its own press.
+        const onButton = event.composedPath().some((node) => node === ui.fullscreenButton);
+        if (!onButton && doc.fullscreenElement !== host) {
+          enterFullscreen(true);
+        }
+      }
+      on(doc, "pointerdown", onPressForFullscreen, true);
+      on(doc, "keydown", onPressForFullscreen, true);
+      on(doc, "pointermove", () => {
+        if (fullscreenOnPress && !pressHintShown && !closed && doc.fullscreenElement !== host) {
+          pressHintShown = true;
+          ui.showNotice("Click anywhere or press a key for fullscreen.");
+        }
+      });
 
       on(doc, "fullscreenchange", () => {
         const active = doc.fullscreenElement === host;
@@ -1564,10 +1616,18 @@
         onSnapshot,
         applySettings,
         close,
+        /** Opened on its own: the next click or key press enters fullscreen. */
+        armFullscreenOnPress: () => {
+          fullscreenOnPress = true;
+          pressHintShown = false;
+        },
         /** The window went fullscreen for this player: the button now leaves it. */
-        setWindowFullscreen: (active) => {
+        setWindowFullscreen: (active, barless) => {
           if (!closed) {
             ui.setFullscreen(active);
+            if (barless) {
+              pressHintShown = true;
+            }
           }
         },
         /** Tests/diagnostics only. */

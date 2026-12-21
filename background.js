@@ -400,28 +400,123 @@ chrome.permissions.onRemoved.addListener((permissions) => {
 // LRCLIB allows any origin, so no host permission is needed.
 
 const LYRICS_FETCH_MESSAGE = "scx-lyrics-fetch";
-/** The player opened on its own: fullscreen its window, then put it back on close. */
+/** The player opened on its own: show its tab fullscreen with no bars, then put it back on close. */
 const PLAYER_WINDOW_MESSAGE = "scx-player-window";
 const RESTORABLE_WINDOW_STATES = ["normal", "maximized", "minimized"];
 
-/** Fullscreens the window; answers the state to restore, or null if it already was. */
+/**
+ * Fullscreens the window; answers how to put it back ({ state, left, top,
+ * width, height }), or null if it already was fullscreen.
+ */
 async function fullscreenWindow(windowId) {
   const win = await chrome.windows.get(windowId);
   if (win.state === "fullscreen") {
     return { ok: true, previous: null };
   }
+  const previous = { state: win.state, left: win.left, top: win.top, width: win.width, height: win.height };
   await chrome.windows.update(windowId, { state: "fullscreen" });
-  return { ok: true, previous: win.state };
+  return { ok: true, previous };
 }
 
-/** Leaves fullscreen only if the window is still in it (the user may have left already). */
-async function restoreWindow(windowId, state) {
+/**
+ * Shows the player's tab with no browser bars: moves it into a fullscreen
+ * window of its own (a popup-type window has no tab strip or toolbar; the tab
+ * is moved, not reloaded, so the music keeps playing). Answers how to put it
+ * back: { mode: "moved", windowId, index, pinned, groupId }. A window's only
+ * tab is not moved, as that would close the window: that window goes
+ * fullscreen instead.
+ */
+async function fullscreenPlayerTab(tab) {
+  let alone = true;
+  try {
+    alone = (await chrome.tabs.query({ windowId: tab.windowId })).length < 2;
+  } catch {
+    /* fall through to the window itself */
+  }
+  if (!alone) {
+    const previous = {
+      mode: "moved",
+      windowId: tab.windowId,
+      index: tab.index,
+      pinned: tab.pinned === true,
+      groupId: Number.isInteger(tab.groupId) ? tab.groupId : -1,
+    };
+    try {
+      await chrome.windows.create({ tabId: tab.id, type: "popup", state: "fullscreen", focused: true });
+      return { ok: true, previous };
+    } catch {
+      /* could not move: fullscreen the window it is in */
+    }
+  }
+  return fullscreenWindow(tab.windowId);
+}
+
+/** Puts a moved tab back where it was (window, place, pin, group) and shows it; else restores the window. */
+async function restorePlayerTab(tab, previous) {
+  if (!previous || previous.mode !== "moved") {
+    return restoreWindow(tab.windowId, previous);
+  }
+  if (!Number.isInteger(previous.windowId) || tab.windowId === previous.windowId) {
+    return { ok: true };
+  }
+  const index = Number.isInteger(previous.index) && previous.index >= 0 ? previous.index : -1;
+  try {
+    await chrome.tabs.move(tab.id, { windowId: previous.windowId, index: previous.pinned ? -1 : index });
+  } catch {
+    // Its window is gone: give the tab an ordinary window again.
+    await chrome.windows.create({ tabId: tab.id, type: "normal", focused: true });
+    return { ok: true };
+  }
+  if (previous.pinned) {
+    await chrome.tabs.update(tab.id, { pinned: true }).catch(() => {});
+    await chrome.tabs.move(tab.id, { index }).catch(() => {});
+  }
+  if (Number.isInteger(previous.groupId) && previous.groupId >= 0 && chrome.tabs.group) {
+    await chrome.tabs.group({ tabIds: tab.id, groupId: previous.groupId }).catch(() => {});
+  }
+  await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+  await chrome.windows.update(previous.windowId, { focused: true }).catch(() => {});
+  return { ok: true };
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Leaves fullscreen only if the window is still in it (the user may have left
+ * already), then puts back its state and, for a normal window, its size and
+ * place: leaving fullscreen alone lands on a default size on macOS.
+ */
+async function restoreWindow(windowId, previous) {
   const win = await chrome.windows.get(windowId);
-  if (win.state === "fullscreen") {
-    await chrome.windows.update(windowId, { state: RESTORABLE_WINDOW_STATES.includes(state) ? state : "normal" });
+  if (win.state !== "fullscreen") {
+    return { ok: true };
+  }
+  const prev = previous && typeof previous === "object" ? previous : { state: previous };
+  const state = RESTORABLE_WINDOW_STATES.includes(prev.state) ? prev.state : "normal";
+  await chrome.windows.update(windowId, { state });
+  const bounds = {};
+  for (const key of ["left", "top", "width", "height"]) {
+    if (Number.isInteger(prev[key])) {
+      bounds[key] = prev[key];
+    }
+  }
+  if (state !== "normal" || Object.keys(bounds).length !== 4) {
+    return { ok: true };
+  }
+  // Leaving fullscreen is animated; size the window once it has left.
+  for (let i = 0; i < 20; i += 1) {
+    await wait(150);
+    const now = await chrome.windows.get(windowId);
+    if (now.state === "normal") {
+      if (now.left !== bounds.left || now.top !== bounds.top || now.width !== bounds.width || now.height !== bounds.height) {
+        await chrome.windows.update(windowId, bounds);
+      }
+      break;
+    }
   }
   return { ok: true };
 }
+
 const LYRICS_API = "https://lrclib.net/api/";
 const LYRICS_TIMEOUT_MS = 8000;
 const LYRICS_DURATION_SLACK_SEC = 3;
@@ -588,13 +683,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return undefined;
   }
   if (message.type === PLAYER_WINDOW_MESSAGE) {
-    // Only the SoundCloud page itself (top frame) can ask, and only for its own window.
-    const windowId = sender && sender.tab && sender.frameId === 0 ? sender.tab.windowId : null;
-    if (typeof windowId !== "number" || !chrome.windows) {
+    // Only the SoundCloud page itself (top frame) can ask, and only for its own tab and window.
+    const tab = sender && sender.frameId === 0 ? sender.tab : null;
+    if (!tab || typeof tab.id !== "number" || typeof tab.windowId !== "number" || !chrome.windows || !chrome.tabs) {
       sendResponse({ ok: false });
       return undefined;
     }
-    (message.fullscreen ? fullscreenWindow(windowId) : restoreWindow(windowId, message.restore))
+    (message.fullscreen ? fullscreenPlayerTab(tab) : restorePlayerTab(tab, message.restore))
       .catch(() => ({ ok: false }))
       .then(sendResponse);
     return true;

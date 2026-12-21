@@ -861,12 +861,27 @@ test("the player opens on its own after the idle time, only while music plays", 
   await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
     timeout: 3000,
   });
-  await page.waitForFunction(() => window.__scxPlayer.controller.debug().windowRestore === "normal");
+  await page.waitForFunction(() => window.__scxPlayer.controller.debug().windowRestore?.state === "normal");
   assert.equal(
     await inPlayer(page, (root) => Boolean(root.querySelector('[aria-label="Exit fullscreen"]'))),
     true,
     "the fullscreen button now leaves the fullscreen window"
   );
+  // The page itself can only go fullscreen on a press: the first one does it, once.
+  await page.evaluate(() => {
+    window.__fsCalls = 0;
+    Element.prototype.requestFullscreen = function () {
+      window.__fsCalls += 1;
+      return Promise.reject(new TypeError("headless"));
+    };
+  });
+  await page.mouse.move(40, 860);
+  await page.mouse.move(60, 850);
+  assert.match(await inPlayer(page, (root) => root.querySelector(".notice").textContent), /Click anywhere or press a key/);
+  await page.mouse.click(60, 850);
+  await page.mouse.click(70, 850);
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.__fsCalls), 1);
   // Closed again: the wait starts over rather than reopening at once.
   await page.keyboard.press("Escape");
   const closedAt = Date.now();
@@ -876,7 +891,28 @@ test("the player opens on its own after the idle time, only while music plays", 
   const windowMessages = await page.evaluate(() =>
     window.__stub.messages.filter((m) => m.type === "scx-player-window").map((m) => [m.fullscreen, m.restore || null])
   );
-  assert.deepEqual(windowMessages, [[true, null], [false, "normal"]], "the window goes back as it was");
+  assert.deepEqual(
+    windowMessages,
+    [
+      [true, null],
+      [false, { state: "normal", left: 40, top: 30, width: 1200, height: 800 }],
+    ],
+    "the window goes back to its state, place and size"
+  );
+  // Left alone again, it opens a second time: even though Chrome keeps sending
+  // pointermove for the resting cursor as the page under it changes, and the page scrolls itself.
+  await page.evaluate(() => {
+    window.__fakeMoves = setInterval(() => {
+      document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, screenX: 500, screenY: 400, clientX: 500, clientY: 300 }));
+      document.dispatchEvent(new Event("scroll"));
+    }, 50);
+  });
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
+    timeout: 4000,
+  });
+  await page.evaluate(() => clearInterval(window.__fakeMoves));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
   // Switched off: it stops watching and never opens.
   await setAutoOpen(false);
   await page.waitForFunction(() => !window.__scxPlayer.controller.debug().autoOpen);
@@ -2952,6 +2988,9 @@ test("popup idle switch shows the delay, writes both settings and fits 800×600"
   assert.equal(await page.inputValue("#player-auto-open-delay"), "5");
   await page.selectOption("#player-auto-open-delay", "10");
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerAutoOpenDelay === 10);
+  assert.equal(await page.textContent("#player-auto-open-delay option"), "15 sec");
+  await page.selectOption("#player-auto-open-delay", { label: "15 sec" });
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerAutoOpenDelay === 0.25);
   const size = await page.evaluate(() => ({ h: document.body.scrollHeight, w: document.body.scrollWidth }));
   assert.ok(size.h <= 600 && size.w <= 800, JSON.stringify(size));
   noErrors(errors);

@@ -12,7 +12,7 @@ and Safari are not supported.
 - **Visuals** — Clear (plain black), Glow, Horizon, Blurred artwork or your own image, in the cover's or your theme's colors, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
 - **Queue and lyrics** — the player lists Next up (play, reorder, like, add to playlist) or shows live lyrics from LRCLIB that follow the vocals; lyrics stay off until you press the button
 - **Your own image** — chosen in the player's Visuals panel, stored on this device only
-- **Opens when idle** — optional: after 1–30 minutes without mouse or keyboard input while music plays, the player opens with its window in fullscreen; closing it puts the window back
+- **Opens when idle** — optional: after 15 seconds to 30 minutes without mouse or keyboard input while music plays, the player opens fullscreen in a window of its own with no browser bars; closing it moves the tab back
 
 ### What’s new in 1.5.4
 
@@ -87,7 +87,7 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Rounding             | Medium  | Corner radius for artwork, buttons, and play (`default` = native; `none` / `small` / `medium` / `large` / `xlarge`; play is circular at `xlarge`) |
 | Appearance           | Default | Classic, Accent, Style, and Homage catalog themes as a swatch grid, followed by saved custom presets and Custom (pencil), which starts from the current colors |
 | Standalone player    | On      | Adds the standalone player button to the bottom bar (off removes it and closes an open player) |
-| Open the player when idle | Off | Opens the standalone player after the chosen time (1, 2, 5, 10, 15 or 30 min; 5 by default) with no mouse or keyboard input, while music plays and the tab is in view. Its window goes fullscreen (through `chrome.windows`, as a page can't go fullscreen without a click) and returns to how it was when the player closes |
+| Open the player when idle | Off | Opens the standalone player after the chosen time (15 sec, or 1, 2, 5, 10, 15 or 30 min; 5 min by default) with no mouse or keyboard input, while music plays and the tab is in view. A page can't go fullscreen without a click, so the extension moves the SoundCloud tab into a fullscreen window of its own with no tab strip or toolbar (the tab is moved, not reloaded, so the music keeps playing) and moves it back to its place when the player closes. A window's only tab stays put and that window goes fullscreen instead. The first click or key press also turns on the player's own fullscreen |
 
 ### Standalone player
 

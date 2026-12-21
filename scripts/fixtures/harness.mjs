@@ -109,7 +109,8 @@ export const CHROME_STUB = `(() => {
         }
         if (msg && msg.type === "scx-player-window") {
           // The window was "normal" before; it is fullscreen until restored.
-          setTimeout(() => cb && cb(msg.fullscreen ? { ok: true, previous: "normal" } : { ok: true }), 0);
+          const previous = { state: "normal", left: 40, top: 30, width: 1200, height: 800 };
+          setTimeout(() => cb && cb(msg.fullscreen ? { ok: true, previous } : { ok: true }), 0);
           return;
         }
         setTimeout(() => cb && cb(clone(S.coverResponse)), 0);

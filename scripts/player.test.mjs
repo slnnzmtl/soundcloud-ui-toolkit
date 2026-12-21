@@ -383,6 +383,154 @@ function loadLyricsLookup(results) {
   return context.fetchLyrics;
 }
 
+/** The background worker with a fake window: leaving fullscreen lands on a default size after a moment. */
+function loadWindowControl(start) {
+  const event = { addListener() {} };
+  const anything = new Proxy(function () {}, { get: () => anything, apply: () => undefined });
+  let win = { ...start };
+  const updates = [];
+  const windows = {
+    get: async () => ({ ...win }),
+    update: async (_id, change) => {
+      updates.push(change);
+      if (change.state === "fullscreen") {
+        win = { ...win, state: "fullscreen", left: 0, top: 0, width: 1728, height: 1117 };
+      } else if (change.state) {
+        setTimeout(() => {
+          win = { ...win, state: change.state, left: 0, top: 25, width: 1000, height: 700 };
+        }, 200);
+      } else {
+        win = { ...win, ...change };
+      }
+    },
+  };
+  const chrome = new Proxy(
+    { windows, runtime: { onMessage: event, onInstalled: event, onStartup: event } },
+    { get: (have, key) => have[key] || anything }
+  );
+  const context = { chrome, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, importScripts() {} };
+  vm.runInNewContext(read("background.js"), context, { filename: "background.js" });
+  return { context, updates, current: () => win };
+}
+
+test("an auto-opened player's window goes back to its own size and place, not a default one", async () => {
+  const start = { id: 1, state: "normal", left: 120, top: 80, width: 1280, height: 820 };
+  const { context, updates, current } = loadWindowControl(start);
+  const answer = await context.fullscreenWindow(1);
+  assert.deepEqual(JSON.parse(JSON.stringify(answer)), {
+    ok: true,
+    previous: { state: "normal", left: 120, top: 80, width: 1280, height: 820 },
+  });
+  assert.equal(current().state, "fullscreen");
+  await context.restoreWindow(1, answer.previous);
+  assert.deepEqual(
+    { state: current().state, left: current().left, top: current().top, width: current().width, height: current().height },
+    { state: "normal", left: 120, top: 80, width: 1280, height: 820 }
+  );
+  // Already fullscreen: nothing to change, and nothing to put back.
+  const again = loadWindowControl({ id: 1, state: "fullscreen", left: 0, top: 0, width: 1728, height: 1117 });
+  assert.equal((await again.context.fullscreenWindow(1)).previous, null);
+  assert.deepEqual(again.updates, []);
+  // Left fullscreen by hand before the player closed: the window is left alone.
+  const left = loadWindowControl(start);
+  await left.context.restoreWindow(1, { state: "normal", left: 1, top: 1, width: 500, height: 500 });
+  assert.deepEqual(left.updates, []);
+  assert.ok(updates.length >= 3);
+});
+
+/** The background worker with fake tabs and windows that record every call. */
+function loadTabControl({ tabsInWindow = 3, moveFails = false, createFails = false } = {}) {
+  const event = { addListener() {} };
+  const anything = new Proxy(function () {}, { get: () => anything, apply: () => undefined });
+  const calls = [];
+  const record = (name, result) => async (...args) => {
+    calls.push([name, ...args]);
+    return typeof result === "function" ? result(...args) : result;
+  };
+  const windows = {
+    get: async () => ({ id: 7, state: "normal", left: 10, top: 20, width: 1200, height: 800 }),
+    update: record("windows.update"),
+    create: record("windows.create", (options) => {
+      if (createFails && options.type === "popup") {
+        throw new Error("no popup");
+      }
+      return { id: 99 };
+    }),
+  };
+  const tabs = {
+    query: async () => Array.from({ length: tabsInWindow }, (_, i) => ({ id: i })),
+    move: record("tabs.move", () => {
+      if (moveFails) {
+        throw new Error("No window with id: 7.");
+      }
+    }),
+    update: record("tabs.update"),
+    group: record("tabs.group"),
+  };
+  const chrome = new Proxy(
+    { windows, tabs, runtime: { onMessage: event, onInstalled: event, onStartup: event } },
+    { get: (have, key) => have[key] || anything }
+  );
+  const context = { chrome, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, importScripts() {} };
+  vm.runInNewContext(read("background.js"), context, { filename: "background.js" });
+  return { context, calls };
+}
+
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test("an auto-opened player's tab moves to a fullscreen window of its own and back to its place", async () => {
+  const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: 31 };
+  const { context, calls } = loadTabControl();
+  const answer = plain(await context.fullscreenPlayerTab(tab));
+  assert.deepEqual(answer, { ok: true, previous: { mode: "moved", windowId: 7, index: 2, pinned: false, groupId: 31 } });
+  assert.deepEqual(plain(calls), [["windows.create", { tabId: 5, type: "popup", state: "fullscreen", focused: true }]]);
+  calls.length = 0;
+  // The player closes while its tab sits in the new window (id 99).
+  await context.restorePlayerTab({ ...tab, windowId: 99, index: 0, groupId: -1 }, answer.previous);
+  assert.deepEqual(plain(calls), [
+    ["tabs.move", 5, { windowId: 7, index: 2 }],
+    ["tabs.group", { tabIds: 5, groupId: 31 }],
+    ["tabs.update", 5, { active: true }],
+    ["windows.update", 7, { focused: true }],
+  ]);
+  // Already back (the user dragged it home): nothing more to do.
+  calls.length = 0;
+  await context.restorePlayerTab(tab, answer.previous);
+  assert.deepEqual(calls, []);
+});
+
+test("a pinned tab is pinned again, and a tab whose window is gone gets an ordinary window", async () => {
+  const pinned = loadTabControl();
+  await pinned.context.restorePlayerTab(
+    { id: 5, windowId: 99, index: 0 },
+    { mode: "moved", windowId: 7, index: 1, pinned: true, groupId: -1 }
+  );
+  assert.deepEqual(plain(pinned.calls), [
+    ["tabs.move", 5, { windowId: 7, index: -1 }],
+    ["tabs.update", 5, { pinned: true }],
+    ["tabs.move", 5, { index: 1 }],
+    ["tabs.update", 5, { active: true }],
+    ["windows.update", 7, { focused: true }],
+  ]);
+  const gone = loadTabControl({ moveFails: true });
+  await gone.context.restorePlayerTab(
+    { id: 5, windowId: 99, index: 0 },
+    { mode: "moved", windowId: 7, index: 1, pinned: false, groupId: -1 }
+  );
+  assert.deepEqual(plain(gone.calls.at(-1)), ["windows.create", { tabId: 5, type: "normal", focused: true }]);
+});
+
+test("a window's only tab is not moved: that window goes fullscreen instead, as when moving fails", async () => {
+  const tab = { id: 5, windowId: 7, index: 0, pinned: false, groupId: -1 };
+  const only = loadTabControl({ tabsInWindow: 1 });
+  const answer = plain(await only.context.fullscreenPlayerTab(tab));
+  assert.deepEqual(answer.previous, { state: "normal", left: 10, top: 20, width: 1200, height: 800 });
+  assert.deepEqual(plain(only.calls), [["windows.update", 7, { state: "fullscreen" }]]);
+  const refused = loadTabControl({ createFails: true });
+  assert.equal(plain(await refused.context.fullscreenPlayerTab(tab)).previous.state, "normal");
+  assert.deepEqual(plain(refused.calls.at(-1)), ["windows.update", 7, { state: "fullscreen" }]);
+});
+
 const lyricsRecord = (artistName, trackName, duration, synced, more = {}) => ({
   artistName,
   trackName,
@@ -525,6 +673,7 @@ test("opening when idle is off by default, and its delay is one of the listed mi
   assert.equal(bad.playerAutoOpen, false);
   assert.equal(bad.playerAutoOpenDelay, 5);
   assert.equal(S.mergeWithDefaults({ playerAutoOpenDelay: "10" }).playerAutoOpenDelay, 5);
+  assert.equal(S.mergeWithDefaults({ playerAutoOpenDelay: 0.25 }).playerAutoOpenDelay, 0.25, "15 seconds");
   const kept = S.mergeWithDefaults({ playerAutoOpen: true, playerAutoOpenDelay: 15 });
   assert.equal(kept.playerAutoOpen, true);
   assert.equal(kept.playerAutoOpenDelay, 15);

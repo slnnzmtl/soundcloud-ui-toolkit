@@ -1931,6 +1931,7 @@
       pulse,
       setFullscreen,
       setFullscreenAvailable,
+      fullscreenButton: fsBtn,
       setEditorOpen,
       isEditorOpen: () => editorOpen,
       setQueueOpen,
