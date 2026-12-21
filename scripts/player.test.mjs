@@ -479,6 +479,42 @@ test("the lyrics switch is off by default and gives way to the queue", async () 
   assert.equal(store.scxSettings.playerQueue, true);
 });
 
+test("clock settings default to off and sanitize booleans, enums and the size", () => {
+  const { S } = loadSettings();
+  const defaults = S.mergeWithDefaults({});
+  assert.equal(defaults.playerClock, false);
+  assert.equal(defaults.playerClockFormat, "auto");
+  assert.equal(defaults.playerClockPosition, "title");
+  assert.equal(defaults.playerClockScale, 100);
+  assert.equal(defaults.playerClockSeconds, false);
+  const merged = S.mergeWithDefaults({
+    playerClock: "yes",
+    playerClockFormat: "13",
+    playerClockPosition: "<b>",
+    playerClockScale: 999,
+    playerClockSeconds: 1,
+  });
+  assert.equal(merged.playerClock, false);
+  assert.equal(merged.playerClockFormat, "auto");
+  assert.equal(merged.playerClockPosition, "title");
+  assert.equal(merged.playerClockScale, 150);
+  assert.equal(merged.playerClockSeconds, false);
+  const kept = S.mergeWithDefaults({ playerClock: true, playerClockFormat: "12", playerClockPosition: "idle", playerClockScale: 82.4 });
+  assert.equal(kept.playerClock, true);
+  assert.equal(kept.playerClockFormat, "12");
+  assert.equal(kept.playerClockPosition, "idle");
+  assert.equal(kept.playerClockScale, 82);
+  assert.equal(S.mergeWithDefaults({ playerClockScale: Number.NaN }).playerClockScale, 100);
+  const stored = S.persistableSettings(kept);
+  for (const key of S.PLAYER_CLOCK_KEYS) {
+    assert.equal(stored[key], kept[key], key);
+  }
+  // "Reset" in the Visuals panel restores the visuals only.
+  for (const key of S.PLAYER_CLOCK_KEYS) {
+    assert.equal(S.PLAYER_VISUAL_KEYS.includes(key), false, key);
+  }
+});
+
 test("player settings have documented defaults and sanitize enums and ranges", () => {
   const { S } = loadSettings();
   const merged = S.mergeWithDefaults({

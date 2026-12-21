@@ -148,6 +148,11 @@ const PLAYER_CANONICAL = Object.freeze({
   playerIntensity: 60,
   playerDim: 45,
   playerScale: 100,
+  playerClock: false,
+  playerClockFormat: "auto",
+  playerClockPosition: "title",
+  playerClockScale: 100,
+  playerClockSeconds: false,
 });
 
 test("getSettings migrates legacy theme aliases into sync storage", async () => {
@@ -1019,6 +1024,11 @@ test("ScxSettings export matches content + popup usage", () => {
       "PLAYER_MOTION_LABELS",
       "PLAYER_RANGES",
       "PLAYER_VISUAL_KEYS",
+      "PLAYER_CLOCK_FORMATS",
+      "PLAYER_CLOCK_POSITIONS",
+      "PLAYER_CLOCK_SCALE_RANGE",
+      "PLAYER_CLOCK_KEYS",
+      "sanitizeClockSettings",
       "sanitizePlayerBackground",
       "sanitizePlayerMotion",
       "sanitizePlayerNumber",

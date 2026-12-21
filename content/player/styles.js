@@ -192,6 +192,86 @@
   min-height: 64px;
 }
 .top-group { display: flex; gap: 6px; }
+/* Only the buttons fade when idle (a clock in the bar stays). The bar keeps the
+   transition it had as .chrome, so nothing else on it eases, even with reduced motion. */
+.top { position: relative; transition: opacity .45s ease; }
+
+/* Clock: in the top bar, above the title, or large while the controls are faded.
+   --clock-scale is the Clock size setting. */
+.clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .3em;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.clock:hover { background: rgb(255 255 255 / 8%); }
+:host([data-ink="theme"]) .clock:hover { background: color-mix(in srgb, var(--p-text) 8%, transparent); }
+.clock-marker { font-size: .55em; font-weight: 600; letter-spacing: .06em; color: var(--ink-muted); }
+.top > .clock {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  min-height: 38px;
+  padding: 0 10px;
+  font-size: calc(17px * var(--clock-scale, 1));
+  font-weight: 600;
+  line-height: 38px;
+}
+.clock.in-title {
+  margin: 0 0 6px -6px;
+  padding: 0 6px;
+  font-size: calc(48px * var(--clock-scale, 1));
+  font-weight: 300;
+  letter-spacing: -.02em;
+  line-height: 1.1;
+}
+.clock.in-title { gap: .16em; }
+.clock.in-title .clock-marker { font-size: .34em; }
+.clock-big {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .6s ease;
+}
+.clock-face {
+  display: flex;
+  align-items: baseline;
+  gap: .3em;
+  font-size: calc(clamp(64px, 13vw, 168px) * var(--clock-scale, 1));
+  font-weight: 200;
+  letter-spacing: -.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.clock-face .clock-marker { font-size: .2em; letter-spacing: .08em; }
+.clock-caption {
+  max-width: min(520px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+/* "Idle": the large clock takes over from the stage while the controls are
+   faded, but never over an open queue or lyrics. Small in the top bar otherwise. */
+/* .clock-preview: shown for a moment when Idle is chosen in the panel. */
+.player.clock-idle:not(.queue-on, .lyrics-on) .clock-big { display: flex; }
+.player.clock-idle:is(.idle, .clock-preview):not(.queue-on, .lyrics-on) .clock-big { opacity: 1; }
+.player.clock-idle:is(.idle, .clock-preview):not(.queue-on, .lyrics-on) .stage,
+.player.clock-idle:is(.idle, .clock-preview):not(.queue-on, .lyrics-on) .top > .clock { opacity: 0; }
+.player.clock-idle .stage, .player.clock-idle .top > .clock { transition: opacity .6s ease; }
 /* Artwork left, details right; the details wrap below on narrow windows. */
 .stage {
   flex: 1 0 auto;
@@ -930,6 +1010,24 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 .field:has(#scx-playerScale) { height: 49px; margin-top: 8px; padding-top: 4px; border-top: 1px solid rgb(255 255 255 / 10%); }
 .field.check { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgb(255 255 255 / 10%); font-size: 13px; }
 .field.check input { width: 16px; height: 16px; margin: 0; background: none; accent-color: var(--ink); }
+/* Clock section: three-way choices like Colors, checkboxes without a rule. */
+.clock-set { clear: both; }
+.field.check.flat { clear: both; height: 32px; margin-top: 6px; padding-top: 0; border-top: 0; }
+/* Position thumbnails: the player in miniature, the clock in the ink colour. */
+.clock-position { margin: 4px 0 6px; }
+.clock-position .sub { float: left; font-size: 13px; line-height: 18px; }
+.clock-positions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.thumbnail[class*="thumb-clock-"] { background: radial-gradient(90% 90% at 30% 30%, rgb(255 255 255 / 9%), transparent 70%), #0b0b0e; }
+.thumbnail[class*="thumb-clock-"] > span { position: absolute; border-radius: 1px; background: var(--ink-faint); }
+.thumbnail[class*="thumb-clock-"] > .mini-clock { background: var(--ink); }
+.thumbnail[class*="thumb-clock-"] > .mini-art { left: 16%; top: 38%; width: 18%; aspect-ratio: 1; border-radius: 2px; }
+.thumbnail[class*="thumb-clock-"] > .mini-line { left: 42%; top: 58%; width: 38%; height: 3px; }
+.thumbnail[class*="thumb-clock-"] > .mini-line.short { top: 70%; width: 22%; height: 2px; }
+.thumb-clock-bar > .mini-clock { left: 50%; top: 12%; width: 18%; height: 4px; translate: -50% 0; }
+.thumb-clock-title > .mini-clock { left: 42%; top: 30%; width: 28%; height: 8px; }
+.thumb-clock-idle > .mini-clock { left: 50%; top: 30%; width: 52%; height: 14px; translate: -50% 0; border-radius: 2px; }
+.thumbnail.thumb-clock-idle > .mini-line { left: 50%; top: 70%; width: 30%; height: 2px; translate: -50% 0; }
+.palette.three { grid-template-columns: 90px repeat(3, minmax(0, 1fr)); margin: 6px 0 8px; font-weight: 400; }
 .hint { margin: 8px 0 4px; font-size: 12px; line-height: 1.45; color: var(--ink-muted); text-wrap: pretty; }
 .field + .hint { margin: 0 0 8px; }
 .reset { height: 44px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 13px; color: var(--ink-muted); }

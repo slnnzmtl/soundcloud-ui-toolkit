@@ -34,6 +34,9 @@
     PLAYER_COLORS,
     PLAYER_MOTIONS,
     PLAYER_RANGES,
+    PLAYER_CLOCK_FORMATS,
+    PLAYER_CLOCK_POSITIONS,
+    PLAYER_CLOCK_SCALE_RANGE,
   } = S;
 
   /** Stock SoundCloud played-waveform orange (#ff5500 / #f50). */
@@ -353,6 +356,24 @@
     for (const key of Object.keys(PLAYER_RANGES)) {
       target[key] = sanitizePlayerNumber(key, target[key]);
     }
+    return target;
+  }
+
+  /** Sanitize the clock fields in place: booleans, enums and a whole-percent size. */
+  function sanitizeClockSettings(target) {
+    target.playerClock = target.playerClock === true;
+    target.playerClockSeconds = target.playerClockSeconds === true;
+    if (!PLAYER_CLOCK_FORMATS.includes(target.playerClockFormat)) {
+      target.playerClockFormat = DEFAULTS.playerClockFormat;
+    }
+    if (!PLAYER_CLOCK_POSITIONS.includes(target.playerClockPosition)) {
+      target.playerClockPosition = DEFAULTS.playerClockPosition;
+    }
+    const scale = target.playerClockScale;
+    target.playerClockScale =
+      typeof scale === "number" && Number.isFinite(scale)
+        ? Math.round(Math.min(PLAYER_CLOCK_SCALE_RANGE[1], Math.max(PLAYER_CLOCK_SCALE_RANGE[0], scale)))
+        : DEFAULTS.playerClockScale;
     return target;
   }
 
@@ -1156,6 +1177,7 @@
     sanitizePlayerMotion,
     sanitizePlayerNumber,
     sanitizePlayerSettings,
+    sanitizeClockSettings,
     heroStylesForTheme,
     desiredHeroClasses,
     sanitizeCustomPresets,

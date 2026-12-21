@@ -51,6 +51,15 @@
     return S.sanitizePlayerSettings(out);
   }
 
+  function pickClock(settings) {
+    const S = settingsApi();
+    const out = {};
+    for (const key of S.PLAYER_CLOCK_KEYS) {
+      out[key] = settings[key];
+    }
+    return S.sanitizeClockSettings(out);
+  }
+
   function sameVisual(a, b) {
     const S = settingsApi();
     return S.PLAYER_VISUAL_KEYS.every((key) => a[key] === b[key]);
@@ -467,6 +476,11 @@
           pendingPatch.playerKeepControls = keep;
           flushWrites();
         },
+        onClockChange: (partial) => {
+          Object.assign(pendingPatch, partial);
+          flushWrites();
+        },
+        clockScaleRange: S.PLAYER_CLOCK_SCALE_RANGE,
         audioStatus: () => (closed || lastSnap.playbackState !== "playing" ? null : visuals.audioStatus()),
         onLyricsRetry: () => lyrics.load(lyricsTrack, true),
         onQueueAction,
@@ -975,6 +989,7 @@
         setLyrics(settings.playerLyrics === true && settings.playerQueue !== true);
         setQueue(settings.playerQueue === true);
         ui.setKeepControls(settings.playerKeepControls === true);
+        ui.setClock(pickClock(settings));
         const incoming = pickVisual(settings);
         if (sameVisual(incoming, local)) {
           return;
@@ -1418,6 +1433,7 @@
       // Part of the player's own entrance.
       setQueue(latest.playerQueue === true, false);
       ui.setKeepControls(latest.playerKeepControls === true);
+      ui.setClock(pickClock(latest));
       setLyrics(latest.playerLyrics === true && latest.playerQueue !== true, false);
       ui.focusInitial();
       return api;

@@ -67,6 +67,11 @@ const SHOTS = [
   { name: "lyrics-scaled-1440", viewport: [1440, 900], track: 1, lyrics: true, editor: true, settings: { playerBackground: "glow", playerMotion: "scope", playerLyrics: true, playerScale: 150 } },
   { name: "queue-scaled-1440", viewport: [1440, 900], settings: { playerBackground: "glow", playerQueue: true, playerScale: 150 } },
   { name: "lyrics-390x844", viewport: [390, 844], track: 1, lyrics: true, settings: { playerBackground: "glow", playerMotion: "drift", playerLyrics: true } },
+  { name: "clock-title-editor-1440", viewport: [1440, 900], editor: true, settings: { playerBackground: "glow", playerMotion: "drift", playerClock: true, playerClockPosition: "title" } },
+  { name: "clock-idle-editor-1440", viewport: [1440, 900], editor: true, settings: { theme: "midnight", playerBackground: "clear", playerColors: "theme", playerMotion: "contours", playerClock: true, playerClockPosition: "idle" } },
+  { name: "clock-bar-12h-1440", viewport: [1440, 900], settings: { playerBackground: "horizon", playerMotion: "drift", playerClock: true, playerClockPosition: "bar", playerClockFormat: "12" } },
+  { name: "clock-idle-1440", viewport: [1440, 900], idle: true, settings: { playerBackground: "glow", playerMotion: "drift", playerClock: true, playerClockPosition: "idle", playerClockSeconds: true } },
+  { name: "clock-title-390x844", viewport: [390, 844], settings: { playerBackground: "blur", playerMotion: "still", playerClock: true, playerClockPosition: "title", playerClockFormat: "12" } },
   { name: "zoom-200-720x450", viewport: [720, 450], settings: { playerBackground: "glow", playerMotion: "still" } },
 ];
 
@@ -106,7 +111,8 @@ for (const shot of SHOTS) {
     await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
   }
   await page.mouse.move(shot.viewport[0] / 2, shot.viewport[1] / 2);
-  await page.waitForTimeout(1600);
+  // Idle: the controls fade after three seconds of rest while playing.
+  await page.waitForTimeout(shot.idle ? 4400 : 1600);
   await page.screenshot({ path: path.join(OUT, `${shot.name}.png`) });
   if (errors.length) {
     console.error(shot.name, errors);

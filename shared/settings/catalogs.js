@@ -507,6 +507,11 @@
     playerDim: Object.freeze([0, 100]),
     playerScale: Object.freeze([75, 200]),
   });
+  /** Standalone player clock: 12/24-hour or the system's choice, and where it shows. */
+  const PLAYER_CLOCK_FORMATS = Object.freeze(["auto", "12", "24"]);
+  const PLAYER_CLOCK_POSITIONS = Object.freeze(["bar", "title", "idle"]);
+  /** [min, max] of the clock size, in percent. */
+  const PLAYER_CLOCK_SCALE_RANGE = Object.freeze([75, 150]);
   /** Local-only key for the user's imported still (never in sync/page cache). */
   const PLAYER_IMAGE_KEY = "scxPlayerImage";
 
@@ -535,6 +540,11 @@
     playerIntensity: 60,
     playerDim: 45,
     playerScale: 100,
+    playerClock: false,
+    playerClockFormat: "auto",
+    playerClockPosition: "title",
+    playerClockScale: 100,
+    playerClockSeconds: false,
   });
 
   /** Visual player keys restored by "Reset visuals" (excludes playerEnabled). */
@@ -546,6 +556,15 @@
     "playerIntensity",
     "playerDim",
     "playerScale",
+  ]);
+
+  /** Clock settings: kept apart from the visuals, so "Reset" leaves them alone. */
+  const PLAYER_CLOCK_KEYS = Object.freeze([
+    "playerClock",
+    "playerClockFormat",
+    "playerClockPosition",
+    "playerClockScale",
+    "playerClockSeconds",
   ]);
 
   /** Setting key → layout class. Boolean coerce/persist/dirty-check and content toggles share this. */
@@ -597,6 +616,10 @@
     PLAYER_MOTION_LABELS,
     PLAYER_RANGES,
     PLAYER_VISUAL_KEYS,
+    PLAYER_CLOCK_FORMATS,
+    PLAYER_CLOCK_POSITIONS,
+    PLAYER_CLOCK_SCALE_RANGE,
+    PLAYER_CLOCK_KEYS,
     PLAYER_IMAGE_KEY,
   });
 })(typeof globalThis !== "undefined" ? globalThis : self);

@@ -1,6 +1,9 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    "1.6.5": [
+      "Added a clock to the player: turn it on under Clock in the Visuals panel, pick 12 or 24-hour, and show it in the top bar, above the title, or large while the controls are faded. Click the clock to switch formats.",
+    ],
     "1.6.4": [
       "Refreshed the player's visuals: Horizon is now a dark curve with a rim of light, and the motions are smoother and follow the beat more clearly.",
       "Contours keep the last few seconds of the track in view as ridges moving to the middle, with each beat lit.",

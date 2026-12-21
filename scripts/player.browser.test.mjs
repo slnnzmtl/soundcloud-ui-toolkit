@@ -3065,3 +3065,179 @@ test("popup switched off locks the controls and previews stock SoundCloud", asyn
   assert.equal((await synced(page)).theme, "cyberpunk");
   noErrors(errors);
 });
+
+// --- Clock -------------------------------------------------------------------
+
+/** 21:05:09 local time, a fixed date; timers keep running (closing the player does not). */
+async function fixClock(page) {
+  await page.clock.setFixedTime(new Date(2026, 11, 21, 21, 5, 9));
+}
+const clockText = (page) =>
+  inPlayer(page, (root) => {
+    const btn = root.querySelector(".clock");
+    return btn && !btn.hidden ? btn.textContent : null;
+  });
+const clockWhere = (page) =>
+  inPlayer(page, (root) => {
+    const btn = root.querySelector(".clock");
+    return btn.hidden ? "hidden" : btn.parentElement.classList.contains("top") ? "bar" : btn.parentElement.className;
+  });
+const openVisuals = (page) => inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+
+test("the clock is off until Show clock is ticked in the Visuals panel, then sits above the title", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 1);
+  assert.equal(await clockText(page), null);
+  await openVisuals(page);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-options").hidden), true, "the options wait for Show clock");
+  await inPlayer(page, (root) => root.querySelector("#scx-clock").click());
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerClock === true);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-options").hidden), false);
+  assert.equal(await clockWhere(page), "meta");
+  assert.match(await clockText(page), /^\d{1,2}:\d{2}(AM|PM)?$/);
+  // Remembered when the player opens again.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.getElementById("scx-player-host"));
+  assert.equal(await clockWhere(page), "meta");
+  noErrors(errors);
+});
+
+test("clicking the clock switches between 24 and 12-hour, with AM/PM in 12-hour", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockFormat: "24" } });
+  await fixClock(page);
+  await openPlayer(page, 1);
+  await until(page, (root) => root.querySelector(".clock .clock-time").textContent === "21:05");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock .clock-marker").hidden), true);
+  assert.equal(
+    await inPlayer(page, (root) => root.querySelector(".clock").getAttribute("aria-label")),
+    "21:05. Switch to 12-hour"
+  );
+  await inPlayer(page, (root) => root.querySelector(".clock").click());
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerClockFormat === "12");
+  assert.equal(await clockText(page), "9:05PM");
+  await openVisuals(page);
+  assert.equal(await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockFormat"][value="12"]').checked), true);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-set .current").textContent), "12-hour");
+  noErrors(errors);
+});
+
+test("Show seconds adds seconds and the clock keeps time", async (t) => {
+  const { page, errors } = await setup(t, {
+    settings: { enabled: true, playerClock: true, playerClockFormat: "24", playerClockSeconds: true },
+  });
+  await page.clock.install({ time: new Date(2026, 11, 21, 21, 5, 9) });
+  await openPlayer(page, 1);
+  await until(page, (root) => root.querySelector(".clock .clock-time").textContent === "21:05:09");
+  await page.clock.runFor(2000);
+  await until(page, (root) => root.querySelector(".clock .clock-time").textContent === "21:05:11");
+  noErrors(errors);
+});
+
+test("a clock in the top bar stays while the controls fade, and its size follows the slider", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "bar" } });
+  await fixClock(page);
+  await openPlayer(page, 1);
+  assert.equal(await clockWhere(page), "bar");
+  const centre = await inPlayer(page, (root) => {
+    const top = root.querySelector(".top").getBoundingClientRect();
+    const clock = root.querySelector(".clock").getBoundingClientRect();
+    return clock.left + clock.width / 2 - (top.left + top.width / 2);
+  });
+  assert.ok(Math.abs(centre) < 1, `centred in the bar: ${centre}`);
+  await page.mouse.move(8, 300);
+  await page.waitForTimeout(3600);
+  const faded = await inPlayer(page, (root) => ({
+    idle: root.querySelector(".player").classList.contains("idle"),
+    clock: getComputedStyle(root.querySelector(".clock")).opacity,
+    buttons: getComputedStyle(root.querySelector(".top-group")).opacity,
+  }));
+  assert.deepEqual(faded, { idle: true, clock: "1", buttons: "0" });
+  await openVisuals(page);
+  const sizeOf = () => inPlayer(page, (root) => parseFloat(getComputedStyle(root.querySelector(".clock")).fontSize));
+  const before = await sizeOf();
+  await inPlayer(page, (root) => {
+    const size = root.querySelector("#scx-clock-size");
+    size.value = "150";
+    size.dispatchEvent(new Event("input", { bubbles: true }));
+    size.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  assert.ok(Math.abs((await sizeOf()) / before - 1.5) < 0.02);
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerClockScale === 150);
+  // Reset restores the visuals and leaves the clock alone.
+  await page.evaluate(() => {
+    const current = window.__stub.stores.sync.scxSettings;
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerDim: 10 } });
+  });
+  await page.waitForTimeout(150);
+  await inPlayer(page, (root) => root.querySelector(".reset").click());
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerDim === 45);
+  assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerClockScale), 150);
+  noErrors(errors);
+});
+
+test("the Idle clock takes over the stage while the controls are faded, never over the lyrics", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "idle" } });
+  await fixClock(page);
+  await openPlayer(page, 1);
+  const look = () =>
+    inPlayer(page, (root) => ({
+      big: getComputedStyle(root.querySelector(".clock-big")).opacity,
+      stage: getComputedStyle(root.querySelector(".stage")).opacity,
+      caption: root.querySelector(".clock-caption").textContent,
+    }));
+  assert.equal(await clockWhere(page), "bar", "small in the top bar while the controls are up");
+  assert.equal((await look()).big, "0");
+  await page.mouse.move(8, 300);
+  await page.waitForTimeout(4400);
+  const idle = await look();
+  assert.equal(idle.big, "1");
+  assert.equal(idle.stage, "0");
+  assert.match(idle.caption, / · Fixture Artist/);
+  // Waking the player brings the stage back.
+  await page.mouse.move(40, 320);
+  await until(page, (root) => !root.querySelector(".player").classList.contains("idle"));
+  await page.waitForTimeout(800);
+  assert.equal((await look()).stage, "1");
+  // With the lyrics open the controls still fade, but the stage stays.
+  await inPlayer(page, (root) => root.querySelector(".lyrics-toggle").click());
+  await page.mouse.move(8, 300);
+  await page.waitForTimeout(4400);
+  const withLyrics = await inPlayer(page, (root) => ({
+    idle: root.querySelector(".player").classList.contains("idle"),
+    big: getComputedStyle(root.querySelector(".clock-big")).display,
+  }));
+  assert.deepEqual(withLyrics, { idle: true, big: "none" });
+  noErrors(errors);
+});
+
+test("choosing Idle in the panel shows the large clock for a moment, and Position has a thumbnail per place", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "bar" } });
+  await openPlayer(page, 1);
+  await openVisuals(page);
+  const thumbs = await inPlayer(page, (root) =>
+    [...root.querySelectorAll(".clock-positions .choice")].map((choice) => [
+      choice.querySelector("input").value,
+      Boolean(choice.querySelector(".thumbnail")),
+      choice.querySelector(".label").textContent,
+    ])
+  );
+  assert.deepEqual(thumbs, [["bar", true, "Top bar"], ["title", true, "Title"], ["idle", true, "Idle"]]);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-position .current").textContent), "In the top bar");
+  const big = () => inPlayer(page, (root) => getComputedStyle(root.querySelector(".clock-big")).opacity);
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockPosition"][value="idle"]').click());
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerClockPosition === "idle");
+  await page.waitForTimeout(700);
+  assert.equal(await big(), "1", "previewed with the panel open");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-position .current").textContent), "Large when the controls fade");
+  await page.waitForTimeout(2600);
+  assert.equal(await big(), "0", "the preview ends");
+  // Another position cancels a preview at once.
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockPosition"][value="bar"]').click());
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockPosition"][value="idle"]').click());
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockPosition"][value="title"]').click());
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".player").classList.contains("clock-preview")), false);
+  noErrors(errors);
+});

@@ -160,6 +160,17 @@ sampled from artwork on `i1.sndcdn.com`, which allows cross-origin reads, so
 no extra permission is requested; if a cover cannot be read the player falls
 back to a neutral glow. The player never shows a permission prompt.
 
+**Clock** (in the Visuals panel, off by default): Show clock, Format (Auto
+follows the system's 12 or 24-hour setting), Position, Clock size (75–150%) and
+Show seconds. Top bar centres it between the buttons, where it stays while
+they fade; Title puts it above the track title; Idle keeps it small in the top
+bar and, while a track plays and the controls are faded, shows it large over
+the stage with the track's name below (not while the queue or lyrics are open,
+and never with Keep controls visible on); choosing Idle in the panel shows it
+large for a moment. Clicking the clock switches between
+12 and 24-hour. The clock settings sync like the others and are not part of
+the panel's Reset.
+
 The player closes by itself when SoundCloud shows its own dialog (for example
 sign-in), when the bottom bar disappears, or when the toolkit is switched off.
 
