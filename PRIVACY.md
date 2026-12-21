@@ -100,4 +100,4 @@ text will be published in this repository file.
 ## Contact
 
 Questions about privacy: open an issue on the project repository at
-https://github.com/slnnzmtl/soundcloud-wide
+https://github.com/slnnzmtl/soundcloud-ui-toolkit
