@@ -1069,7 +1069,7 @@ const motionAtRest = (page) =>
     return !visuals.frameLoop && !visuals.driftRunning;
   }, null, { timeout: 3000 });
 
-test("contours open on a full trail of ridges at the top and bottom, and keep moving inwards", async (t) => {
+test("contours start empty, fill with ridges at the top and bottom while playing, and clear when paused", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
   await page.evaluate(() => {
@@ -1096,11 +1096,34 @@ test("contours open on a full trail of ridges at the top and bottom, and keep mo
       for (let i = 0; i < data.length; i += 4) print = (print * 31 + data[i + 3]) % 1e9;
       return { top: lit(0, 25), bottom: lit(75, 100), print, box: [canvas.getBoundingClientRect().width, canvas.getBoundingClientRect().height] };
     });
-  const first = await read();
+  const lines = async () => {
+    const { top, bottom } = await read();
+    return top + bottom;
+  };
+  // Playing: it fills from nothing.
+  const start = await read();
+  assert.ok(start.top + start.bottom < 400, `no ready-made trail: ${JSON.stringify(start)}`);
+  let first;
+  for (let i = 0; i < 40; i += 1) {
+    first = await read();
+    if (first.top > 100 && first.bottom > 100) break;
+    await page.waitForTimeout(100);
+  }
   assert.ok(first.top > 100 && first.bottom > 100, JSON.stringify(first));
   assert.deepEqual(first.box, await page.evaluate(() => [window.innerWidth, window.innerHeight]));
   await page.waitForTimeout(300);
   assert.notEqual((await read()).print, first.print, "the trail moves");
+  // Paused: the lines fade away and none are left.
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await motionAtRest(page);
+  assert.equal(await lines(), 0, "nothing is shown while paused");
+  // Opened on a paused track: empty too.
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await clickLauncher(page);
+  await until(page, (root) => root.querySelector(".motion-layer canvas.winamp.contours"));
+  await page.waitForTimeout(300);
+  assert.equal(await lines(), 0, "nothing is shown before the track plays");
   noErrors(errors);
 });
 
@@ -1140,7 +1163,8 @@ test("Winamp-style visuals paint, freeze on pause and release their canvas", asy
       }
       return 0;
     });
-    assert.ok(lit > 100, `${motion} painted ${lit} pixels`);
+    // Contours clear away on pause; the others keep their last picture.
+    assert.ok(motion === "contours" ? lit === 0 : lit > 100, `${motion} painted ${lit} pixels`);
     await inPlayer(page, (root) => root.querySelector(".btn.play").click());
     await page.waitForTimeout(100);
   }

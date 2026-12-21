@@ -717,7 +717,7 @@ test("player settings have documented defaults and sanitize enums and ranges", (
   assert.equal(merged.playerEnabled, true);
   assert.equal(merged.playerBackground, "glow");
   assert.equal(merged.playerColors, "cover");
-  assert.equal(merged.playerMotion, "drift");
+  assert.equal(merged.playerMotion, "contours");
   assert.equal(merged.playerSpeed, 1.5);
   assert.equal(merged.playerIntensity, 0);
   assert.equal(merged.playerDim, 45);
@@ -759,7 +759,7 @@ test("a 1.5.4 settings object with custom presets migrates once, then rereads cl
   assert.equal(first.theme, "c_abc123");
   assert.equal(first.customPresets.length, 1);
   assert.equal(first.playerEnabled, true);
-  assert.equal(store.scxSettings.playerMotion, "drift");
+  assert.equal(store.scxSettings.playerMotion, "contours");
   assert.equal(store.scxSettings.heroBackgroundStyle, "cover");
   await S.getSettings();
   assert.equal(writes.length, 1, "second read must not write");
@@ -896,6 +896,63 @@ test("the audio tap only branches off the sound and keeps or sends nothing", () 
   assert.ok(!/fetch|XMLHttpRequest|sendBeacon|WebSocket|MediaRecorder|captureStream|postMessage/.test(source));
   assert.ok(!/localStorage|sessionStorage|indexedDB|chrome\./.test(source));
   assert.ok(!/analyser\.connect|\.destination/.test(source), "the analyser must stay a dead end");
+});
+
+test("contours keep each line in the colours of the track it was drawn for", () => {
+  const context = {};
+  context.globalThis = context;
+  vm.runInNewContext(read("content/player/winamp.js"), context, { filename: "winamp.js" });
+  // A canvas that records the colour in the middle (the bass) of every stroked line.
+  let strokes = [];
+  const ctx = new Proxy(
+    {
+      createLinearGradient: () => {
+        const stops = [];
+        return { stops, addColorStop: (at, color) => stops.push([at, color]) };
+      },
+      stroke() {
+        const middle = this.strokeStyle.stops.find(([at]) => at === 0.5)[1];
+        strokes.push(middle.replace(/,[^,]*\)$/, ")"));
+      },
+    },
+    { get: (have, key) => (key in have ? have[key] : () => {}), set: (have, key, value) => ((have[key] = value), true) }
+  );
+  const doc = { createElement: () => ({ getContext: () => ctx }), addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true };
+  context.CustomEvent = class {};
+  const painter = context.__scxPlayer.createWinamp(doc, "contours", () => {});
+  const colours = (r, g, b) => ({ main: { r, g, b }, second: { r: 200, g: 200, b: 200 }, near: { r, g, b } });
+  painter.resize(1200, 800, 1);
+  painter.recolor(colours(255, 0, 0));
+  painter.prime();
+  assert.equal(strokes.length, 0, "it opens empty");
+  painter.draw(4); // a full trail of the first track
+  strokes = [];
+  painter.draw(0);
+  assert.deepEqual([...new Set(strokes)], ["rgba(255,0,0)"]);
+  const before = strokes.length;
+  // The track changes: three new rows are born in the new colours.
+  painter.recolor(colours(0, 0, 255));
+  painter.draw(3 / 15 + 0.001);
+  strokes = [];
+  painter.draw(0);
+  const blue = strokes.filter((c) => c === "rgba(0,0,255)").length;
+  const red = strokes.filter((c) => c === "rgba(255,0,0)").length;
+  assert.ok(blue === 6 || blue === 8, `three or four new rows, above and below: ${blue}`);
+  assert.ok(red > 20 && red + blue === strokes.length && strokes.length <= before + 8, JSON.stringify({ red, blue, before }));
+  // Newest rows are drawn last on each side: the old ones were not repainted blue.
+  assert.equal(strokes[0], "rgba(255,0,0)");
+  assert.equal(strokes.at(-1), "rgba(0,0,255)");
+  // Paused and come to rest: nothing is left, and nothing is drawn.
+  painter.setRate(0, true);
+  strokes = [];
+  painter.draw(0.03);
+  assert.equal(strokes.length, 0);
+  painter.setRate(1, false);
+  painter.draw(1 / 15 + 0.03);
+  strokes = [];
+  painter.draw(0);
+  assert.equal(strokes.length, 2, "playing again starts from one new row");
+  painter.dispose();
 });
 
 test("spectrum bands land on the right frequency and the scope triggers on a rising edge", () => {

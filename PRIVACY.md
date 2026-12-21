@@ -66,9 +66,8 @@ is sent. LRCLIB is not operated by the extension's authors.
 While the standalone player is open and one of the visuals that follow the beat
 (Contours, Spectrum, Scope or Warp) is running, the extension reads the momentary
 sound levels and waveform of the track playing in that tab, so the visual can
-follow the beat. This happens on your device, frame by frame: the audio is not
-recorded, stored, changed or transmitted. With the Still or Drift motion (Drift
-is the one the player starts with), while playback is paused, while your system
+follow the beat. Contours is the motion the player starts with. This happens on your device, frame by frame: the audio is not
+recorded, stored, changed or transmitted. With the Still or Drift motion, while playback is paused, while your system
 asks for reduced motion, or with the player closed, the sound is not read.
 
 ## Data we do not collect

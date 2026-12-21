@@ -537,7 +537,7 @@
     playerKeepControls: false,
     playerBackground: "glow",
     playerColors: "cover",
-    playerMotion: "drift",
+    playerMotion: "contours",
     playerSpeed: 1,
     playerIntensity: 60,
     playerDim: 45,

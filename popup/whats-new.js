@@ -6,6 +6,7 @@
       "Turn on Open the player when idle in this popup to have the player open after a few minutes without the mouse or keyboard while music plays. It opens fullscreen in a window of its own, and the tab moves back when you close the player.",
       "Choose your own background image right in the player's Visuals panel, under Background.",
       "The player now opens straight in fullscreen, with no browser bars. Press Esc to close it.",
+      "Contours is now the motion the player starts with. It begins empty, clears while the track is paused, and its lines keep their colours when the track changes.",
       "Contours now light each ridge by its sound: bass in the middle, mids on the shoulders and treble at the sides, so kicks, claps and hi-hats look different.",
     ],
     "1.6.4": [

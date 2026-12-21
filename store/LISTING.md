@@ -136,7 +136,7 @@ Use these answers in the dashboard Privacy tab.
 ### Remote code / user data
 
 - **Does this extension collect user data?** No personal data. Only local/sync preferences (booleans + appearance preset id).
-- **Does it read audio?** Only while the standalone player is open and a visual that follows the beat (Contours, Spectrum, Scope or Warp) is running: momentary levels of the track playing in that tab are analysed on the device so the visual follows the beat. Not with the Still or Drift motion (Drift is the default). Nothing is recorded, stored, changed or sent.
+- **Does it read audio?** Only while the standalone player is open and a visual that follows the beat (Contours, Spectrum, Scope or Warp) is running: momentary levels of the track playing in that tab are analysed on the device so the visual follows the beat. Contours is the default motion. Not with the Still or Drift motion. Nothing is recorded, stored, changed or sent.
 - **Does it send anything to a third party?** Only for lyrics in the standalone player, which are off until the user presses the lyrics button: the playing track's title, artist and length go to LRCLIB (`https://lrclib.net`) to look up the words. No cookies, referrer or identifiers; nothing is stored. In the store form this may count as "website content" used for a user-facing feature — review the data-use answers before submitting.
 - **Does this extension sell user data?** No.
 - **Does this extension use remote code?** No. All scripts ship inside the extension package.

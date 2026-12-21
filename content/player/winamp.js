@@ -513,7 +513,8 @@
   }
 
   /**
-   * The last few seconds of sound as a landscape. Each row is a moment: it is
+   * The last few seconds of sound as a landscape. It starts empty, and fades
+   * away while the track is paused. Each row is a moment: it is
    * born at the top and bottom edges and travels to the middle, shrinking and
    * fading. Each stretch of its line is lit by the band that shapes it (bass in
    * the middle, mids on the shoulders, treble at the sides), so a kick, a clap
@@ -526,7 +527,7 @@
     let amount = 1;
     let colors = { main: { r: 255, g: 85, b: 0 }, second: { r: 255, g: 178, b: 140 }, near: { r: 255, g: 0, b: 85 } };
     let tones = bandTones(colors);
-    let rows = []; // newest first: { n, low, mid, high, hit, shape }
+    let rows = []; // newest first: { n, low, mid, high, hit, shape, colors, tones }
     let points = 90;
     const FAINT = 0.02; // rows fainter than this are not drawn
     let born = 0;
@@ -578,6 +579,10 @@
         mid: band(4, 7),
         high: band(8, 11),
         hit,
+        // A row keeps the colours of the track it was born in: when the track
+        // changes, its trail stays as it was and only new rows are recoloured.
+        colors,
+        tones,
       };
       row.shape = shape(row);
       rows.unshift(row);
@@ -591,21 +596,24 @@
       if (!rows.length) {
         return;
       }
-      const pale = Boolean(colors.pale);
-      const add = pale ? "source-over" : "lighter";
       const small = width < 700;
       const cx = width / 2;
       const cy = height / 2;
       const lift = 0.6 + 0.4 * amount;
       const step = since / ROW_SEC;
-      const { main, second } = colors;
-      const floor = pale ? 0.3 : LIT_FLOOR;
+      // Pausing fades the whole landscape out as playback comes to rest.
+      const presence = clamp01(signal.rate());
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       for (const side of [1, -1]) {
         // Oldest first, so a newer ridge in front hides the lines behind it.
         for (let k = rows.length - 1; k >= 0; k -= 1) {
           const row = rows[k];
+          const { main, second } = row.colors;
+          const tones = row.tones;
+          const pale = Boolean(row.colors.pale);
+          const add = pale ? "source-over" : "lighter";
+          const floor = pale ? 0.3 : LIT_FLOOR;
           const u = (k + step) / CONTOUR_ROWS;
           if (u >= 1) {
             continue;
@@ -615,7 +623,7 @@
           const base = cy + (side * height * 0.46) / z;
           const reach = ((side * height * 0.25) / z) * grow * lift;
           const spread = width * 0.72 * (1 - 0.28 * u);
-          const fade = (1 - u) ** 1.6 * grow * (side > 0 ? 1 : 0.6);
+          const fade = (1 - u) ** 1.6 * grow * (side > 0 ? 1 : 0.6) * presence;
           if (fade < FAINT) {
             continue;
           }
@@ -706,14 +714,8 @@
       setAmount(next) {
         amount = next;
       },
-      /** Opens on a full trail of the stand-in beat instead of an empty screen. */
+      /** Opens empty: the landscape is only ever made of sound that has played. */
       prime() {
-        if (!rows.length) {
-          for (let i = 0; i < CONTOUR_ROWS; i += 1) {
-            signal.skip(ROW_SEC);
-            birth(listen(ROW_SEC));
-          }
-        }
         paint();
       },
       draw(dt) {
@@ -724,6 +726,11 @@
         while (since >= ROW_SEC) {
           since -= ROW_SEC;
           birth(kick);
+        }
+        if (signal.rate() <= 0) {
+          // Paused and faded out: playback starts again from an empty screen.
+          rows = [];
+          since = 0;
         }
         paint();
       },
