@@ -143,11 +143,18 @@ const PLAYER_CANONICAL = Object.freeze({
   playerKeepControls: false,
   playerBackground: "glow",
   playerColors: "cover",
-  playerMotion: "drift",
+  playerMotion: "contours",
   playerSpeed: 1,
   playerIntensity: 60,
   playerDim: 45,
   playerScale: 100,
+  playerClock: false,
+  playerClockFormat: "auto",
+  playerClockPosition: "title",
+  playerClockScale: 100,
+  playerClockSeconds: false,
+  playerAutoOpen: false,
+  playerAutoOpenDelay: 5,
 });
 
 test("getSettings migrates legacy theme aliases into sync storage", async () => {
@@ -1019,6 +1026,14 @@ test("ScxSettings export matches content + popup usage", () => {
       "PLAYER_MOTION_LABELS",
       "PLAYER_RANGES",
       "PLAYER_VISUAL_KEYS",
+      "PLAYER_CLOCK_FORMATS",
+      "PLAYER_CLOCK_POSITIONS",
+      "PLAYER_CLOCK_SCALE_RANGE",
+      "PLAYER_CLOCK_KEYS",
+      "sanitizeClockSettings",
+      "PLAYER_AUTO_OPEN_DELAYS",
+      "PLAYER_AUTO_OPEN_KEYS",
+      "sanitizeAutoOpenSettings",
       "sanitizePlayerBackground",
       "sanitizePlayerMotion",
       "sanitizePlayerNumber",
@@ -1316,6 +1331,13 @@ test("SoundCloud overrides co-gate under html.scx-enabled; paintRoot disables fe
     styles,
     /\.announcement-wrapper__alert:has\(a\[href\*="checkout\.soundcloud\.com\/artist"\]\)/
   );
+  // The plan-selling bar goes too, whichever plan page its button leads to;
+  // other alerts (no such link) stay.
+  assert.match(
+    styles,
+    /scx-hide-artist-tools\s+\.announcement-wrapper__alert:has\(\s*a\[href\*="checkout\.soundcloud\.com"\],[\s\S]*a\[href\*="upgrade" i\]/
+  );
+  assert.doesNotMatch(styles, /scx-hide-artist-tools\s+\.announcement-wrapper__alert\s*[,{]/);
   assert.match(
     styles,
     /\.l-user-sidebar-right[\s\S]*\.sidebarModule:has\(\[src\*="credit-tracker"\],\s*\[href\*="credit-tracker"\]\)/
@@ -1478,7 +1500,10 @@ test("manifest allows Google Fonts host permissions", () => {
   assert.match(background, /chrome\.permissions\.contains\(\{ origins: \[COVER_HOST_PERMISSION\] \}/);
   assert.doesNotMatch(background, /chrome\.permissions\.request\(/);
   assert.doesNotMatch(background, /scx-request-cover-host/);
-  assert.doesNotMatch(background, /chrome\.windows\.create\(/);
+  // The worker opens no pages of its own: a window is only ever created to
+  // hold an existing tab (the auto-opened player's), never from a URL.
+  const created = background.match(/chrome\.windows\.create\(\{[^}]*\}/g) || [];
+  assert.ok(created.every((call) => /tabId:/.test(call) && !/url/.test(call)), created.join("\n"));
   assert.match(background, /COVER_HOST_GRANTED_MESSAGE = "scx-cover-host-granted"/);
   assert.match(background, /COVER_HOST_SETTLED_MESSAGE = "scx-cover-host-settled"/);
   assert.match(background, /COVER_PERMISSION_PENDING_KEY = "scxCoverPermissionPending"/);
@@ -1509,7 +1534,7 @@ test("whats-new dialog shows once per version after upgrade", () => {
     "utf8"
   );
   const privacy = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8");
-  assert.equal(manifest.version, "1.6.4");
+  assert.equal(manifest.version, "1.6.5");
   assert.ok(whatsNewJs.includes(`"${manifest.version}": [`), "the current version has notes");
   assert.match(popupHtml, /id="whats-new-prompt"/);
   assert.match(popupHtml, /id="whats-new-dismiss"/);
@@ -2064,8 +2089,9 @@ test("SPA parent history update strips leftover CSS and injects JS only", () => 
     },
   });
 
-  assert.equal(listeners.onInstalled.length, 1);
-  assert.equal(listeners.onStartup.length, 1);
+  // The first of each strips leftover CSS; the second looks after tabs left in a player window.
+  assert.equal(listeners.onInstalled.length, 2);
+  assert.equal(listeners.onStartup.length, 2);
   listeners.onInstalled[0]();
   assert.equal(insertCalls.length, 0);
   assert.ok(removeCalls.length >= 1);

@@ -23,6 +23,10 @@
     customPalettesEqual,
     sanitizePlayerSettings,
     PLAYER_VISUAL_KEYS,
+    PLAYER_CLOCK_KEYS,
+    sanitizeClockSettings,
+    PLAYER_AUTO_OPEN_KEYS,
+    sanitizeAutoOpenSettings,
   } = S;
 
   const PAGE_CACHE_KEY = "scxSettingsCache";
@@ -93,6 +97,8 @@
     // Queue and lyrics share one place below the player.
     merged.playerLyrics = merged.playerLyrics === true && !merged.playerQueue;
     merged.playerKeepControls = merged.playerKeepControls === true;
+    sanitizeClockSettings(merged);
+    sanitizeAutoOpenSettings(merged);
     if (raw.customPalette && typeof raw.customPalette === "object") {
       merged.customPalette = sanitizeCustomPalette(raw.customPalette);
     } else if (merged.theme === "custom") {
@@ -120,6 +126,14 @@
     const player = sanitizePlayerSettings({ ...settings });
     for (const key of PLAYER_VISUAL_KEYS) {
       out[key] = player[key];
+    }
+    const clock = sanitizeClockSettings({ ...settings });
+    for (const key of PLAYER_CLOCK_KEYS) {
+      out[key] = clock[key];
+    }
+    const autoOpen = sanitizeAutoOpenSettings({ ...settings });
+    for (const key of PLAYER_AUTO_OPEN_KEYS) {
+      out[key] = autoOpen[key];
     }
     const presets = sanitizeCustomPresets(settings.customPresets);
     if (presets.length) {
@@ -158,6 +172,8 @@
       raw.playerLyrics !== merged.playerLyrics ||
       raw.playerKeepControls !== merged.playerKeepControls ||
       PLAYER_VISUAL_KEYS.some((key) => raw[key] !== merged[key]) ||
+      PLAYER_CLOCK_KEYS.some((key) => raw[key] !== merged[key]) ||
+      PLAYER_AUTO_OPEN_KEYS.some((key) => raw[key] !== merged[key]) ||
       paletteChanged ||
       !customPresetsEqual(raw.customPresets || [], merged.customPresets)
     );
@@ -197,6 +213,8 @@
       next.radius = sanitizeRadius(next.radius);
       next.font = sanitizeFont(next.font);
       sanitizePlayerSettings(next);
+      sanitizeClockSettings(next);
+      sanitizeAutoOpenSettings(next);
       if (partial && partial.customPalette) {
         next.customPalette = sanitizeCustomPalette(partial.customPalette);
       } else {

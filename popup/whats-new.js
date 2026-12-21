@@ -1,6 +1,15 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    "1.6.5": [
+      "Added a clock to the player: turn it on under Clock in the Visuals panel, pick 12 or 24-hour, and show it in the top bar, above the title, or large while the controls are faded. Click the clock to switch formats.",
+      "Turn on Open the player when idle in this popup to have the player open after a few minutes without the mouse or keyboard while music plays and the SoundCloud tab is in sight in the front window (or on any screen, when you have several), but not while you are busy in another window. It opens fullscreen in a window of its own on the same screen, and the tab moves back when you close the player. If you are still there, move the mouse or press a key in the first 5 seconds: it closes and stays closed for at least the time you chose. It works with or without the player button in the bottom bar.",
+      "Choose your own background image right in the player's Visuals panel, under Background.",
+      "The player now opens straight in fullscreen, with no browser bars. Press Esc to close it.",
+      "Contours is now the motion the player starts with. It begins empty, clears while the track is paused, and its lines keep their colours when the track changes.",
+      "Contours now light each ridge by its sound: bass in the middle, mids on the shoulders and treble at the sides, so kicks, claps and hi-hats look different.",
+      "Hide artist tools now also hides the bar asking you to upgrade or reactivate Artist Pro.",
+    ],
     "1.6.4": [
       "Refreshed the player's visuals: Horizon is now a dark curve with a rim of light, and the motions are smoother and follow the beat more clearly.",
       "Contours keep the last few seconds of the track in view as ridges moving to the middle, with each beat lit.",

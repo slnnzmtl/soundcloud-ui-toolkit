@@ -8,10 +8,11 @@ and Safari are not supported.
 
 ### What’s new in 1.6.0
 
-- **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
+- **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track in true fullscreen with no browser bars, wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
 - **Visuals** — Clear (plain black), Glow, Horizon, Blurred artwork or your own image, in the cover's or your theme's colors, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
 - **Queue and lyrics** — the player lists Next up (play, reorder, like, add to playlist) or shows live lyrics from LRCLIB that follow the vocals; lyrics stay off until you press the button
-- **Your own image** — chosen in the popup, stored on this device only
+- **Your own image** — chosen in the player's Visuals panel, stored on this device only
+- **Opens when idle** — optional: after 15 seconds to 30 minutes without mouse or keyboard input while music plays (and none in other windows or desktops either), with the SoundCloud tab in sight in the front window (or, with several screens, in sight on any of them), the player opens fullscreen in a window of its own with no browser bars; closing it moves the tab back
 
 ### What’s new in 1.5.4
 
@@ -78,15 +79,15 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Enabled              | On      | Master switch — clears all toolkit classes to restore stock SoundCloud (extension stays installed for instant re-enable) |
 | Enlarged layout      | On      | Widens the main layout (`.l-container`, player UI) and enlarges listen-page hero at wide viewports (≥1200px) |
 | Enlarged queue       | On      | Makes the play-queue panel larger |
-| Hide artist tools    | Off     | Hides credit tracker, alerts, sidebar/header upsells, and quota meter |
+| Hide artist tools    | Off     | Hides credit tracker, upgrade alerts (including the "Reactivate Artist Pro" bar), sidebar/header upsells, and quota meter |
 | Hide avatar placeholder | On      | Hides a profile header avatar that is still the default placeholder |
 | Hero background      | Accent  | Listen/track hero: Default (stock), Accent / Text gradient + blur, or Transparent |
 | Elements style       | Accent  | Canvas waveforms, hero title, and player play icon: Default (stock orange), Accent, or Text (progress bar stays accent) |
 | Font                 | Default | Optional Google Font override for SoundCloud; the font menu shows the chosen font |
 | Rounding             | Medium  | Corner radius for artwork, buttons, and play (`default` = native; `none` / `small` / `medium` / `large` / `xlarge`; play is circular at `xlarge`) |
 | Appearance           | Default | Classic, Accent, Style, and Homage catalog themes as a swatch grid, followed by saved custom presets and Custom (pencil), which starts from the current colors |
-| Standalone player    | On      | Adds the standalone player button to the bottom bar (off removes it and closes an open player) |
-| Background image     | None    | Optional still image for the player’s “My image” background; JPEG/PNG/WebP up to 10 MB, resized to 2048 px and kept in local storage on this device only |
+| Standalone player    | On      | Adds the standalone player button to the bottom bar (off removes it and closes an open player, unless Open the player when idle is on: that works with or without the button) |
+| Open the player when idle | Off | Opens the standalone player after the chosen time (15 sec, or 1, 2, 5, 10, 15 or 30 min; 5 min by default) with no mouse or keyboard input, while music plays. It opens only where it can be seen: the SoundCloud tab must be the one its window shows, with some of that window in sight on a screen, so not from behind another tab, nor from a window that is minimized, completely covered or on a desktop that is not in view. On a single screen that window must also be the one in front: with another window in front of it (or beside it) the player stays closed. With several screens it also opens from a window that is in sight without being in front, unless another Chrome window in front lies over it; Chrome is not told where other programs' windows are, so one of those lying over it on the same screen does not stop it. If you turn out to be there after all (the mouse, a click or a key in the first 5 seconds, or, with the `idle` permission, input anywhere on the computer), the player closes at once and does not open on its own again for at least the chosen time. Later, the first key only shows the controls (Esc still closes). It does not open while you work in another window or on another screen: turning the switch on lets Chrome tell it whether the computer as a whole had any input (the optional `idle` permission, granted without a prompt). Without that permission only input in the SoundCloud tab counts, and only while its window has the focus; while it is missing, the popup shows an Allow button under the switch. A page can't go fullscreen without a click, so the extension moves the SoundCloud tab into a fullscreen window of its own with no tab strip or toolbar (the tab is moved, not reloaded, so the music keeps playing) and moves it back to its place when the player closes (also if the page is reloaded in that window, or the extension is updated while the player is up: the extension keeps a note of where the tab came from, on this device, until it is back). A window's only tab moves too; it comes back to a new window of the same size and place |
 
 ### Standalone player
 
@@ -134,7 +135,7 @@ title, artist and length are sent to LRCLIB (see PRIVACY.md).
 | ← / → on the seek bar | Seek 5 s (with Shift: 1 s; PageUp / PageDown: 30 s; Home / End) — committed on key release |
 | ↑ / ↓ in the queue | Move between tracks (Home / End: first / last); in the menu, between actions |
 | Alt + ↑ / ↓ in the queue | Move the focused track up or down |
-| Escape | Cancel a drag, close the track menu, then the Visuals panel, then the player (in true fullscreen, the browser exits fullscreen first) |
+| Escape | Cancel a drag, close the track menu, then the Visuals panel, then the player. In fullscreen the browser takes Escape itself: it leaves fullscreen, which closes the player |
 | Tab | Moves between player controls only |
 
 **Visuals** (sliders icon): colors (Cover or Theme), background (Glow,
@@ -142,13 +143,16 @@ Horizon, Blurred artwork, My image, or Clear for a plain black ground), motion (
 background dimming and player size (75–200%). Colors applies to the background
 and the motion together: Cover takes them from the playing track's artwork, Theme
 from the toolkit theme, which then also sets the text; your own image is never
-tinted, only the motion over it. The size applies to the artwork, details,
+tinted, only the motion over it. Choose, replace or remove that image under
+Background when My image is picked (picking it with none saved opens the file
+chooser); JPEG, PNG or WebP up to 10 MB, resized to 2048 px and kept in local
+storage on this device only. The size applies to the artwork, details,
 lyrics and queue together, and stops growing where the player with its lyrics
 would no longer fit the window (needs Chrome 128 or newer). Drift's pools of
 light float and breathe at their own pace and never read the sound. Contours,
 Spectrum, Scope and Warp follow the playing sound: Contours keep the last few
 seconds in view as ridges that travel from the top and bottom edges to the
-middle, the one on each beat lit, and Spectrum, Scope and Warp are Winamp-style
+middle, each lit by its bass, mids and treble, and Spectrum, Scope and Warp are Winamp-style
 visuals drawn from it. Horizon is a dark curve with a thin rim of light. If it can't be read (protected tracks, or a tab
 opened before the extension was installed or updated) a simulated beat stands
 in, and the panel says which of the two is running. Speed sets
@@ -159,6 +163,17 @@ the system asks for reduced motion. Cover colors are
 sampled from artwork on `i1.sndcdn.com`, which allows cross-origin reads, so
 no extra permission is requested; if a cover cannot be read the player falls
 back to a neutral glow. The player never shows a permission prompt.
+
+**Clock** (in the Visuals panel, off by default): Show clock, Format (Auto
+follows the system's 12 or 24-hour setting), Position, Clock size (75–150%) and
+Show seconds. Top bar centres it between the buttons, where it stays while
+they fade; Title puts it above the track title; Idle keeps it small in the top
+bar and, while a track plays and the controls are faded, shows it large over
+the stage with the track's cover and name below (not while the queue or lyrics are open,
+and never with Keep controls visible on); choosing Idle in the panel shows it
+large for a moment. Clicking the clock switches between
+12 and 24-hour. The clock settings sync like the others and are not part of
+the panel's Reset.
 
 The player closes by itself when SoundCloud shows its own dialog (for example
 sign-in), when the bottom bar disappears, or when the toolkit is switched off.
@@ -197,8 +212,8 @@ and `queue.js` (Next up) are the only modules with SoundCloud selectors;
 `view.js`, `queue-view.js`, `lyrics-view.js` + `styles.js` (closed shadow root),
 `visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
 world and hangs a silent analyser off SoundCloud's own Web Audio source while a
-moving visual is running. The popup’s image pipeline is
-`popup/player-image.js`. Tests: `npm test` (Node unit tests) and
+moving visual is running. The image pipeline for your own background is
+`content/player/image-file.js`. Tests: `npm test` (Node unit tests) and
 `npm run test:browser` (Playwright against the bottom-bar fixture in
 `scripts/fixtures/`; uses the preinstalled Playwright, no account, no live
 site). `npm run screens:player` writes review screenshots with synthetic

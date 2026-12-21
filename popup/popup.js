@@ -52,6 +52,7 @@
     { id: "hide-avatar-placeholder", key: "hideAvatarPlaceholder" },
     { id: "enhanced-player-bar", key: "enhancedPlayerBar" },
     { id: "player-enabled", key: "playerEnabled" },
+    { id: "player-auto-open", key: "playerAutoOpen" },
   ];
 
   const appearanceSelects = [
@@ -654,6 +655,72 @@
     });
   }
 
+  const IDLE_PERMISSION = { permissions: ["idle"] };
+  const IDLE_PERMISSION_ASK = "Allow it to notice when you are busy in other windows.";
+  let idleRequestInFlight = false;
+
+  /**
+   * Lets the player see whether the computer as a whole is idle, so it never
+   * opens while someone works in another window or on another desktop. It
+   * needs a click behind it; Chrome shows no prompt for it. Without it the
+   * player opens only while its own window has the focus. (With it, a single
+   * screen still needs that window in front; several screens do not.)
+   */
+  function requestIdlePermission() {
+    const row = document.getElementById("player-idle-permission");
+    const text = document.getElementById("player-idle-permission-text");
+    if (!chrome.permissions || typeof chrome.permissions.request !== "function") {
+      return;
+    }
+    // Chrome's own reason, so a refusal can be told from a bug.
+    const refused = (reason) => {
+      text.textContent = `Chrome did not allow it${reason ? `: ${reason}` : "."}`;
+      row.hidden = !idlePermissionWanted(currentSettings);
+    };
+    try {
+      idleRequestInFlight = true;
+      chrome.permissions.request(IDLE_PERMISSION, (granted) => {
+        const error = chrome.runtime.lastError;
+        idleRequestInFlight = false;
+        if (granted) {
+          row.hidden = true;
+        } else {
+          refused(error && error.message);
+        }
+      });
+    } catch (error) {
+      idleRequestInFlight = false;
+      refused(error.message);
+    }
+  }
+
+  function idlePermissionWanted(settings) {
+    return Boolean(settings && settings.playerAutoOpen);
+  }
+
+  /** The Allow row shows while idle opening is on and the permission is missing. */
+  function syncIdlePermission(settings) {
+    const row = document.getElementById("player-idle-permission");
+    if (!row) {
+      return;
+    }
+    if (!idlePermissionWanted(settings) || !chrome.permissions || typeof chrome.permissions.contains !== "function") {
+      row.hidden = true;
+      return;
+    }
+    chrome.permissions.contains(IDLE_PERMISSION, (granted) => {
+      void chrome.runtime.lastError;
+      // A request is on its way: its answer decides, not this older look.
+      if (idleRequestInFlight) {
+        return;
+      }
+      if (row.hidden !== Boolean(granted)) {
+        document.getElementById("player-idle-permission-text").textContent = IDLE_PERMISSION_ASK;
+      }
+      row.hidden = Boolean(granted);
+    });
+  }
+
   function bindCoverPermissionPrompt() {
     const allowBtn = document.getElementById("cover-permission-allow");
     const cancelBtn = document.getElementById("cover-permission-cancel");
@@ -928,6 +995,22 @@
     select.replaceChildren(fragment);
   }
 
+  /** The idle delay picker: shown only while "Open the player when idle" is on. */
+  function syncAutoOpenDelay(settings) {
+    const select = document.getElementById("player-auto-open-delay");
+    if (!select.options.length) {
+      for (const minutes of ScxSettings.PLAYER_AUTO_OPEN_DELAYS) {
+        const option = document.createElement("option");
+        option.value = String(minutes);
+        option.textContent = minutes < 1 ? `${Math.round(minutes * 60)} sec` : `${minutes} min`;
+        select.appendChild(option);
+      }
+    }
+    select.value = String(settings.playerAutoOpenDelay);
+    select.hidden = !settings.playerAutoOpen;
+    syncIdlePermission(settings);
+  }
+
   function syncAllControls(settings) {
     currentSettings = settings;
     const active = Boolean(settings.enabled);
@@ -938,6 +1021,7 @@
     });
 
     syncAppearanceSelects(settings);
+    syncAutoOpenDelay(settings);
     renderThemeList(settings.customPresets);
     syncThemeUi(settings);
     syncCustomFields(resolveCustomPalette(settings));
@@ -963,9 +1047,22 @@
           currentSettings = { ...currentSettings, [key]: enabled };
           LivePreview.paint(currentSettings);
           LivePreview.hit(key);
+          syncAutoOpenDelay(currentSettings);
+        }
+        if (key === "playerAutoOpen" && enabled) {
+          requestIdlePermission();
         }
         setSettings({ [key]: enabled });
       });
+    });
+
+    const autoOpenDelay = document.getElementById("player-auto-open-delay");
+    autoOpenDelay.addEventListener("change", () => {
+      const minutes = Number(autoOpenDelay.value);
+      if (currentSettings) {
+        currentSettings = { ...currentSettings, playerAutoOpenDelay: minutes };
+      }
+      setSettings({ playerAutoOpenDelay: minutes });
     });
 
     appearanceSelects.forEach(({ id, key, sanitize }) => {
@@ -1070,119 +1167,9 @@
   renderCustomFields();
   // --- Standalone player: local background image -------------------------------
 
-  function bindPlayerImage() {
-    const Img = globalThis.ScxPlayerImage;
-    const fileInput = document.getElementById("player-image-file");
-    const chooseBtn = document.getElementById("player-image-choose");
-    const removeBtn = document.getElementById("player-image-remove");
-    const preview = document.getElementById("player-image-preview");
-    const stateLabel = document.getElementById("player-image-state");
-    const hint = document.querySelector(".player-image__hint");
-    const status = document.getElementById("player-image-status");
-    if (!Img || !fileInput) {
-      return;
-    }
-    let previewUrl = null;
-    let busy = false;
-
-    function setStatus(message, tone) {
-      status.textContent = message || "";
-      if (tone) {
-        status.dataset.tone = tone;
-      } else {
-        delete status.dataset.tone;
-      }
-    }
-
-    function showRecord(record) {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-        previewUrl = null;
-      }
-      preview.replaceChildren();
-      const has = Boolean(record && typeof record.data === "string");
-      if (has) {
-        try {
-          const bytes = Uint8Array.from(atob(record.data), (c) => c.charCodeAt(0));
-          previewUrl = URL.createObjectURL(new Blob([bytes], { type: record.mime }));
-          const img = document.createElement("img");
-          img.alt = "";
-          img.src = previewUrl;
-          preview.appendChild(img);
-        } catch {
-          /* unreadable record: show as empty */
-        }
-      }
-      stateLabel.textContent = has ? `${record.width} × ${record.height}` : "None";
-      chooseBtn.textContent = has ? "Replace" : "Choose image";
-      removeBtn.hidden = !has;
-      hint.hidden = has;
-    }
-
-    function refresh() {
-      return Img.readImage().then(showRecord, () => showRecord(null));
-    }
-
-    chooseBtn.addEventListener("click", () => {
-      if (!busy) {
-        fileInput.click();
-      }
-    });
-
-    fileInput.addEventListener("change", () => {
-      const file = fileInput.files && fileInput.files[0];
-      fileInput.value = "";
-      if (!file || busy) {
-        return;
-      }
-      busy = true;
-      chooseBtn.disabled = true;
-      setStatus("Preparing image…");
-      Img.prepareImage(file)
-        .then((record) => Img.saveImage(record).then(() => record))
-        .then((record) => {
-          showRecord(record);
-          setStatus("Saved. The player now uses this image.");
-          return setSettings({ playerBackground: "image" });
-        })
-        .catch((error) => {
-          setStatus(
-            error instanceof Img.ImageError ? error.message : "This image could not be used.",
-            "error"
-          );
-        })
-        .finally(() => {
-          busy = false;
-          chooseBtn.disabled = false;
-        });
-    });
-
-    removeBtn.addEventListener("click", () => {
-      Img.removeImage()
-        .then(() => {
-          showRecord(null);
-          setStatus("Image removed.");
-          chooseBtn.focus();
-        })
-        .catch((error) => setStatus(error.message, "error"));
-    });
-
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === "local" && changes[Img.IMAGE_KEY] && !busy) {
-        showRecord(changes[Img.IMAGE_KEY].newValue || null);
-      }
-    });
-
-    if (location.hash === "#player-image") {
-      document.getElementById("player-image-tab").hidden = true;
-      chooseBtn.focus();
-    }
-    refresh();
-  }
-
   bindControls();
   bindCoverPermissionPrompt();
-  bindPlayerImage();
+  document.getElementById("player-idle-permission-allow").addEventListener("click", requestIdlePermission);
   onNativeSchemeChanged();
   Promise.all([getSettings(), loadNativeScheme()]).then(([settings]) => {
     rememberInitialHeroStyles(settings);

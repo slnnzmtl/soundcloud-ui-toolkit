@@ -535,6 +535,63 @@ a:focus-visible {
   cursor: pointer;
 }
 
+/* "Open the player when idle": the delay sits between the label and the switch. */
+.idle-row {
+  cursor: default;
+}
+
+.idle-row__label {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.idle-row__select {
+  flex: none;
+  width: 84px;
+  height: 26px;
+  /* Chrome's own arrow sits against the border whatever the padding: this one
+     keeps the same 8px from the edge as the text. */
+  appearance: none;
+  padding: 0 24px 0 9px;
+  background: var(--cp-card)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23f1f3f5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 9px center / 10px 6px;
+  font-family: inherit;
+}
+
+.idle-row__select[hidden] {
+  display: none;
+}
+
+.idle-row__toggle {
+  display: flex;
+  cursor: pointer;
+}
+
+/* Shown while the optional idle permission is missing. */
+.idle-permission {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--cp-muted);
+}
+
+.idle-permission[hidden] {
+  display: none;
+}
+
+.idle-permission__text {
+  flex: 1;
+  min-width: 0;
+}
+
 .field__select :is(option, optgroup) {
   font-family: system-ui, sans-serif;
 }
@@ -569,82 +626,18 @@ a:focus-visible {
   cursor: not-allowed;
 }
 
-/* Standalone player image */
-.player-image {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 62px;
-  padding: 7px 12px 7px 14px;
-}
 
-.player-image__preview {
-  flex: none;
-  width: 56px;
-  height: 36px;
-  border: 1px dashed #4a505b;
-  border-radius: 6px;
-  overflow: hidden;
-}
 
-.player-image__preview:has(img) {
-  border: 0;
-}
 
-.player-image__preview img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
 
-.player-image__text {
-  flex: 1;
-  min-width: 0;
-}
 
-.player-image__title {
-  display: block;
-  font-weight: 500;
-}
 
-.player-image__state,
-.player-image__hint,
-.player-image__status {
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--cp-muted);
-}
 
-.player-image__state {
-  display: inline-block;
-  white-space: nowrap;
-}
 
-.player-image__hint,
-.player-image__status {
-  margin: 1px 0 0;
-}
 
-.player-image__hint a {
-  color: inherit;
-}
 
-/* A status message takes the hint's place so the row keeps its height. */
-.player-image__hint:has(+ .player-image__status:not(:empty)),
-.player-image__status:empty {
-  display: none;
-}
 
-.player-image__status[data-tone="error"] {
-  color: #ff8a80;
-}
 
-.player-image__actions {
-  display: flex;
-  flex: none;
-  gap: 6px;
-}
 
 /* Live preview: a schematic SoundCloud page painted with the theme's tokens. */
 .mini {

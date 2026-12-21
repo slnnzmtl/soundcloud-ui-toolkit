@@ -13,9 +13,19 @@ here remains Chrome Web Store only.
 ./scripts/pack.sh
 ```
 
-Upload: `dist/soundcloud-ui-toolkit-1.6.4.zip` (or the zip name printed by `pack.sh`)
+Upload: `dist/soundcloud-ui-toolkit-1.6.5.zip` (or the zip name printed by `pack.sh`)
 
 Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
+
+## What’s new in 1.6.5
+
+- Clock in the player: 12 or 24-hour, in the top bar, above the title, or large while the controls are faded
+- Open the player when idle (optional): opens fullscreen on its own after 15 sec to 30 min without input while music plays, not while you work in another window; closes at once if you are still there; works with or without the bar button; the tab moves back on close
+- The player opens straight in fullscreen with no browser bars; Esc closes it
+- Choose your own background image in the player’s Visuals panel
+- Contours is the motion the player starts with, lit by frequency; it starts empty and clears on pause
+- Enlarged layout grows on very wide screens (up to 2,000 px)
+- Hide artist tools also hides the “Reactivate Artist Pro” / upgrade bar
 
 ## What’s new in 1.6.4
 
@@ -91,15 +101,17 @@ SoundCloud UI Toolkit gives SoundCloud more space, a look that suits you, and a 
 
 Standalone player
 
-• Full-tab player: open the playing track from a button in SoundCloud’s bottom bar, then go fullscreen if you like. SoundCloud keeps playing while you watch.
+• Fullscreen player: open the playing track from a button in SoundCloud’s bottom bar, with no browser bars around it. SoundCloud keeps playing while you watch.
 • Karaoke mode: press the microphone button to see live lyrics. The current line is large, the word being sung lights up, and you can click any line to jump to it.
 • Moving visuals: choose a glow, horizon, blurred artwork or plain black background, or use your own image. Add one of five motions, including Winamp-style Spectrum, Scope and Warp visuals that react to the music.
 • Colors that match: take them from the track’s cover or from your theme.
 • Queue in the player: see what’s next, play any track, drag to reorder, and like or add tracks to playlists.
+• Clock: show the time in the player, in 12 or 24-hour format, small or large.
+• Opens when idle: optionally let the player open by itself after a while without the mouse or keyboard while music plays.
 
 SoundCloud, your way
 
-• Wider layout: expand the main content area up to 1,800 px to make better use of your screen.
+• Wider layout: expand the main content area up to 1,800 px, or 2,000 px on very wide screens, to make better use of your screen.
 • Larger play queue: give long track names, remix titles and DJ mix names more room. Hover over a title to see all of it.
 • Built-in themes: pick from 22 Classic, Accent, Style and Homage themes, or keep SoundCloud’s native colors with Default.
 • Custom themes: create your own colors and save up to six presets.
@@ -128,15 +140,16 @@ Use these answers in the dashboard Privacy tab.
 
 | Permission / host | Justification |
 | ----------------- | ------------- |
-| `storage` | Stores the master enable toggle, layout toggles (enlarged layout, enlarged queue, hide artist tools), hero/font/rounding choices, and an appearance preset id so preferences persist and sync with Chrome sync. |
+| `storage` | Stores the master enable toggle, layout toggles (enlarged layout, enlarged queue, hide artist tools), hero/font/rounding choices, and an appearance preset id so preferences persist and sync with Chrome sync. On the device only, and only while a tab sits in the window the idle-opened player made for it: where that tab came from (ids, position, pin, the window's place), so it can be put back. |
 | `scripting` | Injects layout/theme CSS/JS into SoundCloud’s same-origin player iframe (`/n/*`) when that frame is created after the parent page loads (SPA navigation). |
 | `webNavigation` | Detects committed/completed navigations and history updates for SoundCloud frames so the player iframe can receive layout and theme styles. |
 | Host: `https://soundcloud.com/*` | Content scripts and injection run only on SoundCloud. |
+| `idle` (optional) | Asked for, without a prompt, when the user turns on "Open the player when idle". Before opening on its own, the player asks whether the computer had any input in the chosen time (active, idle or locked only), so it never opens while the user works in another window or on another desktop; for 5 seconds after opening it asks again, to close if someone is there. Nothing is stored or sent. |
 
 ### Remote code / user data
 
 - **Does this extension collect user data?** No personal data. Only local/sync preferences (booleans + appearance preset id).
-- **Does it read audio?** Only while the standalone player is open and a visual that follows the beat (Contours, Spectrum, Scope or Warp) is running: momentary levels of the track playing in that tab are analysed on the device so the visual follows the beat. Not with the Still or Drift motion (Drift is the default). Nothing is recorded, stored, changed or sent.
+- **Does it read audio?** Only while the standalone player is open and a visual that follows the beat (Contours, Spectrum, Scope or Warp) is running: momentary levels of the track playing in that tab are analysed on the device so the visual follows the beat. Contours is the default motion. Not with the Still or Drift motion. Nothing is recorded, stored, changed or sent.
 - **Does it send anything to a third party?** Only for lyrics in the standalone player, which are off until the user presses the lyrics button: the playing track's title, artist and length go to LRCLIB (`https://lrclib.net`) to look up the words. No cookies, referrer or identifiers; nothing is stored. In the store form this may count as "website content" used for a user-facing feature — review the data-use answers before submitting.
 - **Does this extension sell user data?** No.
 - **Does this extension use remote code?** No. All scripts ship inside the extension package.
@@ -179,15 +192,23 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Default appearance leaves native colors
 - [ ] At least one Classic, Accent (including Blood), and Homage preset apply
 - [ ] Player iframe (`/n/*`) still gets wide layout / theme after in-app navigation
-- [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; real fullscreen enter/exit; no permission prompt on open or track change
+- [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; no permission prompt on open or track change
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
 - [ ] Standalone player with a logged-in account: like state and toggle; queue like, repost and add to playlist (use a test account)
-- [ ] Popup background image: choose, replace, remove; file picker on macOS (popup may close — use “Choose in a tab”)
+- [ ] Visuals panel background image: choose, replace, remove; picking My image with none saved opens the file chooser
+- [ ] Open the player when idle: opens after the delay only while playing; the tab moves to a bar-less fullscreen window and back to its place (index, pin, group) on close; a window's only tab moves too and returns to a new window of the same size and place
+- [ ] Clicking the launcher opens the player straight in fullscreen with no browser bars and without a visible jump (black until the bars are gone); Esc or leaving fullscreen closes the player, never leaving it in the tab; no fullscreen button; if the browser refuses fullscreen the player fills the tab and a double-click on the background enters it
+- [ ] Open the player when idle, where it must stay closed although the computer is idle: SoundCloud behind another tab; its window minimized; its window completely covered by another; its window on a desktop not in view; on a single screen, its window in sight with another window in front of it (also another program's). Where it opens: its window in front; with a second screen attached, also from a window in sight without the focus
+- [ ] Just after the player opened on its own: moving the mouse, a click or a key within 5 seconds closes it (Space does not pause) and it stays closed for the chosen time; left alone it stays; after 5 seconds the first key only shows the controls, the next one acts
+- [ ] Clock: turn it on in the Visuals panel; 12 and 24-hour, each position (top bar, above the title, large while the controls are faded), size; a click on the clock switches the format
+- [ ] With the player opened on its own, reload the page (Cmd/Ctrl+R) in its window: the tab goes back to its original window. Reload the extension instead: the same, with the player still showing in the tab
+- [ ] macOS: with the SoundCloud window fullscreen in its own Space (or on another desktop) and another app in front, let the player open on its own, then press Esc: the screen slides to the SoundCloud window, with its tab back in place and selected
+- [ ] In the fullscreen player, Visuals → Background → Image → choose a file: the file dialog may end fullscreen, but the player stays open, the image is saved, and a double-click on the background returns to fullscreen
 
 ## Pre-submit checklist
 
-- [ ] `./scripts/pack.sh` succeeds and zip opens cleanly; it contains `content/player/*.js` and `popup/player-image.js`, and no `scripts/`, fixtures or screenshots
+- [ ] `./scripts/pack.sh` succeeds and zip opens cleanly; it contains `content/player/*.js` (with `image-file.js`), and no `scripts/`, fixtures or screenshots
 - [ ] `npm test` and `npm run test:browser` pass
 - [ ] Icons appear on `chrome://extensions` after Load unpacked
 - [ ] Enlarged layout, enlarged queue, and accent hero backdrop work on main SoundCloud UI

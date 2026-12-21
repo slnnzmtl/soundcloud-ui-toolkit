@@ -507,6 +507,13 @@
     playerDim: Object.freeze([0, 100]),
     playerScale: Object.freeze([75, 200]),
   });
+  /** Standalone player clock: 12/24-hour or the system's choice, and where it shows. */
+  const PLAYER_CLOCK_FORMATS = Object.freeze(["auto", "12", "24"]);
+  const PLAYER_CLOCK_POSITIONS = Object.freeze(["bar", "title", "idle"]);
+  /** [min, max] of the clock size, in percent. */
+  const PLAYER_CLOCK_SCALE_RANGE = Object.freeze([75, 150]);
+  /** Minutes without input, while music plays, before the player opens on its own (0.25 = 15 seconds). */
+  const PLAYER_AUTO_OPEN_DELAYS = Object.freeze([0.25, 1, 2, 5, 10, 15, 30]);
   /** Local-only key for the user's imported still (never in sync/page cache). */
   const PLAYER_IMAGE_KEY = "scxPlayerImage";
 
@@ -530,11 +537,18 @@
     playerKeepControls: false,
     playerBackground: "glow",
     playerColors: "cover",
-    playerMotion: "drift",
+    playerMotion: "contours",
     playerSpeed: 1,
     playerIntensity: 60,
     playerDim: 45,
     playerScale: 100,
+    playerClock: false,
+    playerClockFormat: "auto",
+    playerClockPosition: "title",
+    playerClockScale: 100,
+    playerClockSeconds: false,
+    playerAutoOpen: false,
+    playerAutoOpenDelay: 5,
   });
 
   /** Visual player keys restored by "Reset visuals" (excludes playerEnabled). */
@@ -547,6 +561,18 @@
     "playerDim",
     "playerScale",
   ]);
+
+  /** Clock settings: kept apart from the visuals, so "Reset" leaves them alone. */
+  const PLAYER_CLOCK_KEYS = Object.freeze([
+    "playerClock",
+    "playerClockFormat",
+    "playerClockPosition",
+    "playerClockScale",
+    "playerClockSeconds",
+  ]);
+
+  /** Opening the player on its own when idle: also apart from the visuals. */
+  const PLAYER_AUTO_OPEN_KEYS = Object.freeze(["playerAutoOpen", "playerAutoOpenDelay"]);
 
   /** Setting key → layout class. Boolean coerce/persist/dirty-check and content toggles share this. */
   const FEATURE_CLASS_BY_SETTING = Object.freeze({
@@ -597,6 +623,12 @@
     PLAYER_MOTION_LABELS,
     PLAYER_RANGES,
     PLAYER_VISUAL_KEYS,
+    PLAYER_CLOCK_FORMATS,
+    PLAYER_CLOCK_POSITIONS,
+    PLAYER_CLOCK_SCALE_RANGE,
+    PLAYER_CLOCK_KEYS,
+    PLAYER_AUTO_OPEN_DELAYS,
+    PLAYER_AUTO_OPEN_KEYS,
     PLAYER_IMAGE_KEY,
   });
 })(typeof globalThis !== "undefined" ? globalThis : self);

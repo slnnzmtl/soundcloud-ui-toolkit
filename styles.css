@@ -215,22 +215,51 @@ html.scx-enabled ::-webkit-scrollbar-thumb:hover {
 }
 
 /* Full width — html.scx-enabled.scx-full-width
- * Sidebar/hero band tokens; classic listen hero sizing uses 1800px below
- * while iframe-player.css grid stays at 1200px until intentionally aligned. */
+ * Layout tokens, shared with iframe-player.css (same document):
+ *   --scx-max-width         cap on the page, header and player bar
+ *   --scx-sidebar-width     right column, and the cover above it
+ *   --scx-hero-band-height  listen/playlist hero band
+ * Large screens scale the hero and sidebar before they widen the page: a
+ * wider main column only stretches single-line rows. The top tier keeps
+ * playlist track rows near 1200px. */
 html.scx-enabled.scx-full-width {
+  --scx-max-width: 1800px;
   --scx-sidebar-width: 420px;
   --scx-hero-band-height: 484px;
+  --scx-tiles-per-row: 6;
+}
+
+@media (min-width: 1600px) {
+  html.scx-enabled.scx-full-width {
+    --scx-tiles-per-row: 7;
+  }
+}
+
+@media (min-width: 2000px) {
+  html.scx-enabled.scx-full-width {
+    --scx-sidebar-width: 480px;
+    --scx-hero-band-height: 540px;
+    --scx-tiles-per-row: 8;
+  }
+}
+
+@media (min-width: 2400px) {
+  html.scx-enabled.scx-full-width {
+    --scx-max-width: 2000px;
+    --scx-sidebar-width: 540px;
+    --scx-hero-band-height: 600px;
+  }
 }
 
 html.scx-enabled.scx-full-width .l-container,
 html.scx-enabled.scx-full-width main#main {
   width: 100% !important;
-  max-width: 1800px !important;
+  max-width: var(--scx-max-width) !important;
 }
 
 html.scx-enabled.scx-full-width .l-fixed-top-one-column > .l-top {
   width: 100% !important;
-  max-width: 1800px !important;
+  max-width: var(--scx-max-width) !important;
 }
 
 html.scx-enabled.scx-full-width .profileHeader {
@@ -243,7 +272,7 @@ html.scx-enabled.scx-full-width .profileHeaderBackground__visual {
 
 html.scx-enabled.scx-full-width .dropbar {
   width: 100% !important;
-  max-width: 1800px !important;
+  max-width: var(--scx-max-width) !important;
 }
 
 html.scx-enabled.scx-full-width .spotlightUpsellBanner__background {
@@ -364,7 +393,7 @@ html.scx-enabled.scx-full-width .sound__content {
 
 html.scx-enabled.scx-full-width .collection.m-overview .badgeList__item,
 html.scx-enabled.scx-full-width .playHistory .badgeList__item {
-  width: calc(100% / 6 - 16px) !important;
+  width: calc(100% / var(--scx-tiles-per-row) - 16px) !important;
 }
 
 
@@ -372,12 +401,6 @@ html.scx-enabled.scx-full-width .playHistory .badgeList__item {
   html.scx-enabled.scx-full-width .tileGallery__sliderPanel:not(:has(.artistConnectItem)) {
     max-height: 270px !important;
   }
-}
-
-html.scx-enabled.scx-full-width
-  .tileGallery__sliderPanel:not(:has(.artistConnectItem))
-  .tileGallery__sliderPanelInner {
-  /* max-width: 100% !important; */
 }
 
 /* "View all" overlay — SC uses top: -10px sized for default tiles */
@@ -438,6 +461,15 @@ html.scx-enabled.scx-hide-artist-tools .homeCreditTracker,
 html.scx-enabled.scx-hide-artist-tools .quotaMeterWrapper,
 html.scx-enabled.scx-hide-artist-tools
   .announcement-wrapper__alert:has(a[href*="checkout.soundcloud.com/artist"]),
+/* The bar that sells a plan ("Reactivate Artist Pro… Upgrade"), whatever page its button leads to. */
+html.scx-enabled.scx-hide-artist-tools
+  .announcement-wrapper__alert:has(
+    a[href*="checkout.soundcloud.com"],
+    a[href*="artist-pro" i],
+    a[href*="/artists/pro" i],
+    a[href*="upgrade" i],
+    a[href*="/you/subscriptions"]
+  ),
 html.scx-enabled.scx-hide-artist-tools
   .l-user-sidebar-right
   .sidebarModule:has([src*="credit-tracker"], [href*="credit-tracker"]),

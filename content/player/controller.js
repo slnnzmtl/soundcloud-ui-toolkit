@@ -51,6 +51,15 @@
     return S.sanitizePlayerSettings(out);
   }
 
+  function pickClock(settings) {
+    const S = settingsApi();
+    const out = {};
+    for (const key of S.PLAYER_CLOCK_KEYS) {
+      out[key] = settings[key];
+    }
+    return S.sanitizeClockSettings(out);
+  }
+
   function sameVisual(a, b) {
     const S = settingsApi();
     return S.PLAYER_VISUAL_KEYS.every((key) => a[key] === b[key]);
@@ -103,6 +112,12 @@
         event.preventDefault();
         event.stopPropagation();
         openPlayer();
+        // Opened by hand: straight into fullscreen, with no browser bars. The
+        // click allows it; without one (a scripted click) the player fills the tab.
+        const activation = view.navigator.userActivation;
+        if (session && (!activation || activation.isActive)) {
+          session.enterFullscreen();
+        }
       });
       return button;
     }
@@ -117,6 +132,13 @@
     }
 
     function placeLauncher() {
+      // The button is its own setting: idle opening keeps the player without it.
+      if (!latest || !latest.playerEnabled) {
+        if (launcher) {
+          removeLauncher();
+        }
+        return;
+      }
       if (!adapter) {
         return;
       }
@@ -270,7 +292,7 @@
 
     /** The inline slider is part of the enhanced bar; the default bar keeps its popup. */
     function placeBarVolume() {
-      if (!latest || !latest.enhancedPlayerBar) {
+      if (!latest || !latest.enhancedPlayerBar || !latest.playerEnabled) {
         removeBarVolume();
         return;
       }
@@ -353,6 +375,337 @@
     }
 
     // -------------------------------------------------------------------------
+    // Opening on its own after a while without input, while music plays
+
+    // Not "scroll": pages scroll on their own; a person's scrolling arrives as wheel, keys or a drag.
+    const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"];
+    const ACTIVITY_OPTIONS = { capture: true, passive: true };
+    let idleWatching = false;
+    let idleTimer = 0;
+    let lastActivity = 0;
+
+    function markActive() {
+      lastActivity = view.performance.now();
+    }
+
+    // Chrome also sends pointermove for a cursor at rest whenever the page
+    // under it changes (SoundCloud's progress bar does every second): only a
+    // move to a new place on the screen is the person's.
+    let lastPointer = null;
+    function onPointerMove(event) {
+      const moved = !lastPointer || lastPointer.x !== event.screenX || lastPointer.y !== event.screenY;
+      lastPointer = { x: event.screenX, y: event.screenY };
+      if (moved) {
+        markActive();
+      }
+    }
+
+    /** One minute; tests shorten it through __scxPlayer.autoOpenMinuteMs. */
+    function minuteMs() {
+      return NS.autoOpenMinuteMs > 0 ? NS.autoOpenMinuteMs : 60000;
+    }
+
+    // An auto-opened player fills the screen. A page can't go fullscreen
+    // without a click, so the extension moves the tab into a fullscreen window
+    // of its own with no browser bars (or fullscreens the window, for its only
+    // tab), and puts everything back when the player closes.
+    const PLAYER_WINDOW_MESSAGE = "scx-player-window";
+    /** Whether the whole computer has been idle: { ok, state: "active" | "idle" | "locked" }. */
+    const IDLE_STATE_MESSAGE = "scx-idle-state";
+    const IDLE_REASK_MS = 30000;
+    let idleAsking = false;
+    let idleAskAfter = 0;
+    /** How to put the window back: { state, left, top, width, height } from the background script. */
+    let windowRestore = null;
+
+    const runtimeAtStart = global.chrome && global.chrome.runtime;
+    /** Chrome clears runtime.id in a copy the extension has left behind. */
+    function orphaned() {
+      return Boolean(runtimeAtStart) && !runtimeAtStart.id;
+    }
+
+    function askBackground(message) {
+      return new Promise((resolve) => {
+        const runtime = global.chrome && global.chrome.runtime;
+        if (!runtime || !runtime.id || typeof runtime.sendMessage !== "function") {
+          resolve(null);
+          return;
+        }
+        try {
+          runtime.sendMessage(message, (response) => {
+            void runtime.lastError;
+            resolve(response && typeof response === "object" ? response : null);
+          });
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    function sendWindow(message) {
+      return askBackground({ type: PLAYER_WINDOW_MESSAGE, ...message });
+    }
+
+    function fullscreenWindow() {
+      return sendWindow({ fullscreen: true }).then((response) => {
+        if (!response || !response.ok || !response.previous || typeof response.previous !== "object") {
+          return;
+        }
+        windowRestore = response.previous;
+        if (!session) {
+          // Closed before the window got there.
+          restoreWindow();
+        }
+      });
+    }
+
+    function restoreWindow() {
+      if (!windowRestore) {
+        return;
+      }
+      const restore = windowRestore;
+      windowRestore = null;
+      sendWindow({ fullscreen: false, restore });
+    }
+
+    function checkIdle() {
+      // The extension was reloaded or updated: Chrome leaves this copy running
+      // in the tab, cut off from the extension, so it can't ask whether anyone
+      // is busy elsewhere. It never opens on its own again; the tab's next load
+      // brings the current copy.
+      if (orphaned()) {
+        view.clearInterval(idleTimer);
+        idleTimer = 0;
+        return;
+      }
+      // Idle time only counts while the player is closed and music plays:
+      // pausing or closing the player starts over.
+      if (session || !adapter || !latest || adapter.readSnapshot().playbackState !== "playing") {
+        markActive();
+        return;
+      }
+      // The player opens only where it can be seen: the tab must be the one its
+      // window shows, and some of that window must be in sight on a screen.
+      // Chrome calls the page hidden otherwise (behind another tab, minimized,
+      // completely covered, or on a desktop that is not in view), and time
+      // spent hidden never counts.
+      if (doc.visibilityState !== "visible") {
+        markActive();
+        return;
+      }
+      // Input in this tab starts over.
+      const delayMs = latest.playerAutoOpenDelay * minuteMs();
+      const now = view.performance.now();
+      if (now - lastActivity < delayMs || idleAsking || now < idleAskAfter) {
+        return;
+      }
+      // Chrome knows whether the computer had any input in that time, in any
+      // window or on any screen: open only once it had none.
+      idleAsking = true;
+      askBackground({ type: IDLE_STATE_MESSAGE, seconds: Math.round(delayMs / 1000) }).then((answer) => {
+        idleAsking = false;
+        if (
+          !idleWatching ||
+          session ||
+          destroyed ||
+          doc.visibilityState !== "visible" ||
+          view.performance.now() - lastActivity < delayMs
+        ) {
+          return;
+        }
+        if (answer && answer.ok) {
+          if (answer.state !== "idle") {
+            // In use somewhere (or locked): ask again later rather than every
+            // tick, so the extension's worker can sleep while someone works.
+            idleAskAfter = view.performance.now() + Math.min(IDLE_REASK_MS, delayMs / 4);
+            return;
+          }
+          // In sight, but not the window in front. On a single screen whatever
+          // is in front lies over it or beside it, and the player would open
+          // behind that or take the screen from it: it waits for its window to
+          // come to the front. With several screens a window without the focus
+          // may have a screen to itself, so it opens, unless the browser knows
+          // its own front window lies over this one.
+          if (answer.front === false && (answer.behind || !(view.screen && view.screen.isExtended))) {
+            idleAskAfter = view.performance.now() + Math.min(IDLE_REASK_MS, delayMs / 4);
+            return;
+          }
+        } else if (typeof doc.hasFocus === "function" && !doc.hasFocus()) {
+          // Chrome can't say (no idle permission): only the tab's own quiet
+          // counts, and a window in sight without the focus can't tell whether
+          // someone is busy in another window or on another screen, so it waits.
+          markActive();
+          return;
+        }
+        markActive();
+        // Before the player's own listeners, so it hears each key first.
+        watchArrival();
+        openPlayer();
+        if (session) {
+          const watch = arrival;
+          fullscreenWindow().then(() => startGrace(watch));
+        } else {
+          endArrival();
+        }
+      });
+    }
+
+    // Nobody's input says whether they are away or only reading. So input just
+    // after the player opened on its own means someone was there all along: it
+    // closes and gives the screen back. (The idle time then starts over, so it
+    // stays closed for at least the chosen delay.) Once it has been up for
+    // longer, the first key only shows the controls: it was pressed to wake the
+    // screen, or meant for the program that had the keyboard before.
+    const ARRIVAL_GRACE_MS = 5000;
+    const ARRIVAL_POLL_MS = 1000;
+    /** A nudged desk moves the mouse a little; a hand moves it further. */
+    const ARRIVAL_MOVE_PX = 8;
+    /** Keys that follow each other faster than this are one burst of typing. */
+    const TYPING_GAP_MS = 600;
+    const ARRIVAL_KEYS = ["keydown", "keypress", "keyup"];
+    const ARRIVAL_PRESSES = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "touchstart"];
+    const ARRIVAL_EVENTS = [...ARRIVAL_KEYS, ...ARRIVAL_PRESSES, "pointermove", "wheel"];
+    const ARRIVAL_OPTIONS = { capture: true, passive: false };
+    /** { until, from, burst, timer }: until is null while the window is on its way to fullscreen. */
+    let arrival = null;
+
+    function watchArrival() {
+      endArrival();
+      arrival = { until: null, from: null, burst: false, timer: 0 };
+      for (const type of ARRIVAL_EVENTS) {
+        view.addEventListener(type, onArrivalInput, ARRIVAL_OPTIONS);
+      }
+    }
+
+    function endArrival() {
+      if (!arrival) {
+        return;
+      }
+      view.clearTimeout(arrival.timer);
+      arrival = null;
+      for (const type of ARRIVAL_EVENTS) {
+        view.removeEventListener(type, onArrivalInput, ARRIVAL_OPTIONS);
+      }
+    }
+
+    /** The window has arrived: the grace period runs from here. */
+    function startGrace(watch) {
+      if (!watch || watch !== arrival || watch.burst) {
+        return;
+      }
+      const graceMs = NS.autoOpenGraceMs >= 0 ? NS.autoOpenGraceMs : ARRIVAL_GRACE_MS;
+      watch.until = view.performance.now() + graceMs;
+      // Input on another screen or in another program never reaches this page,
+      // but Chrome knows of it. The computer had none for longer than this
+      // before the player opened, so any in the span is new.
+      const poll = () => {
+        if (watch !== arrival || watch.burst || !session || view.performance.now() >= watch.until) {
+          return;
+        }
+        askBackground({ type: IDLE_STATE_MESSAGE, seconds: 15 }).then((answer) => {
+          if (watch !== arrival || watch.burst || !session) {
+            return;
+          }
+          if (answer && answer.ok && answer.state === "active") {
+            endArrival();
+            markActive();
+            session.close("someone-here");
+            return;
+          }
+          watch.timer = view.setTimeout(poll, ARRIVAL_POLL_MS);
+        });
+      };
+      watch.timer = view.setTimeout(poll, ARRIVAL_POLL_MS);
+    }
+
+    /** Swallows what is left of a press or a burst of typing, then stops watching. */
+    function swallowBurst(event) {
+      // The page's own listeners never hear it, so it is counted here.
+      markActive();
+      event.stopImmediatePropagation();
+      if (event.cancelable && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+      }
+      if (!arrival.burst || event.type === "keydown") {
+        arrival.burst = true;
+        view.clearTimeout(arrival.timer);
+        arrival.timer = view.setTimeout(endArrival, TYPING_GAP_MS);
+      }
+    }
+
+    function onArrivalInput(event) {
+      if (!event.isTrusted) {
+        return;
+      }
+      const isKey = ARRIVAL_KEYS.includes(event.type);
+      if (arrival.burst) {
+        if (session && event.type === "keydown" && event.key === "Escape") {
+          endArrival();
+        } else if (isKey || (!session && ARRIVAL_PRESSES.includes(event.type))) {
+          swallowBurst(event);
+        }
+        return;
+      }
+      if (!session) {
+        endArrival();
+        return;
+      }
+      if (event.type === "pointermove") {
+        // The page moves under a cursor at rest while the window goes
+        // fullscreen, and Chrome reports that as a move.
+        if (arrival.until === null) {
+          return;
+        }
+        if (!arrival.from) {
+          arrival.from = { x: event.screenX, y: event.screenY };
+        }
+        const far = Math.hypot(event.screenX - arrival.from.x, event.screenY - arrival.from.y);
+        if (far < ARRIVAL_MOVE_PX) {
+          return;
+        }
+      } else if (!["keydown", "pointerdown", "touchstart", "wheel"].includes(event.type)) {
+        return;
+      }
+      if (arrival.until === null || view.performance.now() < arrival.until) {
+        if (event.type === "pointermove" || event.type === "wheel") {
+          endArrival();
+        } else {
+          swallowBurst(event);
+        }
+        markActive();
+        session.close("someone-here");
+      } else if (event.type === "keydown" && event.key !== "Escape") {
+        swallowBurst(event);
+        session.showControls();
+      } else {
+        // Esc closes as ever, and a hand on the mouse is awake.
+        endArrival();
+      }
+    }
+
+    function syncIdleWatch() {
+      const want = Boolean(
+        !destroyed && latest && latest.enabled && latest.playerAutoOpen
+      );
+      if (want === idleWatching) {
+        return;
+      }
+      idleWatching = want;
+      const method = want ? "addEventListener" : "removeEventListener";
+      for (const type of ACTIVITY_EVENTS) {
+        doc[method](type, markActive, ACTIVITY_OPTIONS);
+      }
+      doc[method]("pointermove", onPointerMove, ACTIVITY_OPTIONS);
+      doc[method]("visibilitychange", markActive);
+      view.clearInterval(idleTimer);
+      idleTimer = 0;
+      if (want) {
+        markActive();
+        idleTimer = view.setInterval(checkIdle, Math.min(2000, minuteMs() / 10));
+      }
+    }
+
+    // -------------------------------------------------------------------------
     // Open / close
 
     function openPlayer() {
@@ -388,7 +741,6 @@
       let missingTimer = null;
       let pendingSeek = null;
       let fsPending = false;
-      let lastFsExit = 0;
       let local = pickVisual(latest);
       let pendingPatch = {};
       let flushTimer = null;
@@ -435,10 +787,14 @@
         labels: { backgrounds: S.PLAYER_BACKGROUND_LABELS, colors: S.PLAYER_COLORS_LABELS, motions: S.PLAYER_MOTION_LABELS },
         onIntent: dispatch,
         onVisualChange,
+        onImageFile,
+        onImageChoosing: () => onImageChoosing(),
+        onImageChosen: () => onImageChosen(),
+        onImageRemove,
         onResetVisuals,
         visualDefaults: pickVisual(S.DEFAULTS),
         onClose: () => close("button"),
-        onToggleFullscreen: toggleFullscreen,
+        onEnterFullscreen: () => enterFullscreen(false),
         onNavigate: (target) => {
           const result = adapter ? adapter.dispatch(target === "artist" ? "open-artist" : "open-track") : "unavailable";
           if (result === "dispatched") {
@@ -467,6 +823,11 @@
           pendingPatch.playerKeepControls = keep;
           flushWrites();
         },
+        onClockChange: (partial) => {
+          Object.assign(pendingPatch, partial);
+          flushWrites();
+        },
+        clockScaleRange: S.PLAYER_CLOCK_SCALE_RANGE,
         audioStatus: () => (closed || lastSnap.playbackState !== "playing" ? null : visuals.audioStatus()),
         onLyricsRetry: () => lyrics.load(lyricsTrack, true),
         onQueueAction,
@@ -504,9 +865,6 @@
         onPulse: ui.pulse,
       });
       ui.setReducedMotion(visuals.isReduced());
-      ui.setFullscreenAvailable(
-        Boolean(doc.fullscreenEnabled && typeof host.requestFullscreen === "function")
-      );
       applyVisualLocal();
       if (local.playerBackground === "image") {
         loadImage();
@@ -907,7 +1265,7 @@
       // --- Visual settings ----------------------------------------------------------
 
       function applyVisualLocal() {
-        ui.setVisualSettings(local, { imageAvailable: imageState.available !== false && imageState.loaded });
+        ui.setVisualSettings(local, imageFacts());
         visuals.setSettings(local);
       }
 
@@ -922,7 +1280,7 @@
         local = next;
         visuals.setSettings(local);
         if (changed.playerBackground || changed.playerColors || changed.playerMotion) {
-          ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
+          ui.setVisualSettings(local, imageFacts());
         }
         if (changed.playerBackground === "image") {
           loadImage();
@@ -940,7 +1298,7 @@
 
       function onResetVisuals() {
         onVisualChange(pickVisual(S.DEFAULTS), true);
-        ui.setVisualSettings(local, { imageAvailable: imageState.loaded });
+        ui.setVisualSettings(local, imageFacts());
       }
 
       function flushWrites() {
@@ -975,6 +1333,7 @@
         setLyrics(settings.playerLyrics === true && settings.playerQueue !== true);
         setQueue(settings.playerQueue === true);
         ui.setKeepControls(settings.playerKeepControls === true);
+        ui.setClock(pickClock(settings));
         const incoming = pickVisual(settings);
         if (sameVisual(incoming, local)) {
           return;
@@ -998,6 +1357,14 @@
       }
 
       // --- Device-local image ---------------------------------------------------------
+
+      /** What the panel knows: an image is shown, or the device is known to have none. */
+      function imageFacts() {
+        return {
+          imageAvailable: imageState.available === true,
+          imageMissing: imageState.loaded && imageState.available === false,
+        };
+      }
 
       function onImageRecord(record) {
         if (closed) {
@@ -1077,6 +1444,31 @@
           });
       }
 
+      /** Stores a file chosen in the Visuals panel and shows it; rejects with a message for the panel. */
+      function onImageFile(file) {
+        const Img = NS.imageFile;
+        if (!Img || !hasChromeStorage()) {
+          return Promise.reject(new Error("Images can't be saved in this tab."));
+        }
+        return Img.prepareImage(file)
+          .then((record) => Img.saveImage(record))
+          .then(
+            // The storage change shows the new image; this picks it.
+            () => onVisualChange({ playerBackground: "image" }, true),
+            (error) => {
+              throw new Error(error instanceof Img.ImageError ? error.message : "This image could not be used.");
+            }
+          );
+      }
+
+      function onImageRemove() {
+        const Img = NS.imageFile;
+        if (!Img || !hasChromeStorage()) {
+          return Promise.resolve();
+        }
+        return Img.removeImage();
+      }
+
       function loadImage() {
         if (imageState.loading || closed) {
           return;
@@ -1134,17 +1526,20 @@
 
       // --- Fullscreen -------------------------------------------------------------
 
-      function toggleFullscreen() {
-        // Runs synchronously inside the click handler (transient activation).
-        if (closed) {
-          return;
-        }
-        if (doc.fullscreenElement === host) {
-          doc.exitFullscreen().catch(() => {});
+      /** Needs transient activation (a click or key press); `quiet` skips the notices; `settled(entered)` is told the outcome. */
+      /** Set on close: puts the focus back where closing left it. */
+      let refocus = () => {};
+
+      function enterFullscreen(quiet, settled = () => {}) {
+        if (closed || doc.fullscreenElement === host) {
+          settled(false);
           return;
         }
         if (!host.isConnected || !doc.fullscreenEnabled || typeof host.requestFullscreen !== "function") {
-          ui.showNotice("Fullscreen isn't available in this tab. The player still fills the tab.");
+          if (!quiet) {
+            ui.showNotice("Fullscreen isn't available in this tab. The player still fills the tab.");
+          }
+          settled(false);
           return;
         }
         let request;
@@ -1153,45 +1548,83 @@
           request = host.requestFullscreen({ navigationUI: "hide" });
         } catch {
           fsPending = false;
-          ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
+          if (!quiet) {
+            ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
+          }
+          settled(false);
           return;
         }
         Promise.resolve(request).then(
           () => {
             fsPending = false;
             if (closed && doc.fullscreenElement === host) {
-              // Closed while the request was in flight.
-              doc.exitFullscreen().catch(() => {});
+              // Closed while the request was in flight: fullscreen arrived on
+              // the closing player and took the focus off the page. Leave it,
+              // then give the focus back to where closing had put it.
+              doc
+                .exitFullscreen()
+                .catch(() => {})
+                .then(refocus);
             }
+            settled(true);
           },
           () => {
             fsPending = false;
-            if (!closed) {
+            settled(false);
+            if (!closed && !quiet) {
               ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
             }
           }
         );
       }
 
+      // The player is a fullscreen view: leaving fullscreen (Esc, the
+      // browser's own exit) closes it, and never leaves it in the tab under
+      // the browser's bars.
+      let inFullscreen = false;
+      let choosingFile = false;
+      let leftForFile = false;
       on(doc, "fullscreenchange", () => {
         const active = doc.fullscreenElement === host;
-        ui.setFullscreen(active);
-        if (!active) {
-          lastFsExit = view.performance.now();
-          if (!closed && !ui.containsFocus()) {
-            ui.focusInitial();
+        const left = inFullscreen && !active;
+        inFullscreen = active;
+        if (left && !closed) {
+          if (choosingFile) {
+            // Chrome leaves fullscreen to show its file dialog: not the
+            // listener's doing, so the player stays, filling the tab.
+            leftForFile = true;
+            return;
           }
+          close("fullscreen-exit");
         }
       });
+
+      /** The Visuals panel is about to open the browser's file dialog. */
+      function onImageChoosing() {
+        choosingFile = true;
+        leftForFile = false;
+      }
+
+      /** The dialog is gone, with a file or without. */
+      function onImageChosen() {
+        const left = leftForFile;
+        choosingFile = false;
+        leftForFile = false;
+        if (!left || closed) {
+          return;
+        }
+        // Back to fullscreen if the browser lets a page do that unasked.
+        enterFullscreen(true, (entered) => {
+          if (!entered && !closed) {
+            ui.showNotice("The file dialog ended fullscreen. Double-click the background to return to it.");
+          }
+        });
+      }
 
       // --- Keyboard (scoped to the open player) --------------------------------------
 
       function handleEscape(event) {
         event.preventDefault();
-        if (doc.fullscreenElement || view.performance.now() - lastFsExit < 250) {
-          // The browser owns this Escape (it exits fullscreen) — never twice.
-          return;
-        }
         if (ui.closeQueueMenu()) {
           return;
         }
@@ -1332,7 +1765,7 @@
         // SoundCloud's own prompts and a switched-off player need the page now;
         // leaving fullscreen is a transition of its own.
         const wasFullscreen = doc.fullscreenElement === host;
-        const instant = wasFullscreen || ["native-prompt", "native-popup", "disabled"].includes(reason);
+        const instant = wasFullscreen || ["native-prompt", "native-popup", "disabled", "fullscreen-exit"].includes(reason);
         if (wasFullscreen) {
           doc.exitFullscreen().catch(() => {});
         }
@@ -1382,6 +1815,7 @@
         if (session === api) {
           session = null;
         }
+        restoreWindow();
         if (reason !== "navigate" && reason !== "native-prompt" && reason !== "native-popup") {
           const target =
             restore.focus && restore.focus.isConnected && restore.focus !== doc.body
@@ -1390,7 +1824,12 @@
                 ? launcher
                 : null;
           if (target && typeof target.focus === "function") {
-            target.focus({ preventScroll: true });
+            refocus = () => {
+              if (target.isConnected) {
+                target.focus({ preventScroll: true });
+              }
+            };
+            refocus();
           }
         }
         void fsPending;
@@ -1400,6 +1839,31 @@
         onSnapshot,
         applySettings,
         close,
+        showControls: () => ui.noteKeyboard(),
+        /** Enters fullscreen quietly; needs a click or key press behind it. */
+        enterFullscreen: () => {
+          if (closed || doc.fullscreenElement === host) {
+            return;
+          }
+          // Hold the entrance on black until the browser's bars are gone and
+          // the page has its new size (or fullscreen was refused).
+          host.setAttribute("data-fs-wait", "");
+          let waiting = true;
+          const reveal = () => {
+            if (waiting) {
+              waiting = false;
+              host.removeAttribute("data-fs-wait");
+            }
+          };
+          view.setTimeout(reveal, 1500);
+          enterFullscreen(true, (entered) => {
+            if (!entered) {
+              reveal();
+              return;
+            }
+            view.requestAnimationFrame(() => view.requestAnimationFrame(reveal));
+          });
+        },
         /** Tests/diagnostics only. */
         debug: () => ({
           generation,
@@ -1418,6 +1882,7 @@
       // Part of the player's own entrance.
       setQueue(latest.playerQueue === true, false);
       ui.setKeepControls(latest.playerKeepControls === true);
+      ui.setClock(pickClock(latest));
       setLyrics(latest.playerLyrics === true && latest.playerQueue !== true, false);
       ui.focusInitial();
       return api;
@@ -1431,7 +1896,9 @@
         return;
       }
       latest = settings;
-      const want = Boolean(settings.enabled && settings.playerEnabled);
+      // The player is wanted for its bar button, or to open on its own when
+      // idle; either one alone keeps it.
+      const want = Boolean(settings.enabled && (settings.playerEnabled || settings.playerAutoOpen));
       if (!want) {
         disable();
         return;
@@ -1440,13 +1907,16 @@
         return;
       }
       ensureAdapter();
+      placeLauncher();
       placeBarVolume();
+      syncIdleWatch();
       if (session) {
         session.applySettings(settings);
       }
     }
 
     function disable() {
+      endArrival();
       if (session) {
         session.close("disabled");
         session = null;
@@ -1457,11 +1927,12 @@
       removeLauncher();
       removeBarVolume();
       dropAdapter();
+      syncIdleWatch();
     }
 
     function destroy() {
-      disable();
       destroyed = true;
+      disable();
     }
 
     return {
@@ -1477,6 +1948,8 @@
         adapterObservers: adapter ? adapter.observerCount() : 0,
         launcher: Boolean(launcher && launcher.isConnected),
         barVolume: Boolean(barVolume && barVolume.isConnected),
+        autoOpen: idleWatching,
+        windowRestore,
       }),
     };
   }

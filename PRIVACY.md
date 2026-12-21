@@ -30,16 +30,28 @@ state (`scxReviewPrompt`: open count for the current version, last prompted
 version, whether the user rated, and the chosen star count) used only to decide
 when to show an optional Chrome Web Store review dialog in the toolbar popup,
 and the last version whose What’s new dialog was handled (`scxWhatsNewSeen`).
+While a tab sits in the window the player opened for itself (Open the player
+when idle), it also holds where that tab came from (`scxPlayerTabs`: Chrome’s
+ids of the tab, its original window and its tab group, its position, whether
+it was pinned, and that window’s size, place and state), so the tab can be put
+back even if its page was reloaded or the extension was updated meanwhile. It
+holds no address, title or content of any tab; an entry is removed when its
+tab goes back, and all of them when the browser starts.
 These values do not sync and are not personal data.
 
 Standalone player: its on/off switch, whether its queue or its lyrics are shown, and visual
 choices (background, motion, speed, intensity and dimming) are stored with the other preferences in
-`chrome.storage.sync`. If you choose your own background image in the popup,
+`chrome.storage.sync`, as is whether it opens on its own when you are idle (and after how
+many minutes). Idle time is measured in the SoundCloud tab, from whether you moved the
+mouse or pressed a key, and, with the optional `idle` permission granted when you turn the
+switch on, by asking Chrome whether the computer had any input at all in that time (Chrome
+answers only active, idle or locked); nothing about that input is kept or sent anywhere. If you choose your own background
+image in the player's Visuals panel,
 the extension stores a resized JPEG copy (`scxPlayerImage`: image data,
 width, height, format) in `chrome.storage.local` on this device only. The file
 name, path and original file are not kept, and the image is never synced,
 sent to SoundCloud, written to the page’s storage or transmitted anywhere.
-Removing it in the popup deletes it.
+Removing it in the player's Visuals panel deletes it.
 
 The player reads the currently playing track’s title, artist, links, artwork
 URL, position and volume from SoundCloud’s own player bar to display them, and
@@ -63,9 +75,8 @@ is sent. LRCLIB is not operated by the extension's authors.
 While the standalone player is open and one of the visuals that follow the beat
 (Contours, Spectrum, Scope or Warp) is running, the extension reads the momentary
 sound levels and waveform of the track playing in that tab, so the visual can
-follow the beat. This happens on your device, frame by frame: the audio is not
-recorded, stored, changed or transmitted. With the Still or Drift motion (Drift
-is the one the player starts with), while playback is paused, while your system
+follow the beat. Contours is the motion the player starts with. This happens on your device, frame by frame: the audio is not
+recorded, stored, changed or transmitted. With the Still or Drift motion, while playback is paused, while your system
 asks for reduced motion, or with the player closed, the sound is not read.
 
 ## Data we do not collect
@@ -85,6 +96,7 @@ asks for reduced motion, or with the player closed, the sound is not read.
 | `webNavigation`            | Detect when that iframe is created or navigated |
 | `https://soundcloud.com/*` | Apply CSS only on SoundCloud |
 | `https://*.sndcdn.com/*` (optional) | Only if granted for Cover matching: read artwork colours for the hero and the standalone player |
+| `idle` (optional)          | Only if "Open the player when idle" is turned on: ask Chrome whether the computer had any input in the chosen time (active, idle or locked), so the player does not open while you work elsewhere, and closes if you turn out to be there just after it opened |
 
 ## Sharing and sale of data
 

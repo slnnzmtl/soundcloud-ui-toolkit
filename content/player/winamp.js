@@ -3,7 +3,7 @@
  *
  * Four painters behind one small interface (canvas, resize, recolor,
  * setAmount, draw, dispose): Contours (the last few seconds of sound as a
- * landscape of ridges that travel inwards, the beats lit), Spectrum (mirrored slim bars with falling peaks),
+ * landscape of ridges that travel inwards, each lit by its bass, mids and treble), Spectrum (mirrored slim bars with falling peaks),
  * Scope (oscilloscope trace that leaps on the beat) and Warp (a ring thrown
  * outwards on every beat, with feedback trails, WebGL 2). `amount` is how far things move, about 0.45 to 1.2.
  *
@@ -21,8 +21,16 @@
 
   const KINDS = Object.freeze(["contours", "spectrum", "scope", "warp"]);
   const MAX_DPR = 2;
-  const WARP_MAX_PIXELS = 2560 * 1440;
-    const TAU = Math.PI * 2;
+  // Contours and Scope are soft, glowing lines: past this they only cost more.
+  const SOFT_MAX_DPR = 1.5;
+  // No canvas is larger than this, however big and dense the screen.
+  const MAX_PIXELS = 2560 * 1440;
+  const TAU = Math.PI * 2;
+
+  /** Canvas pixels per CSS pixel for a w × h surface. */
+  function scaleFor(w, h, ratio, cap = MAX_DPR) {
+    return Math.min(cap, ratio, Math.sqrt(MAX_PIXELS / Math.max(1, w * h)));
+  }
 
   // ---------------------------------------------------------------------------
   // Synthetic signal (pure; smooth in time so nothing flashes)
@@ -73,6 +81,9 @@
   const HIGH_HZ = 16000;
   const WAVE_WINDOW = 1200; // samples shown, about 27 ms
   const SILENCE_GRACE = 2; // seconds before an unreadable source counts as silent
+  const ONSET_HIGH_HZ = 160; // the kick's band: LOW_HZ up to here
+  const ONSET_SEC = 0.13; // how far back a rise of the bass is measured
+  const ONSET_DEAD = 0.03; // per bin: smaller rises are noise, not a hit
 
   function clamp01(v) {
     return Math.min(1, Math.max(0, v));
@@ -125,6 +136,13 @@
     let bass = 0;
     let bassAverage = 0;
     let kick = 0;
+    // Onset: how far each bass bin has risen over the last ONSET_SEC, averaged.
+    // Analyser bytes are decibels, so a kick rises about as far in a loud master
+    // as in a quiet one. Bin by bin, the kick's falling sweep stands out even
+    // over a bassline, and on fast tracks where the last kick has not faded.
+    let onset = 0;
+    let clock = 0;
+    const bassHistory = []; // [seconds, Uint8Array of the bass bins]
 
     function onFrame(event) {
       const d = event.detail;
@@ -150,6 +168,27 @@
       bassAverage += (bass - bassAverage) * (1 - Math.exp(-1.5 * dt));
       const hit = clamp01((bass - bassAverage) * 5);
       kick += (hit - kick) * (1 - Math.exp(-(hit > kick ? 22 : 6) * dt));
+      clock += dt;
+      const perBin = frame.rate / 2 / frame.freq.length;
+      const from = Math.max(1, Math.ceil(LOW_HZ / perBin));
+      const to = Math.max(from, Math.min(frame.freq.length - 1, Math.floor(ONSET_HIGH_HZ / perBin)));
+      const bins = frame.freq.slice(from, to + 1);
+      if (bassHistory.length && bassHistory[0][1].length !== bins.length) {
+        bassHistory.length = 0;
+      }
+      bassHistory.push([clock, bins]);
+      while (bassHistory.length > 2 && clock - bassHistory[0][0] > ONSET_SEC) {
+        bassHistory.shift();
+      }
+      let sum = 0;
+      for (let i = 0; i < bins.length; i += 1) {
+        let low = bins[i];
+        for (const [, past] of bassHistory) {
+          low = Math.min(low, past[i]);
+        }
+        sum += Math.max(0, (bins[i] - low) / 255 - ONSET_DEAD);
+      }
+      onset = sum / bins.length;
       if (peak > 0) {
         heard = true;
         silentFor = 0;
@@ -176,6 +215,7 @@
           sourceId = frame.id;
           heard = false;
           silentFor = 0;
+          bassHistory.length = 0;
         }
         measure(dt);
         live = heard || silentFor < SILENCE_GRACE;
@@ -207,6 +247,8 @@
         return ((value - 128) / 128 / waveRef) * 0.85 * height;
       },
       kick: () => (live ? kick : pulse(t, 2, 3)) * rate,
+      /** Rise of the bass (about 0–0.6); a kick drum reaches about 0.1 or more. */
+      onset: () => (live ? onset : 0.4 * pulse(t, 2, 3)) * rate,
       isLive: () => live,
       dispose() {
         doc.removeEventListener("scx-audio-frame", onFrame);
@@ -287,6 +329,7 @@
 
     return {
       resize(w, h, ratio) {
+        // Hard-edged bars, cheap to fill: as sharp as the screen.
         dpr = Math.min(MAX_DPR, ratio);
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
@@ -352,6 +395,8 @@
     let amount = 1;
     let colors = { main: { r: 255, g: 85, b: 0 }, near: { r: 255, g: 0, b: 85 } };
     let beam = null;
+    let raw = new Float32Array(0);
+    let smoothed = new Float32Array(0);
 
     /** Main colour to its neighbour, fading out at both ends. */
     function paintBeam() {
@@ -367,12 +412,19 @@
     /** Heights across the window, lightly smoothed: the live samples are coarse. */
     function readTrace() {
       const n = Math.max(64, Math.round(width / 6));
-      const raw = Float32Array.from({ length: n + 1 }, (_, i) => signal.wave(i / n));
-      return raw.map((v, i) => {
-        const smooth = (raw[Math.max(0, i - 1)] + 2 * v + raw[Math.min(n, i + 1)]) / 4;
+      if (raw.length !== n + 1) {
+        raw = new Float32Array(n + 1);
+        smoothed = new Float32Array(n + 1);
+      }
+      for (let i = 0; i <= n; i += 1) {
+        raw[i] = signal.wave(i / n);
+      }
+      for (let i = 0; i <= n; i += 1) {
+        const smooth = (raw[Math.max(0, i - 1)] + 2 * raw[i] + raw[Math.min(n, i + 1)]) / 4;
         // The ends settle on the baseline.
-        return smooth * Math.max(0, Math.sin((Math.PI * i) / n)) ** 0.7;
-      });
+        smoothed[i] = smooth * Math.max(0, Math.sin((Math.PI * i) / n)) ** 0.7;
+      }
+      return smoothed;
     }
 
     function trace(samples, scale, alpha, lineWidth) {
@@ -400,7 +452,7 @@
 
     return {
       resize(w, h, ratio) {
-        const dpr = Math.min(MAX_DPR, ratio);
+        const dpr = scaleFor(w, h, ratio, SOFT_MAX_DPR);
         width = w;
         height = h;
         canvas.width = Math.round(w * dpr);
@@ -449,8 +501,11 @@
   /** A row is born every ROW_SEC and lives for CONTOUR_ROWS of them (about three seconds). */
   const ROW_SEC = 1 / 15;
   const CONTOUR_ROWS = 48;
-  const BEAT_ON = 0.55; // kick level that marks a beat
-  const BEAT_OFF = 0.3; // and the level it has to fall below before the next one
+  // A hit is a bass onset, measured against the strongest recent ones.
+  const HIT_FLOOR = 0.06; // the least onset that counts: a bassline alone stays below
+  const PEAK_FALL = 0.6; // per second, how fast the remembered peak fades
+  const LIT_FLOOR = 0.2; // how bright a silent band's stretch of the line still is
+  const GLOW_FROM = 0.45; // bass above this lights the ridge from within
 
   function lobe(x, centre, spread) {
     return Math.exp(-((x - centre) * (x - centre)) / (spread * spread));
@@ -476,9 +531,12 @@
   }
 
   /**
-   * The last few seconds of sound as a landscape. Each row is a moment: it is
+   * The last few seconds of sound as a landscape. It starts empty, and fades
+   * away while the track is paused. Each row is a moment: it is
    * born at the top and bottom edges and travels to the middle, shrinking and
-   * fading. The row born on a beat is lit, so the beats can be counted as they go.
+   * fading. Each stretch of its line is lit by the band that shapes it (bass in
+   * the middle, mids on the shoulders, treble at the sides), so a kick, a clap
+   * and a hi-hat can be told apart as they go.
    */
   function createContours(canvas, signal) {
     const ctx = context2d(canvas);
@@ -486,23 +544,34 @@
     let height = 0;
     let amount = 1;
     let colors = { main: { r: 255, g: 85, b: 0 }, second: { r: 255, g: 178, b: 140 }, near: { r: 255, g: 0, b: 85 } };
-    let rows = []; // newest first: { n, low, mid, high, beat, shape }
+    let tones = bandTones(colors);
+    let rows = []; // newest first: { n, low, mid, high, hit, shape, colors, tones, ink }
     let points = 90;
     const FAINT = 0.02; // rows fainter than this are not drawn
     let born = 0;
     let since = 0; // seconds since the newest row
-    let armed = true;
-    let onBeat = false;
+    let peak = 0; // the strongest recent onset
+    let hit = 0; // the strongest onset since the newest row, as a share of that peak
 
-    function listen() {
-      const kick = signal.kick();
-      if (armed && kick > BEAT_ON) {
-        armed = false;
-        onBeat = true;
-      } else if (kick < BEAT_OFF) {
-        armed = true;
+    /**
+     * Bass, mids and treble each get a colour of their own, lighter as they rise.
+     * On a pale ground they are ink: the bass is the strongest.
+     */
+    function bandTones({ main, second, pale }) {
+      const mix = (a, b, t) => ({ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t });
+      return pale
+        ? { low: main, mid: mix(main, second, 0.5), high: second }
+        : { low: main, mid: second, high: mix(second, { r: 255, g: 255, b: 255 }, 0.6) };
+    }
+
+    function listen(dt) {
+      const rise = signal.onset();
+      peak = Math.max(rise, peak * Math.exp(-PEAK_FALL * dt));
+      if (rise > HIT_FLOOR) {
+        hit = Math.max(hit, rise / peak);
       }
-      return kick;
+      // The ridge's height follows the kick's swell; the onset only lights it.
+      return signal.kick();
     }
 
     /** A row's heights never change once it is born: it only travels and shrinks. */
@@ -512,6 +581,43 @@
         heights[i] = ridgeAt((i / points) * 2 - 1, row);
       }
       return heights;
+    }
+
+    /**
+     * How a row is lit, worked out once: its colours and levels never change,
+     * only how far it has faded, and that is the canvas's alpha when it is drawn.
+     */
+    function ink(row) {
+      const { main, second } = row.colors;
+      const pale = Boolean(row.colors.pale);
+      const floor = pale ? 0.3 : LIT_FLOOR;
+      // A kick the swell missed still lights the bass.
+      const bass = Math.max(row.low, row.hit);
+      const lit = (level) => floor + (1 - floor) * level;
+      // Along the line: treble at the ends, mids on the shoulders, bass in the middle.
+      const stops = [];
+      for (const [at, tone, alpha] of [
+        [0, row.tones.high, lit(row.high) * 0.7],
+        [0.09, row.tones.high, lit(row.high)],
+        [0.225, row.tones.mid, lit(row.mid)],
+        [0.37, row.tones.low, lit(bass)],
+        [0.5, row.tones.low, lit(bass)],
+      ]) {
+        const color = rgba(tone, alpha);
+        stops.push([at, color]);
+        if (at < 0.5) {
+          stops.push([1 - at, color]);
+        }
+      }
+      // A ridge with a kick in it is lit from within.
+      const strength = (bass - GLOW_FROM) / (1 - GLOW_FROM);
+      return {
+        add: pale ? "source-over" : "lighter",
+        stops,
+        glow: bass > GLOW_FROM ? [rgba(second, (pale ? 0.2 : 0.34) * strength), rgba(main, 0)] : null,
+        // A stroke has one width: the loudest band sets it.
+        energy: Math.max(bass, row.mid * 0.7, row.high * 0.5),
+      };
     }
 
     function birth(kick) {
@@ -527,12 +633,17 @@
         low: clamp01(0.3 * band(0, 2) + 0.85 * kick),
         mid: band(4, 7),
         high: band(8, 11),
-        beat: onBeat,
+        hit,
+        // A row keeps the colours of the track it was born in: when the track
+        // changes, its trail stays as it was and only new rows are recoloured.
+        colors,
+        tones,
       };
       row.shape = shape(row);
+      row.ink = ink(row);
       rows.unshift(row);
       born += 1;
-      onBeat = false;
+      hit = 0;
       rows.length = Math.min(rows.length, CONTOUR_ROWS + 1);
     }
 
@@ -541,14 +652,13 @@
       if (!rows.length) {
         return;
       }
-      const pale = Boolean(colors.pale);
-      const add = pale ? "source-over" : "lighter";
       const small = width < 700;
       const cx = width / 2;
       const cy = height / 2;
       const lift = 0.6 + 0.4 * amount;
       const step = since / ROW_SEC;
-      const { main, near, second } = colors;
+      // Pausing fades the whole landscape out as playback comes to rest.
+      const presence = clamp01(signal.rate());
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       for (const side of [1, -1]) {
@@ -564,63 +674,60 @@
           const base = cy + (side * height * 0.46) / z;
           const reach = ((side * height * 0.25) / z) * grow * lift;
           const spread = width * 0.72 * (1 - 0.28 * u);
-          const fade = (1 - u) ** 1.6 * grow * (side > 0 ? 1 : 0.6);
+          const fade = (1 - u) ** 1.6 * grow * (side > 0 ? 1 : 0.6) * presence;
           if (fade < FAINT) {
             continue;
           }
           // Far rows are small: every second point is enough.
           const skip = u > 0.45 ? 2 : 1;
           const heights = row.shape;
-          const trace = () => {
-            ctx.beginPath();
-            for (let i = 0; i <= points; i += skip) {
-              const X = cx + ((i / points) * 2 - 1) * spread;
-              const Y = base - reach * heights[i];
-              if (i) {
-                ctx.lineTo(X, Y);
-              } else {
-                ctx.moveTo(X, Y);
-              }
+          const { add, stops, glow, energy } = row.ink;
+          // The ridge line is built once: stroked as it is, and closed along its foot to be filled.
+          const line = new Path2D();
+          for (let i = 0; i <= points; i += skip) {
+            const X = cx + ((i / points) * 2 - 1) * spread;
+            const Y = base - reach * heights[i];
+            if (i) {
+              line.lineTo(X, Y);
+            } else {
+              line.moveTo(X, Y);
             }
-          };
-          trace();
-          ctx.lineTo(cx + spread, base + side);
-          ctx.lineTo(cx - spread, base + side);
-          ctx.closePath();
+          }
+          const area = new Path2D(line);
+          area.lineTo(cx + spread, base + side);
+          area.lineTo(cx - spread, base + side);
+          area.closePath();
           // Hide what lies behind without darkening the background.
           ctx.globalCompositeOperation = "destination-out";
           ctx.globalAlpha = 1;
           ctx.fillStyle = "#000";
-          ctx.fill();
+          ctx.fill(area);
           ctx.globalCompositeOperation = add;
-          if (row.beat) {
-            // The beat's own ridge is lit from within, less as it recedes.
-            const glow = ctx.createLinearGradient(0, base - reach, 0, base);
-            glow.addColorStop(0, rgba(second, (pale ? 0.2 : 0.34) * fade));
-            glow.addColorStop(1, rgba(main, 0));
-            ctx.fillStyle = glow;
-            ctx.fill();
-            ctx.strokeStyle = rgba(second, fade);
-            ctx.lineWidth = (small ? 1.6 : 2.6) / Math.sqrt(z);
-          } else {
-            const tone = {
-              r: main.r + (near.r - main.r) * u,
-              g: main.g + (near.g - main.g) * u,
-              b: main.b + (near.b - main.b) * u,
-            };
-            ctx.strokeStyle = rgba(tone, fade * (pale ? 0.7 : 0.62));
-            ctx.lineWidth = 1.1;
+          // Everything the row is lit with fades as it recedes.
+          ctx.globalAlpha = fade;
+          if (glow) {
+            const within = ctx.createLinearGradient(0, base - reach, 0, base);
+            within.addColorStop(0, glow[0]);
+            within.addColorStop(1, glow[1]);
+            ctx.fillStyle = within;
+            ctx.fill(area);
           }
-          trace();
-          ctx.stroke();
+          const light = ctx.createLinearGradient(cx - spread, 0, cx + spread, 0);
+          for (let i = 0; i < stops.length; i += 1) {
+            light.addColorStop(stops[i][0], stops[i][1]);
+          }
+          ctx.strokeStyle = light;
+          ctx.lineWidth = Math.max(0.9, (1 + (small ? 0.6 : 1.6) * energy) / Math.sqrt(z));
+          ctx.stroke(line);
         }
       }
+      ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
     }
 
     return {
       resize(w, h, ratio) {
-        const dpr = Math.min(MAX_DPR, ratio);
+        const dpr = scaleFor(w, h, ratio, SOFT_MAX_DPR);
         width = w;
         height = h;
         canvas.width = Math.round(w * dpr);
@@ -637,28 +744,28 @@
       },
       recolor(next) {
         colors = next;
+        tones = bandTones(next);
       },
       setAmount(next) {
         amount = next;
       },
-      /** Opens on a full trail of the stand-in beat instead of an empty screen. */
+      /** Opens empty: the landscape is only ever made of sound that has played. */
       prime() {
-        if (!rows.length) {
-          for (let i = 0; i < CONTOUR_ROWS; i += 1) {
-            signal.skip(ROW_SEC);
-            birth(listen());
-          }
-        }
         paint();
       },
       draw(dt) {
         signal.update(dt);
-        const kick = listen();
+        const kick = listen(dt * signal.rate());
         // Rows travel at the motion's pace, so pausing lets them settle.
         since += dt * signal.rate();
         while (since >= ROW_SEC) {
           since -= ROW_SEC;
           birth(kick);
+        }
+        if (signal.rate() <= 0) {
+          // Paused and faded out: playback starts again from an empty screen.
+          rows = [];
+          since = 0;
         }
         paint();
       },
@@ -869,7 +976,7 @@ void main() {
 
     return {
       resize(w, h, ratio) {
-        const scale = Math.min(MAX_DPR, ratio, Math.sqrt(WARP_MAX_PIXELS / (w * h)));
+        const scale = scaleFor(w, h, ratio);
         canvas.width = Math.max(1, Math.round(w * scale));
         canvas.height = Math.max(1, Math.round(h * scale));
         releaseTargets();

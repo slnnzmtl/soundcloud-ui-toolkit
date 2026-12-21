@@ -38,9 +38,25 @@ async function load(page, index = 0, play = true) {
   await page.waitForFunction(() => !document.querySelector("[data-scx-player-launcher]").disabled);
 }
 
+// A real click on the launcher, with fullscreen refused as a browser may: the
+// player fills the tab. (The fullscreen tests click it with fullscreen allowed.)
+async function clickLauncher(page) {
+  await page.evaluate(() => {
+    window.__realFullscreen ??= Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("refused in tests"));
+  });
+  try {
+    await page.click("[data-scx-player-launcher]");
+  } finally {
+    await page.evaluate(() => {
+      Element.prototype.requestFullscreen = window.__realFullscreen;
+    });
+  }
+}
+
 async function openPlayer(page, index = 0) {
   await load(page, index);
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"));
 }
 
@@ -334,7 +350,7 @@ test("volume writes through the native slider and survives close and reopen", as
   assert.ok(Math.abs(v - 0.4) <= 0.03, `volume ${v}`);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await page.waitForFunction(() => document.getElementById("scx-player-host"));
   const shown = await inPlayer(page, (root) => Number(root.querySelector('input[aria-label="Volume"]').value));
   assert.ok(Math.abs(shown - 40) <= 3, `shown ${shown}`);
@@ -743,7 +759,7 @@ test("20 open/close cycles leave no nodes, timers, observers or animations behin
     observers: window.__scxPlayer.controller.debug().adapterObservers,
   }));
   for (let i = 0; i < 20; i += 1) {
-    await page.click("[data-scx-player-launcher]");
+    await clickLauncher(page);
     await page.waitForFunction(() => document.getElementById("scx-player-host"));
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.getElementById("scx-player-host"));
@@ -777,32 +793,457 @@ test("no animation frames or artwork requests while closed", async (t) => {
   noErrors(errors);
 });
 
-test("fullscreen denial is reported and close works during fullscreen", async (t) => {
+test("a real click on the launcher opens the player in fullscreen; a denial is silent", async (t) => {
   const { page, errors } = await setup(t);
-  await openPlayer(page, 0);
+  await load(page, 0);
   await page.evaluate(() => {
-    Element.prototype.requestFullscreen = function () {
+    window.__fsRequests = [];
+    Element.prototype.requestFullscreen = function (options) {
+      window.__fsRequests.push([this.id, options?.navigationUI, navigator.userActivation.isActive]);
       return Promise.reject(new TypeError("denied"));
     };
   });
-  await inPlayer(page, (root) => root.querySelector('[aria-label="Enter fullscreen"]').click());
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"));
+  assert.deepEqual(await page.evaluate(() => window.__fsRequests), [["scx-player-host", "hide", true]]);
+  // Refused: the entrance is not held back.
+  await page.waitForFunction(() => !document.getElementById("scx-player-host").hasAttribute("data-fs-wait"));
   await page.waitForTimeout(150);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".notice").textContent), "", "no notice when it is refused");
+  noErrors(errors);
+});
+
+test("leaving fullscreen closes the player, and so does its close button; there is no fullscreen button", async (t) => {
+  const { page, errors } = await setup(t);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  await load(page, 0);
+  // A real click: real fullscreen. Until it is reached the entrance waits on
+  // black at its first frame, then plays.
+  await page.evaluate(() => {
+    const real = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = function (...args) {
+      window.__held = [this.hasAttribute("data-fs-wait"), getComputedStyle(this).backgroundColor];
+      Element.prototype.requestFullscreen = real;
+      return real.apply(this, args);
+    };
+  });
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.fullscreenElement?.id === "scx-player-host");
+  assert.deepEqual(await page.evaluate(() => window.__held), [true, "rgb(0, 0, 0)"]);
+  await page.waitForFunction(() => !document.getElementById("scx-player-host").hasAttribute("data-fs-wait"));
+  await until(page, (root) => Number(getComputedStyle(root.querySelector(".player")).opacity) === 1);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll('[aria-label*="fullscreen" i]').length), 0);
+  // Fullscreen ends (Esc in a real browser): the player never stays in the tab.
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+  // Escape closes it in one press, fullscreen with it.
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.fullscreenElement?.id === "scx-player-host");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host") && !document.fullscreenElement);
+  // And the close button.
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.fullscreenElement?.id === "scx-player-host");
+  await inPlayer(page, (root) => root.querySelector('[aria-label="Close standalone player"]').click());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host") && !document.fullscreenElement);
+  assert.equal(await isOpen(), false);
+  noErrors(errors);
+});
+
+test("out of fullscreen, a double click on empty background enters it, but not on the cover or text", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.evaluate(() => {
+    window.__fsCalls = 0;
+    Element.prototype.requestFullscreen = function () {
+      window.__fsCalls += 1;
+      return Promise.reject(new TypeError("denied"));
+    };
+  });
+  const centre = (selector) =>
+    inPlayer(page, (root, _h, sel) => {
+      const r = root.querySelector(sel).getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    }, selector);
+  for (const selector of [".art", "#scx-player-title"]) {
+    const [x, y] = await centre(selector);
+    await page.mouse.dblclick(x, y);
+  }
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.__fsCalls), 0);
+  const size = page.viewportSize();
+  await page.mouse.dblclick(24, size.height - 24);
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => window.__fsCalls), 1, "empty background enters fullscreen");
   const notice = await inPlayer(page, (root) => root.querySelector(".notice").textContent);
   assert.ok(notice.length > 0, "a notice explains the denial");
-  assert.ok(await page.evaluate(() => Boolean(document.getElementById("scx-player-host"))));
-  // Real fullscreen: close from inside it.
-  await page.evaluate(() => {
-    delete Element.prototype.requestFullscreen;
-  });
-  await inPlayer(page, (root) => root.querySelector('[aria-label="Enter fullscreen"]').click());
-  await page.waitForTimeout(300);
-  const fs = await page.evaluate(() => document.fullscreenElement?.id || null);
-  await inPlayer(page, (root) => root.querySelector('[aria-label="Close standalone player"]').click());
-  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
-  await page.waitForTimeout(200);
-  assert.equal(await page.evaluate(() => document.fullscreenElement), null);
-  t.diagnostic(`headless fullscreenElement after request: ${fs}`);
+  assert.ok(await page.evaluate(() => Boolean(document.getElementById("scx-player-host"))), "and the player stays open");
   noErrors(errors);
+});
+
+test("idle opening works with the bar button off; turning both off ends it", async (t) => {
+  const { page, errors } = await setup(t);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  const set = (values) =>
+    page.evaluate((values) => {
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, ...values } });
+    }, values);
+  await load(page, 0, false);
+  await page.evaluate(() => {
+    window.__scxPlayer.autoOpenMinuteMs = 400;
+    window.__stub.idleState = "idle";
+  });
+  await set({ playerEnabled: false, playerAutoOpen: true, playerAutoOpenDelay: 2 });
+  await page.waitForFunction(() => window.__scxPlayer.controller.debug().autoOpen);
+  // No button in the bar, and no bar volume either: those belong to the button.
+  assert.equal(await page.locator("[data-scx-player-launcher]").count(), 0);
+  assert.equal(await page.locator("[data-scx-bar-volume]").count(), 0);
+  await page.evaluate(() => window.sim.toggle());
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
+    timeout: 4000,
+  });
+  // It closes as usual, and the bar still has no button.
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  assert.equal(await page.locator("[data-scx-player-launcher]").count(), 0);
+  // The button comes back on its own switch.
+  await set({ playerEnabled: true });
+  await page.waitForSelector("[data-scx-player-launcher]");
+  await set({ playerEnabled: false });
+  await page.waitForFunction(() => !document.querySelector("[data-scx-player-launcher]"));
+  // Both off: nothing watches, nothing is left on the page.
+  await set({ playerAutoOpen: false });
+  await page.waitForFunction(() => !window.__scxPlayer.controller.debug().autoOpen);
+  assert.equal((await debug(page)).adapterObservers, 0);
+  await page.waitForTimeout(1600);
+  assert.equal(await isOpen(), false);
+  noErrors(errors);
+});
+
+async function openWhenIdle(page, graceMs, { idleState = "idle" } = {}) {
+  await load(page, 0, false);
+  await page.evaluate(
+    ([grace, state]) => {
+      window.__scxPlayer.autoOpenMinuteMs = 400;
+      window.__scxPlayer.autoOpenGraceMs = grace;
+      window.__stub.idleState = state;
+      // What SoundCloud's page would see of the person's keys and clicks.
+      window.__leaked = [];
+      for (const type of ["keydown", "keyup", "click"]) {
+        window.addEventListener(type, (event) => event.isTrusted && window.__leaked.push(event.key || type));
+      }
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
+      window.sim.toggle();
+    },
+    [graceMs, idleState]
+  );
+  await page.waitForFunction(() => window.__scxPlayer.controller.debug().windowRestore, null, { timeout: 4000 });
+  await page.waitForTimeout(100);
+}
+const playerClosed = (page) => page.waitForFunction(() => !window.__scxPlayer.controller.isOpen(), null, { timeout: 2000 });
+const playing = (page) => page.evaluate(() => window.sim.playing);
+
+test("input right after the player opened on its own closes it, and it waits the whole delay again", async (t) => {
+  const inputs = {
+    mouse: async (page) => {
+      await page.mouse.move(200, 200);
+      assert.equal(await page.evaluate(() => window.__scxPlayer.controller.isOpen()), true, "a cursor at rest");
+      await page.mouse.move(204, 202);
+      assert.equal(await page.evaluate(() => window.__scxPlayer.controller.isOpen()), true, "a nudge");
+      await page.mouse.move(260, 240);
+    },
+    click: async (page) => page.mouse.down(),
+    wheel: async (page) => page.mouse.wheel(0, 40),
+    space: async (page) => page.keyboard.press("Space"),
+    typing: async (page) => page.keyboard.type("hello all", { delay: 40 }),
+    escape: async (page) => page.keyboard.press("Escape"),
+    elsewhere: async (page) => page.evaluate(() => (window.__stub.idleState = "active")),
+  };
+  for (const [name, act] of Object.entries(inputs)) {
+    const { page, errors } = await setup(t);
+    await openWhenIdle(page, 5000);
+    await act(page);
+    await playerClosed(page);
+    if (name === "click") {
+      await page.mouse.up();
+    }
+    // Nothing of it reaches SoundCloud's page: no pause, no shortcut, no click.
+    assert.equal(await playing(page), true, name);
+    assert.deepEqual(await page.evaluate(() => window.__leaked), [], name);
+    // The window is put back.
+    assert.equal(await page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-player-window").at(-1).fullscreen), false, name);
+    // Blocked for the chosen delay (0.8 s here), then it may open again.
+    await page.evaluate(() => (window.__stub.idleState = "idle"));
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__scxPlayer.controller.isOpen()), false, name);
+    if (name === "space") {
+      await page.waitForFunction(() => window.__scxPlayer.controller.isOpen(), null, { timeout: 4000 });
+    }
+    noErrors(errors);
+    await page.close();
+  }
+});
+
+test("after the first seconds the first key only wakes an auto-opened player", async (t) => {
+  const { page, errors } = await setup(t);
+  const isOpen = () => page.evaluate(() => window.__scxPlayer.controller.isOpen());
+  await openWhenIdle(page, 0);
+  // Typing meant for another program: spaces in it do not pause.
+  await page.keyboard.type("a b c", { delay: 60 });
+  assert.equal(await isOpen(), true);
+  assert.equal(await playing(page), true);
+  // A press of its own works as ever.
+  await page.waitForTimeout(800);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => !window.sim.playing);
+  await page.keyboard.press("Escape");
+  await playerClosed(page);
+  noErrors(errors);
+});
+
+test("Escape as the first key closes an auto-opened player; the mouse wakes it", async (t) => {
+  const first = await setup(t);
+  await openWhenIdle(first.page, 0);
+  await first.page.keyboard.press("Escape");
+  await playerClosed(first.page);
+  noErrors(first.errors);
+  await first.page.close();
+
+  const { page, errors } = await setup(t);
+  await openWhenIdle(page, 0);
+  await page.mouse.move(200, 200);
+  await page.mouse.move(400, 300);
+  assert.equal(await page.evaluate(() => window.__scxPlayer.controller.isOpen()), true);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => !window.sim.playing);
+  noErrors(errors);
+});
+
+test("a player opened from its button takes the first key and mouse as ever", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const before = await playing(page);
+  await page.mouse.move(200, 200);
+  await page.mouse.move(400, 300);
+  await page.keyboard.press("Space");
+  await page.waitForFunction((was) => window.sim.playing !== was, before);
+  assert.equal(await page.evaluate(() => window.__scxPlayer.controller.isOpen()), true);
+  noErrors(errors);
+});
+
+test("the player opens on its own after the idle time, only while music plays", async (t) => {
+  const { page, errors } = await setup(t);
+  // The first seconds, when input closes it, have a test of their own.
+  await page.evaluate(() => (window.__scxPlayer.autoOpenGraceMs = 0));
+  const setAutoOpen = (on) =>
+    page.evaluate((value) => {
+      // One "minute" lasts 400 ms here, so two of them are 0.8 s.
+      window.__scxPlayer.autoOpenMinuteMs = 400;
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: value, playerAutoOpenDelay: 2 } });
+    }, on);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  await load(page, 0, false);
+  await setAutoOpen(true);
+  await page.waitForFunction(() => window.__scxPlayer.controller.debug().autoOpen);
+  // Paused: no idle time counts.
+  await page.waitForTimeout(1300);
+  assert.equal(await isOpen(), false);
+  // Playing, but the mouse keeps moving.
+  await page.evaluate(() => window.sim.toggle());
+  for (let i = 0; i < 14; i += 1) {
+    await page.mouse.move(100 + i * 10, 300);
+    await page.waitForTimeout(100);
+  }
+  assert.equal(await isOpen(), false);
+  // Quiet here, but busy in another window or on another desktop: it waits.
+  await page.evaluate(() => (window.__stub.idleState = "active"));
+  await page.waitForTimeout(1600);
+  assert.equal(await isOpen(), false);
+  const asked = await page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-idle-state"));
+  assert.ok(asked.length >= 2, "it keeps asking while the computer is in use");
+  assert.equal(asked[0].seconds, 1, "it asks about the same span it waited in the tab");
+  // The computer goes quiet too: it opens, and asks for its window to go fullscreen.
+  await page.evaluate(() => (window.__stub.idleState = "idle"));
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
+    timeout: 3000,
+  });
+  await page.waitForFunction(() => window.__scxPlayer.controller.debug().windowRestore?.state === "normal");
+  // Its window is already fullscreen: no hint, and a press is just a press.
+  await page.evaluate(() => {
+    window.__fsCalls = 0;
+    Element.prototype.requestFullscreen = function () {
+      window.__fsCalls += 1;
+      return Promise.reject(new TypeError("headless"));
+    };
+  });
+  await page.mouse.move(40, 860);
+  await page.mouse.move(60, 850);
+  await page.mouse.click(60, 850);
+  await page.keyboard.press("Shift");
+  await page.waitForTimeout(100);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".notice")?.textContent || ""), "");
+  assert.equal(await page.evaluate(() => window.__fsCalls), 0);
+  // Closed again: the wait starts over rather than reopening at once.
+  await page.keyboard.press("Escape");
+  const closedAt = Date.now();
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await page.waitForTimeout(Math.max(0, 500 - (Date.now() - closedAt)));
+  assert.equal(await isOpen(), false);
+  const windowMessages = await page.evaluate(() =>
+    window.__stub.messages.filter((m) => m.type === "scx-player-window").map((m) => [m.fullscreen, m.restore || null])
+  );
+  assert.deepEqual(
+    windowMessages,
+    [
+      [true, null],
+      [false, { state: "normal", left: 40, top: 30, width: 1200, height: 800 }],
+    ],
+    "the window goes back to its state, place and size"
+  );
+  // Left alone again, it opens a second time: even though Chrome keeps sending
+  // pointermove for the resting cursor as the page under it changes, and the page scrolls itself.
+  await page.evaluate(() => {
+    window.__fakeMoves = setInterval(() => {
+      document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, screenX: 500, screenY: 400, clientX: 500, clientY: 300 }));
+      document.dispatchEvent(new Event("scroll"));
+    }, 50);
+  });
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
+    timeout: 4000,
+  });
+  await page.evaluate(() => clearInterval(window.__fakeMoves));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  // Switched off: it stops watching and never opens.
+  await setAutoOpen(false);
+  await page.waitForFunction(() => !window.__scxPlayer.controller.debug().autoOpen);
+  await page.waitForTimeout(1300);
+  assert.equal(await isOpen(), false);
+  noErrors(errors);
+});
+
+test("the player opens on its own only where it can be seen: never from a tab that is on no screen", async (t) => {
+  const { page, errors } = await setup(t);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  const idleAsks = () => page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-idle-state").length);
+  await load(page, 0, false);
+  await page.evaluate(() => {
+    window.__scxPlayer.autoOpenMinuteMs = 400;
+    // Chrome calls the page hidden when its tab is behind another tab, its
+    // window is minimized or completely covered, or its desktop is not in view.
+    document.hasFocus = () => false;
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => window.__visibility || "visible" });
+    window.__visibility = "hidden";
+    document.dispatchEvent(new Event("visibilitychange"));
+    // The idle permission is granted and the whole computer is idle.
+    window.__stub.idleState = "idle";
+    const current = window.__stub.stores.sync.scxSettings || {};
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
+    window.sim.toggle();
+  });
+  // One screen, the browser's window not in sight (or two, and on neither): it
+  // stays closed however long the computer is idle, and nothing is even asked.
+  await page.waitForTimeout(2600);
+  assert.equal(await isOpen(), false);
+  assert.equal(await idleAsks(), 0);
+  // The window comes into sight: the time it spent hidden does not count.
+  await page.evaluate(() => {
+    window.__visibility = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(300);
+  assert.equal(await isOpen(), false);
+  // In sight, in the window in front, and the computer idle for the whole
+  // delay: it opens.
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
+    timeout: 3000,
+  });
+  noErrors(errors);
+});
+
+test("a window in sight but not in front keeps the player closed, unless it may have a screen to itself", async (t) => {
+  const { page, errors } = await setup(t);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  const idleAsks = () => page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-idle-state").length);
+  await load(page, 0, false);
+  await page.evaluate(() => {
+    window.__scxPlayer.autoOpenMinuteMs = 400;
+    document.hasFocus = () => false;
+    window.__screens = false;
+    Object.defineProperty(screen, "isExtended", { configurable: true, get: () => window.__screens });
+    // The idle permission is granted and the whole computer is idle; another
+    // program's window is in front of this one.
+    window.__stub.idleState = "idle";
+    window.__stub.windowFront = false;
+    const current = window.__stub.stores.sync.scxSettings || {};
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
+    window.sim.toggle();
+  });
+  // One screen: whatever is in front lies over it or beside it. It waits, and
+  // keeps asking (a little later each time, not on every tick).
+  await page.waitForTimeout(2600);
+  assert.equal(await isOpen(), false);
+  const asked = await idleAsks();
+  assert.ok(asked >= 2 && asked <= 12, `asked ${asked} times`);
+  // Several screens, and the browser's own front window lies over this one.
+  await page.evaluate(() => {
+    window.__screens = true;
+    window.__stub.windowBehind = true;
+  });
+  await page.waitForTimeout(1600);
+  assert.equal(await isOpen(), false);
+  // Several screens and nothing known to lie over it: it may have a screen to
+  // itself while the work is on another, so it opens.
+  await page.evaluate(() => (window.__stub.windowBehind = false));
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
+    timeout: 3000,
+  });
+  noErrors(errors);
+});
+
+test("without the idle permission, a window in sight but without the focus waits", async (t) => {
+  const { page, errors } = await setup(t);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  await load(page, 0, false);
+  await page.evaluate(() => {
+    window.__scxPlayer.autoOpenMinuteMs = 400;
+    window.__focus = false;
+    document.hasFocus = () => window.__focus;
+    window.__stub.idleState = "denied";
+    const current = window.__stub.stores.sync.scxSettings || {};
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
+    window.sim.toggle();
+  });
+  // Chrome can't say whether someone is busy in another window: it waits.
+  await page.waitForTimeout(2600);
+  assert.equal(await isOpen(), false);
+  // Its own window has the focus and its tab has been quiet: it opens.
+  await page.evaluate(() => (window.__focus = true));
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
+    timeout: 4000,
+  });
+  noErrors(errors);
+});
+
+test("a copy left behind by an extension reload never opens on its own", async (t) => {
+  const { page } = await setup(t);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  await load(page, 0, false);
+  await page.evaluate(() => {
+    window.__scxPlayer.autoOpenMinuteMs = 400;
+    const current = window.__stub.stores.sync.scxSettings || {};
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
+    window.sim.toggle();
+  });
+  await page.waitForFunction(() => window.__scxPlayer.controller.debug().autoOpen);
+  // The extension reloads: Chrome clears runtime.id in the copy it leaves behind.
+  await page.evaluate(() => (chrome.runtime.id = undefined));
+  await page.waitForTimeout(2000);
+  assert.equal(await isOpen(), false);
 });
 
 test("double injection leaves one launcher and one working player", async (t) => {
@@ -830,7 +1271,7 @@ test("double injection leaves one launcher and one working player", async (t) =>
   assert.equal(files, 8);
   await page.waitForTimeout(300);
   assert.equal(await page.locator("[data-scx-player-launcher]").count(), 1);
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await page.waitForFunction(() => document.querySelectorAll("#scx-player-host").length === 1);
   noErrors(errors);
 });
@@ -910,7 +1351,7 @@ const motionAtRest = (page) =>
     return !visuals.frameLoop && !visuals.driftRunning;
   }, null, { timeout: 3000 });
 
-test("contours open on a full trail of ridges at the top and bottom, and keep moving inwards", async (t) => {
+test("contours start empty, fill with ridges at the top and bottom while playing, and clear when paused", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
   await page.evaluate(() => {
@@ -937,11 +1378,34 @@ test("contours open on a full trail of ridges at the top and bottom, and keep mo
       for (let i = 0; i < data.length; i += 4) print = (print * 31 + data[i + 3]) % 1e9;
       return { top: lit(0, 25), bottom: lit(75, 100), print, box: [canvas.getBoundingClientRect().width, canvas.getBoundingClientRect().height] };
     });
-  const first = await read();
+  const lines = async () => {
+    const { top, bottom } = await read();
+    return top + bottom;
+  };
+  // Playing: it fills from nothing.
+  const start = await read();
+  assert.ok(start.top + start.bottom < 400, `no ready-made trail: ${JSON.stringify(start)}`);
+  let first;
+  for (let i = 0; i < 40; i += 1) {
+    first = await read();
+    if (first.top > 100 && first.bottom > 100) break;
+    await page.waitForTimeout(100);
+  }
   assert.ok(first.top > 100 && first.bottom > 100, JSON.stringify(first));
   assert.deepEqual(first.box, await page.evaluate(() => [window.innerWidth, window.innerHeight]));
   await page.waitForTimeout(300);
   assert.notEqual((await read()).print, first.print, "the trail moves");
+  // Paused: the lines fade away and none are left.
+  await inPlayer(page, (root) => root.querySelector(".btn.play").click());
+  await motionAtRest(page);
+  assert.equal(await lines(), 0, "nothing is shown while paused");
+  // Opened on a paused track: empty too.
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await clickLauncher(page);
+  await until(page, (root) => root.querySelector(".motion-layer canvas.winamp.contours"));
+  await page.waitForTimeout(300);
+  assert.equal(await lines(), 0, "nothing is shown before the track plays");
   noErrors(errors);
 });
 
@@ -981,7 +1445,8 @@ test("Winamp-style visuals paint, freeze on pause and release their canvas", asy
       }
       return 0;
     });
-    assert.ok(lit > 100, `${motion} painted ${lit} pixels`);
+    // Contours clear away on pause; the others keep their last picture.
+    assert.ok(motion === "contours" ? lit === 0 : lit > 100, `${motion} painted ${lit} pixels`);
     await inPlayer(page, (root) => root.querySelector(".btn.play").click());
     await page.waitForTimeout(100);
   }
@@ -1089,7 +1554,7 @@ test("the controls stay up while playing once Keep controls visible is on", asyn
   // Remembered: the next time the player opens it is still on.
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await page.waitForFunction(() => document.getElementById("scx-player-host"));
   assert.equal(await inPlayer(page, (root) => root.querySelector("#scx-keep-controls").checked), true);
   noErrors(errors);
@@ -1468,7 +1933,7 @@ test("the queue toggle shows Next up, remembers the choice and restores SoundClo
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
   assert.equal(await nativeQueueOpen(page), false, "native panel closed again");
   // Reopening starts with the queue on; switching it off is remembered too.
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
   await page.locator(".queue-toggle").click();
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerQueue === false);
@@ -1483,7 +1948,7 @@ test("a queue panel the user had open stays open after the player closes", async
     window.sim.fillQueue(5);
     window.sim.toggleQueue();
   });
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
   await page.evaluate(() => window.__scxPlayer.controller.close());
   assert.equal(await nativeQueueOpen(page), true);
@@ -2243,6 +2708,8 @@ test("the player and the queue open and close smoothly, and at once with reduced
     await page.evaluate(() => window.sim.fillQueue(30));
     await load(page, 0);
     const entrance = await page.evaluate(() => {
+      // In the tab: closing from fullscreen is instant, and this test watches the fade.
+      Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("refused in tests"));
       document.querySelector("[data-scx-player-launcher]").click();
       const root = document.getElementById("scx-player-host").shadowRoot;
       return root.getAnimations().filter((a) => a.animationName).map((a) => [a.animationName, a.effect.getTiming().duration]);
@@ -2326,7 +2793,7 @@ test("opening and closing with the queue on leaves nothing behind", async (t) =>
   await page.evaluate(() => window.sim.fillQueue(10));
   let baseline = null;
   for (let i = 0; i < 6; i += 1) {
-    await page.click("[data-scx-player-launcher]");
+    await clickLauncher(page);
     await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.getElementById("scx-player-host"));
@@ -2408,7 +2875,7 @@ test("the lyrics toggle asks once, follows the song five lines at a time and is 
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerLyrics === true);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   assert.equal((await lyricsMessages(page)).length, 2, "a new player asks again; nothing is stored");
   await page.locator(".lyrics-toggle").click();
@@ -2719,7 +3186,8 @@ test("an enlarged player never outgrows the window", async (t) => {
         clientW: fg.clientWidth,
         scrollH: fg.scrollHeight,
         clientH: fg.clientHeight,
-        hint: root.querySelector(".hint:not([hidden])")?.textContent,
+        // The size hint sits right after the Player size slider.
+        hint: root.querySelector(".field + .hint:not([hidden])")?.textContent,
       };
     });
     const scale = await scaleOf(page);
@@ -2765,7 +3233,7 @@ test("lyrics ask for no frames while paused and leave nothing behind", async (t)
   await load(page, 1);
   let baseline;
   for (let i = 0; i < 4; i += 1) {
-    await page.click("[data-scx-player-launcher]");
+    await clickLauncher(page);
     await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
     await page.evaluate(() => window.__scxPlayer.controller.close());
     await page.waitForFunction(() => !document.getElementById("scx-player-host"));
@@ -2773,7 +3241,7 @@ test("lyrics ask for no frames while paused and leave nothing behind", async (t)
     baseline ??= nodes;
     assert.equal(nodes, baseline);
   }
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   await page.evaluate(() => window.sim.toggle());
   await page.waitForTimeout(200);
@@ -2861,6 +3329,61 @@ test("popup player switch writes playerEnabled and fits 800×600", async (t) => 
   noErrors(errors);
 });
 
+test("with idle opening on and no idle permission, the popup offers Allow and shows Chrome's answer", async (t) => {
+  const { page, errors } = await popup(t, { settings: { enabled: true, playerEnabled: true, playerAutoOpen: true } });
+  await page.waitForSelector("#player-idle-permission", { state: "visible" });
+  assert.equal(await page.evaluate(() => window.__stub.permissionRequests || 0), 0, "nothing without a click");
+  await page.click("#player-idle-permission-allow");
+  await page.waitForFunction(() => window.__stub.permissionRequests === 1);
+  // The stub refuses: the row stays, and says so.
+  await page.waitForFunction(() => /did not allow/.test(document.getElementById("player-idle-permission-text").textContent));
+  assert.equal(await page.isVisible("#player-idle-permission"), true);
+  const size = await page.evaluate(() => ({ h: document.body.scrollHeight, w: document.body.scrollWidth }));
+  assert.ok(size.h <= 600 && size.w <= 800, JSON.stringify(size));
+  noErrors(errors);
+});
+
+test("with the idle permission granted, the popup shows no Allow row", async (t) => {
+  const { page } = await popup(t, { settings: { enabled: true, playerEnabled: true, playerAutoOpen: true }, init: "window.__stub.granted = true;" });
+  await page.waitForFunction(() => document.getElementById("player-auto-open").checked);
+  await page.waitForTimeout(100);
+  assert.equal(await page.isVisible("#player-idle-permission"), false);
+});
+
+test("popup idle switch and delay stay usable with the player button off", async (t) => {
+  const { page, errors } = await popup(t, { settings: { enabled: true, playerEnabled: false, playerAutoOpen: true } });
+  assert.equal(await page.isChecked("#player-enabled"), false);
+  assert.equal(await page.isEnabled("#player-auto-open"), true);
+  assert.equal(await page.isChecked("#player-auto-open"), true);
+  assert.equal(await page.isVisible("#player-auto-open-delay"), true);
+  await page.selectOption("#player-auto-open-delay", "2");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerAutoOpenDelay === 2);
+  noErrors(errors);
+});
+
+test("popup idle switch shows the delay, writes both settings and fits 800×600", async (t) => {
+  const { page, errors } = await popup(t);
+  assert.equal(await page.isChecked("#player-auto-open"), false);
+  assert.equal(await page.isVisible("#player-auto-open-delay"), false);
+  await page.click('label[for="player-auto-open"]');
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings?.playerAutoOpen === true);
+  // Turning it on asks for the (promptless) idle permission, from the click itself.
+  assert.equal(await page.evaluate(() => window.__stub.permissionRequests), 1);
+  assert.equal(await page.isVisible("#player-auto-open-delay"), true);
+  assert.equal(await page.inputValue("#player-auto-open-delay"), "5");
+  await page.selectOption("#player-auto-open-delay", "10");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerAutoOpenDelay === 10);
+  assert.deepEqual(
+    await page.$$eval("#player-auto-open-delay option", (options) => options.map((option) => option.textContent)),
+    ["15 sec", "1 min", "2 min", "5 min", "10 min", "15 min", "30 min"]
+  );
+  await page.selectOption("#player-auto-open-delay", { label: "1 min" });
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerAutoOpenDelay === 1);
+  const size = await page.evaluate(() => ({ h: document.body.scrollHeight, w: document.body.scrollWidth }));
+  assert.ok(size.h <= 600 && size.w <= 800, JSON.stringify(size));
+  noErrors(errors);
+});
+
 test("popup enhanced bar switch writes enhancedPlayerBar and fits 800×600", async (t) => {
   const { page, errors } = await popup(t);
   assert.equal(await page.isChecked("#enhanced-player-bar"), true);
@@ -2872,10 +3395,51 @@ test("popup enhanced bar switch writes enhancedPlayerBar and fits 800×600", asy
   noErrors(errors);
 });
 
-test("popup stores a chosen image as a flattened, resized JPEG with no file name", async (t) => {
-  const { page, errors } = await popup(t);
+/** A real click on an element of the player, so file choosers are allowed to open. */
+async function clickInPlayer(page, selector) {
+  const [x, y] = await inPlayer(
+    page,
+    (root, _h, sel) => {
+      const r = root.querySelector(sel).getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    },
+    selector
+  );
+  await page.mouse.click(x, y);
+}
+
+/** Opens the player's Visuals panel with a real click. */
+async function openVisualsPanel(page) {
+  await clickInPlayer(page, '[aria-controls="scx-visuals"]');
+  await page.waitForFunction(() => !document.getElementById("scx-player-host").shadowRoot.querySelector(".editor").hidden);
+}
+
+/** The same in a player that is really fullscreen: once its entrance and the panel's have played. */
+async function openVisualsPanelInFullscreen(page) {
+  await page.waitForFunction(() => document.fullscreenElement?.id === "scx-player-host");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host").hasAttribute("data-fs-wait"));
+  await openVisualsPanel(page);
+  await page.waitForTimeout(500);
+}
+
+/** Chooses a file through the panel: `selector` is what opens the chooser. */
+async function chooseImage(page, selector, file) {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, selector)]);
+  await chooser.setFiles(file);
+}
+
+const imageStatus = (page) =>
+  inPlayer(page, (root) => {
+    const el = root.querySelector(".image-status");
+    return { text: el.textContent, tone: el.dataset.tone || null };
+  });
+
+test("picking Image with none saved opens the file chooser and stores a flattened, resized JPEG with no file name", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await openVisualsPanel(page);
   const big = await makeArtwork(browser, { label: "BIG", size: 3000 });
-  await page.setInputFiles("#player-image-file", { name: "my-holiday-photo.png", mimeType: "image/png", buffer: big });
+  await chooseImage(page, ".thumb-image", { name: "my-holiday-photo.png", mimeType: "image/png", buffer: big });
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   const record = await localImage(page);
   assert.deepEqual(Object.keys(record).sort(), ["data", "height", "mime", "v", "width"]);
@@ -2886,53 +3450,111 @@ test("popup stores a chosen image as a flattened, resized JPEG with no file name
   const json = JSON.stringify(await page.evaluate(() => window.__stub.stores));
   assert.ok(!json.includes("holiday"), "no file name is stored");
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings?.playerBackground === "image");
-  assert.equal(await page.textContent("#player-image-state"), "2048 × 2048");
-  assert.equal(await page.isVisible("#player-image-remove"), true);
+  await page.waitForFunction(() => {
+    const root = document.getElementById("scx-player-host").shadowRoot;
+    return !root.querySelector(".image-row").hidden && root.querySelector(".image-btn").textContent === "Replace";
+  });
+  assert.match((await imageStatus(page)).text, /Saved/);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".image-btn")[1].hidden), false, "Remove shows");
   noErrors(errors);
 });
 
-test("popup rejects fake, oversized or failing images and keeps the previous one", async (t) => {
-  const { page, errors } = await popup(t);
+test("the file dialog ending fullscreen does not close the player; Escape still does", async (t) => {
+  const { page, errors } = await setup(t);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  await load(page, 0);
+  await page.click("[data-scx-player-launcher]");
+  await openVisualsPanelInFullscreen(page);
+  // Chrome leaves fullscreen as its file dialog opens.
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, ".thumb-image")]);
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.waitForTimeout(200);
+  assert.equal(await isOpen(), true, "the player outlives the dialog's fullscreen exit");
+  // Minutes may pass in the dialog: by then the browser no longer takes the click as a reason for fullscreen.
+  await page.evaluate(() => {
+    Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("no user activation"));
+  });
+  await chooser.setFiles({ name: "photo.png", mimeType: "image/png", buffer: await makeArtwork(browser, { label: "F" }) });
+  await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
+  await until(page, (root) => root.querySelector(".image-status").textContent === "Saved.");
+  assert.equal(await isOpen(), true);
+  // A page can't return to fullscreen unasked: the player says how to.
+  await until(page, (root) => /Double-click the background/.test(root.querySelector(".notice").textContent));
+  assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+  // Escape still closes it.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  noErrors(errors);
+});
+
+test("a dismissed file dialog leaves the player closing on a fullscreen exit as before", async (t) => {
+  const { page, errors } = await setup(t);
+  await load(page, 0);
+  await page.click("[data-scx-player-launcher]");
+  await openVisualsPanelInFullscreen(page);
+  await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, ".thumb-image")]);
+  await inPlayer(page, (root) => root.querySelector('input[type="file"]').dispatchEvent(new Event("cancel")));
+  assert.ok(await page.evaluate(() => Boolean(document.getElementById("scx-player-host"))));
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  noErrors(errors);
+});
+
+test("the panel rejects fake, oversized or failing images and keeps the previous one", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerBackground: "image" } });
+  await openPlayer(page, 0);
+  await openVisualsPanel(page);
   const good = art.get("fixtureC");
-  await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: good });
+  await chooseImage(page, ".image-btn", { name: "a.png", mimeType: "image/png", buffer: good });
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   const first = (await localImage(page)).data;
+  const status = async (pattern) => {
+    await page.waitForFunction(
+      (source) => new RegExp(source).test(document.getElementById("scx-player-host").shadowRoot.querySelector(".image-status").textContent),
+      pattern.source
+    );
+    assert.equal((await imageStatus(page)).tone, "error");
+  };
 
-  await page.setInputFiles("#player-image-file", {
+  await chooseImage(page, ".image-btn", {
     name: "b.png",
     mimeType: "image/png",
     buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
   });
-  await page.waitForFunction(() => document.getElementById("player-image-status").dataset.tone === "error");
-  assert.match(await page.textContent("#player-image-status"), /JPEG, PNG or WebP/);
+  await status(/JPEG, PNG or WebP/);
 
   const huge = Buffer.concat([good.subarray(0, 16), Buffer.alloc(11 * 1024 * 1024)]);
-  await page.setInputFiles("#player-image-file", { name: "c.png", mimeType: "image/png", buffer: huge });
-  await page.waitForFunction(() => /10 MB/.test(document.getElementById("player-image-status").textContent));
+  await chooseImage(page, ".image-btn", { name: "c.png", mimeType: "image/png", buffer: huge });
+  await status(/10 MB/);
 
   const corrupt = Buffer.concat([good.subarray(0, 16), Buffer.alloc(2000, 7)]);
-  await page.setInputFiles("#player-image-file", { name: "d.png", mimeType: "image/png", buffer: corrupt });
-  await page.waitForFunction(() => /could not be read/.test(document.getElementById("player-image-status").textContent));
+  await chooseImage(page, ".image-btn", { name: "d.png", mimeType: "image/png", buffer: corrupt });
+  await status(/could not be read/);
 
   await page.evaluate(() => {
     window.__stub.failNextSet = "local";
   });
-  const other = art.get("fixtureA");
-  await page.setInputFiles("#player-image-file", { name: "e.png", mimeType: "image/png", buffer: other });
-  await page.waitForFunction(() => /previous image is kept/.test(document.getElementById("player-image-status").textContent));
+  await chooseImage(page, ".image-btn", { name: "e.png", mimeType: "image/png", buffer: art.get("fixtureA") });
+  await status(/previous image is kept/);
 
   assert.equal((await localImage(page)).data, first);
   noErrors(errors);
 });
 
-test("popup removes the image; the synced background preference stays", async (t) => {
-  const { page, errors } = await popup(t, { settings: { enabled: true, playerBackground: "image" } });
-  await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: art.get("fixtureC") });
+test("Remove in the panel deletes the image; the synced background preference stays", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerBackground: "image" } });
+  await openPlayer(page, 0);
+  await openVisualsPanel(page);
+  await chooseImage(page, ".image-btn", { name: "a.png", mimeType: "image/png", buffer: art.get("fixtureC") });
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
-  await page.click("#player-image-remove");
-  await page.waitForFunction(() => document.getElementById("player-image-state").textContent === "None");
-  assert.equal(await localImage(page), null);
-  assert.equal(await page.isVisible("#player-image-remove"), false);
+  await page.waitForFunction(() => !document.getElementById("scx-player-host").shadowRoot.querySelectorAll(".image-btn")[1].hidden);
+  await clickInPlayer(page, ".image-btn + .image-btn");
+  await page.waitForFunction(() => !window.__stub.stores.local.scxPlayerImage);
+  await page.waitForFunction(() => /Image removed/.test(document.getElementById("scx-player-host").shadowRoot.querySelector(".image-status").textContent));
+  await page.waitForFunction(() => document.getElementById("scx-player-host").shadowRoot.querySelectorAll(".image-btn")[1].hidden);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".image-btn").textContent), "Choose image");
   assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerBackground), "image");
   assert.equal(await page.evaluate(() => window.__stub.permissionRequests || 0), 0);
   noErrors(errors);
@@ -3039,12 +3661,18 @@ test("popup editing a saved preset's colors leaves the preset alone", async (t) 
   noErrors(errors);
 });
 
-test("popup fits 800×600 at its fullest: six presets, custom colors, stored image", async (t) => {
+test("popup fits 800×600 at its fullest: six presets, custom colors, idle opening on", async (t) => {
   const { page, errors } = await popup(t, {
-    settings: { enabled: true, theme: "custom", customPalette: savedPalette, customPresets: savedPresets(6), heroBackgroundStyle: "cover" },
+    settings: {
+      enabled: true,
+      theme: "custom",
+      customPalette: savedPalette,
+      customPresets: savedPresets(6),
+      heroBackgroundStyle: "cover",
+      playerAutoOpen: true,
+    },
   });
-  await page.setInputFiles("#player-image-file", { name: "a.png", mimeType: "image/png", buffer: art.get("fixtureC") });
-  await page.waitForFunction(() => /Saved/.test(document.getElementById("player-image-status").textContent));
+  assert.equal(await page.isVisible("#player-auto-open-delay"), true);
   assert.equal(await page.isDisabled("#custom-save"), true);
   const bottoms = await page.evaluate(() =>
     [".type-row", ".control-center__column--layout > :last-child"].map((q) => document.querySelector(q).getBoundingClientRect().bottom)
@@ -3063,5 +3691,219 @@ test("popup switched off locks the controls and previews stock SoundCloud", asyn
   assert.equal(await page.$eval("#live-preview", (el) => el.dataset.heroBg), "default");
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains("scx-theme-default")), true);
   assert.equal((await synced(page)).theme, "cyberpunk");
+  noErrors(errors);
+});
+
+// --- Clock -------------------------------------------------------------------
+
+/** 21:05:09 local time, a fixed date; timers keep running (closing the player does not). */
+async function fixClock(page) {
+  await page.clock.setFixedTime(new Date(2026, 11, 21, 21, 5, 9));
+}
+const clockText = (page) =>
+  inPlayer(page, (root) => {
+    const btn = root.querySelector(".clock");
+    return btn && !btn.hidden ? btn.textContent : null;
+  });
+const clockWhere = (page) =>
+  inPlayer(page, (root) => {
+    const btn = root.querySelector(".clock");
+    return btn.hidden ? "hidden" : btn.parentElement.classList.contains("top") ? "bar" : btn.parentElement.className;
+  });
+const openVisuals = (page) => inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+
+test("the clock is off until Show clock is ticked in the Visuals panel, then sits above the title", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 1);
+  assert.equal(await clockText(page), null);
+  await openVisuals(page);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-options").hidden), true, "the options wait for Show clock");
+  await inPlayer(page, (root) => root.querySelector("#scx-clock").click());
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerClock === true);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-options").hidden), false);
+  assert.equal(await clockWhere(page), "meta");
+  assert.match(await clockText(page), /^\d{1,2}:\d{2}(AM|PM)?$/);
+  // Remembered when the player opens again.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await clickLauncher(page);
+  await page.waitForFunction(() => document.getElementById("scx-player-host"));
+  assert.equal(await clockWhere(page), "meta");
+  noErrors(errors);
+});
+
+test("clicking the clock switches between 24 and 12-hour, with AM/PM in 12-hour", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockFormat: "24" } });
+  await fixClock(page);
+  await openPlayer(page, 1);
+  await until(page, (root) => root.querySelector(".clock .clock-time").textContent === "21:05");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock .clock-marker").hidden), true);
+  assert.equal(
+    await inPlayer(page, (root) => root.querySelector(".clock").getAttribute("aria-label")),
+    "21:05. Switch to 12-hour"
+  );
+  await inPlayer(page, (root) => root.querySelector(".clock").click());
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerClockFormat === "12");
+  assert.equal(await clockText(page), "9:05PM");
+  await openVisuals(page);
+  assert.equal(await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockFormat"][value="12"]').checked), true);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-set .current").textContent), "12-hour");
+  noErrors(errors);
+});
+
+test("Show seconds adds seconds and the clock keeps time", async (t) => {
+  const { page, errors } = await setup(t, {
+    settings: { enabled: true, playerClock: true, playerClockFormat: "24", playerClockSeconds: true },
+  });
+  await page.clock.install({ time: new Date(2026, 11, 21, 21, 5, 9) });
+  await openPlayer(page, 1);
+  await until(page, (root) => root.querySelector(".clock .clock-time").textContent === "21:05:09");
+  await page.clock.runFor(2000);
+  await until(page, (root) => root.querySelector(".clock .clock-time").textContent === "21:05:11");
+  noErrors(errors);
+});
+
+test("a clock in the top bar stays while the controls fade, and its size follows the slider", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "bar" } });
+  await fixClock(page);
+  await openPlayer(page, 1);
+  assert.equal(await clockWhere(page), "bar");
+  const centre = await inPlayer(page, (root) => {
+    const top = root.querySelector(".top").getBoundingClientRect();
+    const clock = root.querySelector(".clock").getBoundingClientRect();
+    return clock.left + clock.width / 2 - (top.left + top.width / 2);
+  });
+  assert.ok(Math.abs(centre) < 1, `centred in the bar: ${centre}`);
+  await page.mouse.move(8, 300);
+  await page.waitForTimeout(3600);
+  const faded = await inPlayer(page, (root) => ({
+    idle: root.querySelector(".player").classList.contains("idle"),
+    clock: getComputedStyle(root.querySelector(".clock")).opacity,
+    buttons: getComputedStyle(root.querySelector(".top-group")).opacity,
+  }));
+  assert.deepEqual(faded, { idle: true, clock: "1", buttons: "0" });
+  await openVisuals(page);
+  const sizeOf = () => inPlayer(page, (root) => parseFloat(getComputedStyle(root.querySelector(".clock")).fontSize));
+  const before = await sizeOf();
+  await inPlayer(page, (root) => {
+    const size = root.querySelector("#scx-clock-size");
+    size.value = "150";
+    size.dispatchEvent(new Event("input", { bubbles: true }));
+    size.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  assert.ok(Math.abs((await sizeOf()) / before - 1.5) < 0.02);
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerClockScale === 150);
+  // Reset restores the visuals and leaves the clock alone.
+  await page.evaluate(() => {
+    const current = window.__stub.stores.sync.scxSettings;
+    window.__stub.externalSet("sync", { scxSettings: { ...current, playerDim: 10 } });
+  });
+  await page.waitForTimeout(150);
+  await inPlayer(page, (root) => root.querySelector(".reset").click());
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerDim === 45);
+  assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerClockScale), 150);
+  noErrors(errors);
+});
+
+test("the Idle clock takes over the stage while the controls are faded, never over the lyrics", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "idle" } });
+  await fixClock(page);
+  await openPlayer(page, 1);
+  const look = () =>
+    inPlayer(page, (root) => ({
+      big: getComputedStyle(root.querySelector(".clock-big")).opacity,
+      stage: getComputedStyle(root.querySelector(".stage")).opacity,
+      artist: root.querySelector(".clock-track-artist").textContent,
+      title: root.querySelector(".clock-track-title").textContent,
+      cover: root.querySelector(".clock-art img")?.src || "",
+      art: root.querySelector(".art-img")?.src || "",
+      coverBox: root.querySelector(".clock-art").getBoundingClientRect().width,
+    }));
+  assert.equal(await clockWhere(page), "bar", "small in the top bar while the controls are up");
+  assert.equal((await look()).big, "0");
+  await page.mouse.move(8, 300);
+  await page.waitForTimeout(4400);
+  const idle = await look();
+  assert.equal(idle.big, "1");
+  assert.equal(idle.stage, "0");
+  assert.match(idle.artist, /^Fixture Artist/);
+  assert.ok(idle.title.length > 0);
+  // The track's cover sits beside its name.
+  assert.ok(idle.cover && idle.cover === idle.art, "the Idle clock shows the track's cover");
+  assert.equal(idle.coverBox, 56);
+  // Waking the player brings the stage back.
+  await page.mouse.move(40, 320);
+  await until(page, (root) => !root.querySelector(".player").classList.contains("idle"));
+  await page.waitForTimeout(800);
+  assert.equal((await look()).stage, "1");
+  // With the lyrics open the controls still fade, but the stage stays.
+  await inPlayer(page, (root) => root.querySelector(".lyrics-toggle").click());
+  await page.mouse.move(8, 300);
+  await page.waitForTimeout(4400);
+  const withLyrics = await inPlayer(page, (root) => ({
+    idle: root.querySelector(".player").classList.contains("idle"),
+    big: getComputedStyle(root.querySelector(".clock-big")).display,
+  }));
+  assert.deepEqual(withLyrics, { idle: true, big: "none" });
+  noErrors(errors);
+});
+
+test("choosing Idle in the panel shows the large clock for a moment, and Position has a thumbnail per place", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "bar" } });
+  await openPlayer(page, 1);
+  await openVisuals(page);
+  const thumbs = await inPlayer(page, (root) =>
+    [...root.querySelectorAll(".clock-positions .choice")].map((choice) => [
+      choice.querySelector("input").value,
+      Boolean(choice.querySelector(".thumbnail")),
+      choice.querySelector(".label").textContent,
+    ])
+  );
+  assert.deepEqual(thumbs, [["bar", true, "Top bar"], ["title", true, "Title"], ["idle", true, "Idle"]]);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-position .current").textContent), "In the top bar");
+  const big = () => inPlayer(page, (root) => getComputedStyle(root.querySelector(".clock-big")).opacity);
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockPosition"][value="idle"]').click());
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerClockPosition === "idle");
+  await page.waitForTimeout(700);
+  assert.equal(await big(), "1", "previewed with the panel open");
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-position .current").textContent), "Large when the controls fade");
+  await page.waitForTimeout(2600);
+  assert.equal(await big(), "0", "the preview ends");
+  // Another position cancels a preview at once.
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockPosition"][value="bar"]').click());
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockPosition"][value="idle"]').click());
+  await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockPosition"][value="title"]').click());
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".player").classList.contains("clock-preview")), false);
+  noErrors(errors);
+});
+
+test("with the clock above the title, the column moves down to centre on the cover while the controls are faded", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "title" } });
+  await openPlayer(page, 1);
+  const look = () =>
+    inPlayer(page, (root) => {
+      const box = (selector) => root.querySelector(selector).getBoundingClientRect();
+      const art = box(".art");
+      // What stays in view once the controls fade: from the clock to the seek bar.
+      const visible = (box(".meta > .clock").top + box(".seek").bottom) / 2;
+      return {
+        shift: getComputedStyle(root.querySelector(".meta")).translate,
+        off: Math.abs(visible - (art.top + art.bottom) / 2),
+      };
+    });
+  const awake = await look();
+  assert.equal(awake.shift, "none");
+  await page.mouse.move(8, 300);
+  await page.waitForTimeout(4400);
+  const idle = await look();
+  assert.equal(idle.shift, "0px 24px");
+  assert.ok(idle.off < 8, `visible column centred on the cover (off by ${idle.off}px)`);
+  assert.ok(idle.off < awake.off);
+  // Waking the player puts the column back.
+  await page.mouse.move(40, 320);
+  await until(page, (root) => !root.querySelector(".player").classList.contains("idle"));
+  await page.waitForTimeout(700);
+  assert.equal((await look()).shift, "none");
   noErrors(errors);
 });

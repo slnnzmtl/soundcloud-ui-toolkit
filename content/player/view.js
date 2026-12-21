@@ -78,8 +78,6 @@
   const ICONS = Object.freeze({
     collapse: [["M6 9.5l6 6 6-6"]],
     visuals: [["M4 7h9M17 7h3M4 17h3M11 17h9"], ["M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z"]],
-    enterFs: [["M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"]],
-    exitFs: [["M9 4v4a1 1 0 0 1-1 1H4M15 4v4a1 1 0 0 0 1 1h4M9 20v-4a1 1 0 0 0-1-1H4M15 20v-4a1 1 0 0 1 1-1h4"]],
     play: [["M8.5 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L10.02 4.75A1 1 0 0 0 8.5 5.6z", true]],
     pause: [["M7 5.5A1.5 1.5 0 0 1 8.5 4h1A1.5 1.5 0 0 1 11 5.5v13A1.5 1.5 0 0 1 9.5 20h-1A1.5 1.5 0 0 1 7 18.5zM13 5.5A1.5 1.5 0 0 1 14.5 4h1A1.5 1.5 0 0 1 17 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-1a1.5 1.5 0 0 1-1.5-1.5z", true]],
     prev: [["M18.5 6.4v11.2a.9.9 0 0 1-1.4.74L9.4 12.74a.9.9 0 0 1 0-1.48l7.7-5.6a.9.9 0 0 1 1.4.74z", true], ["M6 5.5v13"]],
@@ -147,6 +145,14 @@
   NS.zoomOf = (node) => node.currentCSSZoom || 1;
   /** One-word names under the background thumbnails; the full name is beside the heading. */
   const BACKGROUND_SHORT = Object.freeze({ clear: "Clear", glow: "Glow", horizon: "Horizon", blur: "Blur", image: "Image" });
+  /** Clock positions: id, label under the thumbnail, full name beside the heading. */
+  const CLOCK_POSITIONS = Object.freeze([
+    ["bar", "Top bar", "In the top bar"],
+    ["title", "Title", "Above the title"],
+    ["idle", "Idle", "Large when the controls fade"],
+  ]);
+  /** How long choosing Idle shows the large clock. */
+  const CLOCK_PREVIEW_MS = 2400;
   /** A little longer than the size transition in styles.js. */
   const SIZING_MS = 450;
   /** Space the player with open lyrics takes at 100%, beside or above its details, below the top bar. */
@@ -225,9 +231,15 @@
    *   onIntent: (action: string, value?: number) => void,
    *   onVisualChange: (partial: object, commit: boolean) => void,
    *   onResetVisuals: () => void,
+   *   onClockChange: (partial: object) => void, saves clock settings
+   *   clockScaleRange: [number, number], the clock size range in percent
    *   visualDefaults: object, what "Reset" goes back to
    *   onClose: () => void,
-   *   onToggleFullscreen: () => void,
+   *   onEnterFullscreen: () => void,
+   *   onImageFile: (file: File) => Promise<void>,
+   *   onImageChoosing: () => void,
+   *   onImageChosen: () => void,
+   *   onImageRemove: () => Promise<void>,
    *   onNavigate: (target: "track" | "artist") => void,
    *   onLyricsToggle: (open: boolean) => void,
    *   onLyricsRetry: () => void,
@@ -256,7 +268,11 @@
     let volumePreview = null;
     let noticeTimer = null;
     let imageAvailable = false;
+    /** Loaded and known to be absent (not merely still loading). */
+    let imageMissing = false;
     let editorOpen = false;
+    /** [min, max] of the clock size in percent. */
+    const CLOCK_RANGE = options.clockScaleRange || [75, 150];
 
     const host = el(doc, "div", { id: HOST_ID, "data-scx-player": "" });
     // Closed in the extension. Only the development test harness, which runs
@@ -275,10 +291,29 @@
       "aria-expanded": "false",
       "aria-controls": "scx-visuals",
     });
-    const fsBtn = iconButton(doc, "enterFs", "Enter fullscreen", "sm");
-    const top = el(doc, "header", { className: "top chrome" }, [
-      el(doc, "div", { className: "top-group" }, [closeBtn]),
-      el(doc, "div", { className: "top-group" }, [visualsBtn, fsBtn]),
+    const top = el(doc, "header", { className: "top" }, [
+      el(doc, "div", { className: "top-group chrome" }, [closeBtn]),
+      el(doc, "div", { className: "top-group chrome" }, [visualsBtn]),
+    ]);
+
+    // --- Clock -------------------------------------------------------------------
+    // One button, moved to the top bar or above the title; a large copy is
+    // shown over the stage while the controls are faded ("idle" position).
+    const clockTime = el(doc, "span", { className: "clock-time" });
+    const clockMarker = el(doc, "span", { className: "clock-marker", hidden: true });
+    const clockBtn = el(doc, "button", { type: "button", className: "clock", hidden: true }, [clockTime, clockMarker]);
+    const bigTime = el(doc, "span", { className: "clock-time" });
+    const bigMarker = el(doc, "span", { className: "clock-marker", hidden: true });
+    const bigTitle = el(doc, "span", { className: "clock-track-title" });
+    const bigArtist = el(doc, "span", { className: "clock-track-artist" });
+    // The cover, small, beside the track's name; a note stands in without one.
+    const bigArt = el(doc, "span", { className: "clock-art" }, [icon(doc, "note")]);
+    const bigClock = el(doc, "div", { className: "clock-big", "aria-hidden": "true" }, [
+      el(doc, "span", { className: "clock-face" }, [bigTime, bigMarker]),
+      el(doc, "span", { className: "clock-track" }, [
+        bigArt,
+        el(doc, "span", { className: "clock-caption" }, [bigTitle, bigArtist]),
+      ]),
     ]);
 
     // --- Artwork ---------------------------------------------------------------
@@ -391,7 +426,7 @@
         "aria-describedby": "scx-player-artist",
         tabindex: "-1",
       },
-      [bg, fg, editor.node, notice, live]
+      [bg, fg, bigClock, editor.node, notice, live]
     );
     artist.id = "scx-player-artist";
     root.append(style, player);
@@ -494,7 +529,22 @@
         bgChoices.appendChild(el(doc, "label", { className: "choice", title: name }, [input, card]));
         bgInputs.set(id, input);
       }
-      const imageHint = el(doc, "p", { className: "hint", hidden: true });
+      const imageHint = el(doc, "p", { className: "hint" });
+      const imageFile = el(doc, "input", {
+        type: "file",
+        accept: "image/jpeg,image/png,image/webp",
+        hidden: true,
+        tabindex: "-1",
+      });
+      const imageChoose = el(doc, "button", { type: "button", className: "image-btn", text: "Choose image" });
+      const imageRemove = el(doc, "button", { type: "button", className: "image-btn", text: "Remove", hidden: true });
+      const imageStatus = el(doc, "p", { className: "hint image-status", role: "status", "aria-live": "polite" });
+      const imageRow = el(doc, "div", { className: "image-row", hidden: true }, [
+        imageHint,
+        el(doc, "div", { className: "image-actions" }, [imageChoose, imageRemove]),
+        imageStatus,
+        imageFile,
+      ]);
 
       const motionInputs = new Map();
       const motionChoices = el(doc, "div", { className: "choices motion" });
@@ -536,6 +586,86 @@
         el(doc, "label", { for: "scx-keep-controls", text: "Keep controls visible" }),
       ]);
 
+      // Clock: its own section, saved apart from the visuals.
+      const clockInput = el(doc, "input", { type: "checkbox", id: "scx-clock" });
+      const clockName = el(doc, "span", { className: "current", "aria-hidden": "true" });
+      function clockChoices(key, title, labels) {
+        const titleId = `scx-${key}-title`;
+        const group = el(doc, "div", { className: "palette three", role: "radiogroup", "aria-labelledby": titleId }, [
+          el(doc, "span", { id: titleId, text: title }),
+        ]);
+        const inputs = new Map();
+        for (const [id, label, hint] of labels) {
+          const input = el(doc, "input", { type: "radio", name: `scx-${key}`, value: id });
+          const card = el(doc, "span", { className: "card" }, [el(doc, "span", { className: "label", text: label })]);
+          group.appendChild(el(doc, "label", { className: "choice", title: hint || null }, [input, card]));
+          inputs.set(id, input);
+        }
+        return { group, inputs };
+      }
+      const clockFormat = clockChoices("playerClockFormat", "Format", [
+        ["auto", "Auto", "Follow your system clock"],
+        ["12", "12-hour"],
+        ["24", "24-hour"],
+      ]);
+      // Position: thumbnails like Background's, each a small drawing of the player.
+      const clockPositionName = el(doc, "span", { className: "current", "aria-hidden": "true" });
+      const clockPositionInputs = new Map();
+      const clockPositionChoices = el(doc, "div", { className: "choices clock-positions" });
+      for (const [id, label, name] of CLOCK_POSITIONS) {
+        const input = el(doc, "input", { type: "radio", name: "scx-playerClockPosition", value: id, "aria-label": name });
+        const parts = id === "idle" ? ["mini-clock", "mini-line"] : ["mini-clock", "mini-art", "mini-line", "mini-line short"];
+        const thumb = el(doc, "div", { className: `thumbnail thumb-clock-${id}`, "aria-hidden": "true" },
+          parts.map((part) => el(doc, "span", { className: part }))
+        );
+        const card = el(doc, "span", { className: "card" }, [thumb, el(doc, "span", { className: "label", text: label })]);
+        clockPositionChoices.appendChild(el(doc, "label", { className: "choice", title: name }, [input, card]));
+        clockPositionInputs.set(id, input);
+      }
+      const clockPosition = {
+        group: el(doc, "div", { className: "clock-position", role: "radiogroup", "aria-labelledby": "scx-clock-position-title" }, [
+          el(doc, "span", { className: "sub", id: "scx-clock-position-title", text: "Position" }),
+          clockPositionName,
+          clockPositionChoices,
+        ]),
+        inputs: clockPositionInputs,
+        name: clockPositionName,
+      };
+      const clockScaleInput = el(doc, "input", {
+        type: "range",
+        id: "scx-clock-size",
+        min: String(CLOCK_RANGE[0]),
+        max: String(CLOCK_RANGE[1]),
+        step: "5",
+      });
+      clockScaleInput.style.setProperty("--rest", String((100 - CLOCK_RANGE[0]) / (CLOCK_RANGE[1] - CLOCK_RANGE[0])));
+      const clockScaleOutput = el(doc, "output", { for: "scx-clock-size" });
+      const clockSecondsInput = el(doc, "input", { type: "checkbox", id: "scx-clock-seconds" });
+      const clockHint = el(doc, "p", { className: "hint", hidden: true });
+      const clockOptions = el(doc, "div", { className: "clock-options" }, [
+        clockFormat.group,
+        clockPosition.group,
+        el(doc, "div", { className: "field" }, [
+          el(doc, "label", { for: "scx-clock-size", text: "Clock size" }),
+          clockScaleInput,
+          clockScaleOutput,
+        ]),
+        el(doc, "div", { className: "field check flat" }, [
+          clockSecondsInput,
+          el(doc, "label", { for: "scx-clock-seconds", text: "Show seconds" }),
+        ]),
+        clockHint,
+      ]);
+      const clockSet = el(doc, "fieldset", { className: "clock-set" }, [
+        el(doc, "legend", { text: "Clock" }),
+        clockName,
+        el(doc, "div", { className: "field check flat" }, [
+          clockInput,
+          el(doc, "label", { for: "scx-clock", text: "Show clock" }),
+        ]),
+        clockOptions,
+      ]);
+
       const node = el(
         doc,
         "section",
@@ -544,7 +674,7 @@
           head,
           palette,
           el(doc, "fieldset", {}, [el(doc, "legend", { text: "Background" }), bgName, bgChoices]),
-          imageHint,
+          imageRow,
           dim.field,
           el(doc, "fieldset", {}, [el(doc, "legend", { text: "Motion" }), motionChoices]),
           audioHint,
@@ -553,6 +683,7 @@
           size.field,
           sizeHint,
           keepField,
+          clockSet,
         ]
       );
 
@@ -565,8 +696,25 @@
         bgName,
         motionInputs,
         imageHint,
+        imageRow,
+        imageFile,
+        imageChoose,
+        imageRemove,
+        imageStatus,
         audioHint,
         keepInput,
+        clock: {
+          input: clockInput,
+          name: clockName,
+          options: clockOptions,
+          format: clockFormat.inputs,
+          position: clockPosition.inputs,
+          positionName: clockPosition.name,
+          scaleInput: clockScaleInput,
+          scaleOutput: clockScaleOutput,
+          secondsInput: clockSecondsInput,
+          hint: clockHint,
+        },
         sliders: [speed, intensity, dim, size],
         sizeHint,
         speed,
@@ -724,6 +872,8 @@
       }
       setLink(titleLink, next.trackUrl, next.title, "Untitled track");
       setLink(artist, next.artistUrl, next.artist, "Unknown artist");
+      bigTitle.textContent = next.title || "Untitled track";
+      bigArtist.textContent = next.artist || "Unknown artist";
 
       const caps = next.capabilities;
       const playing = next.playbackState === "playing";
@@ -782,6 +932,14 @@
       }
       const outgoing = artImages;
       artImages = [];
+      // The Idle clock's cover: the same, already loaded, picture.
+      const bigImg = bigArt.querySelector("img");
+      if (bigImg) {
+        bigImg.remove();
+      }
+      if (img && img.src) {
+        bigArt.appendChild(el(doc, "img", { alt: "", src: img.src, draggable: false }));
+      }
       if (img) {
         img.className = "art-img";
         img.alt = "";
@@ -867,6 +1025,7 @@
       visual = { ...next };
       applyScale(true);
       imageAvailable = Boolean(extra && extra.imageAvailable);
+      imageMissing = Boolean(extra && extra.imageMissing);
       for (const [id, input] of editor.bgInputs) {
         input.checked = id === next.playerBackground;
       }
@@ -890,10 +1049,12 @@
         s.input.style.setProperty("--at", String((raw - min) / (max - min)));
       }
       const imageSelected = next.playerBackground === "image";
-      editor.imageHint.hidden = !imageSelected;
+      editor.imageRow.hidden = !imageSelected;
       editor.imageHint.textContent = imageAvailable
-        ? "Choose or replace your image in the toolbar popup under Standalone player. It stays on this device."
-        : "No image on this device yet, so Glow is shown. Choose one in the toolbar popup under Standalone player.";
+        ? "Your image stays on this device."
+        : "No image yet, so Glow is shown. JPEG, PNG or WebP, up to 10 MB; it stays on this device.";
+      editor.imageChoose.textContent = imageAvailable ? "Replace" : "Choose image";
+      editor.imageRemove.hidden = !imageAvailable;
       const thumbImage = editor.bgThumbs.image;
       if (!imageAvailable) {
         thumbImage.classList.add("empty");
@@ -964,8 +1125,68 @@
     }
 
     for (const [id, input] of editor.bgInputs) {
-      input.addEventListener("change", () => input.checked && emitVisual({ playerBackground: id }, true));
+      input.addEventListener("change", () => {
+        if (!input.checked) {
+          return;
+        }
+        emitVisual({ playerBackground: id }, true);
+        // Picking Image with none saved goes straight to choosing one.
+        if (id === "image" && imageMissing) {
+          chooseImage();
+        }
+      });
     }
+
+    // --- Device-local image: chosen and removed here, kept by the controller ---
+    let imageBusy = false;
+    function setImageStatus(message, tone) {
+      editor.imageStatus.textContent = message || "";
+      if (tone) {
+        editor.imageStatus.dataset.tone = tone;
+      } else {
+        delete editor.imageStatus.dataset.tone;
+      }
+    }
+    function chooseImage() {
+      if (!imageBusy) {
+        options.onImageChoosing();
+        editor.imageFile.click();
+      }
+    }
+    editor.imageFile.addEventListener("cancel", () => options.onImageChosen());
+    editor.imageChoose.addEventListener("click", chooseImage);
+    editor.imageFile.addEventListener("change", () => {
+      const file = editor.imageFile.files && editor.imageFile.files[0];
+      editor.imageFile.value = "";
+      options.onImageChosen();
+      if (!file || imageBusy) {
+        return;
+      }
+      imageBusy = true;
+      editor.imageChoose.disabled = true;
+      setImageStatus("Preparing image…");
+      Promise.resolve()
+        .then(() => options.onImageFile(file))
+        .then(
+          () => setImageStatus("Saved."),
+          (error) => setImageStatus((error && error.message) || "This image could not be used.", "error")
+        )
+        .finally(() => {
+          imageBusy = false;
+          editor.imageChoose.disabled = false;
+        });
+    });
+    editor.imageRemove.addEventListener("click", () => {
+      Promise.resolve()
+        .then(() => options.onImageRemove())
+        .then(
+          () => {
+            setImageStatus("Image removed.");
+            editor.imageChoose.focus();
+          },
+          (error) => setImageStatus((error && error.message) || "The image could not be removed.", "error")
+        );
+    });
     for (const [id, input] of editor.colorInputs) {
       input.addEventListener("change", () => input.checked && emitVisual({ playerColors: id }, true));
     }
@@ -1020,12 +1241,160 @@
     function setKeepControls(keep) {
       keepControls = keep === true;
       editor.keepInput.checked = keepControls;
+      if (clock) {
+        renderClockEditor();
+      }
       scheduleIdle();
     }
     editor.keepInput.addEventListener("change", () => {
       setKeepControls(editor.keepInput.checked);
       options.onKeepControls(keepControls);
     });
+
+    // --- Clock ---------------------------------------------------------------------
+
+    let clock = null; // the clock settings, sanitized
+    let clockTimer = null;
+
+    /** True when the clock shows 24-hour time: its own choice, or the system's. */
+    function clockIs24() {
+      if (clock.playerClockFormat !== "auto") {
+        return clock.playerClockFormat === "24";
+      }
+      try {
+        const resolved = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions();
+        return resolved.hourCycle ? resolved.hourCycle === "h23" || resolved.hourCycle === "h24" : resolved.hour12 === false;
+      } catch {
+        return true;
+      }
+    }
+
+    function renderClock() {
+      clearLater(clockTimer);
+      clockTimer = null;
+      if (!clock || !clock.playerClock || destroyed) {
+        return;
+      }
+      const now = new Date();
+      const is24 = clockIs24();
+      const pad = (n) => String(n).padStart(2, "0");
+      const hours = now.getHours();
+      const hh = is24 ? pad(hours) : String(hours % 12 || 12);
+      const time = `${hh}:${pad(now.getMinutes())}${clock.playerClockSeconds ? `:${pad(now.getSeconds())}` : ""}`;
+      const marker = is24 ? "" : hours < 12 ? "AM" : "PM";
+      for (const [timeNode, markerNode] of [[clockTime, clockMarker], [bigTime, bigMarker]]) {
+        timeNode.textContent = time;
+        markerNode.textContent = marker;
+        markerNode.hidden = !marker;
+      }
+      const label = `${hh}:${pad(now.getMinutes())}${marker ? ` ${marker}` : ""}. Switch to ${is24 ? "12" : "24"}-hour`;
+      if (clockBtn.getAttribute("aria-label") !== label) {
+        clockBtn.setAttribute("aria-label", label);
+        clockBtn.setAttribute("title", `Switch to ${is24 ? "12" : "24"}-hour`);
+      }
+      // The next second, or the next minute; a little late rather than early.
+      const wait = clock.playerClockSeconds
+        ? 1000 - now.getMilliseconds()
+        : 60000 - now.getSeconds() * 1000 - now.getMilliseconds();
+      clockTimer = later(renderClock, wait + 20);
+    }
+
+    function renderClockEditor() {
+      const c = editor.clock;
+      const on = clock.playerClock;
+      c.input.checked = on;
+      c.options.hidden = !on; // the panel stays short until the clock is wanted
+      for (const [id, input] of c.format) {
+        input.checked = id === clock.playerClockFormat;
+        input.disabled = !on;
+      }
+      for (const [id, input] of c.position) {
+        input.checked = id === clock.playerClockPosition;
+        input.disabled = !on;
+      }
+      if (doc.activeElement !== host || root.activeElement !== c.scaleInput) {
+        c.scaleInput.value = String(clock.playerClockScale);
+      }
+      renderClockScale(clock.playerClockScale);
+      c.scaleInput.disabled = !on;
+      c.secondsInput.checked = clock.playerClockSeconds;
+      c.secondsInput.disabled = !on;
+      c.name.textContent = on ? `${clockIs24() ? "24" : "12"}-hour` : "Off";
+      c.positionName.textContent = (CLOCK_POSITIONS.find(([id]) => id === clock.playerClockPosition) || [])[2] || "";
+      const idleHint = on && clock.playerClockPosition === "idle";
+      c.hint.hidden = !idleHint;
+      c.hint.textContent = idleHint
+        ? keepControls
+          ? "Shows large once the controls fade, which Keep controls visible stops. Until then it sits in the top bar."
+          : "Shows large once the controls fade while a track plays. Until then it sits in the top bar."
+        : "";
+    }
+
+    function renderClockScale(value) {
+      const c = editor.clock;
+      c.scaleOutput.textContent = `${value}%`;
+      c.scaleInput.style.setProperty("--at", String((value - CLOCK_RANGE[0]) / (CLOCK_RANGE[1] - CLOCK_RANGE[0])));
+      if (player.style.getPropertyValue("--clock-scale") !== String(value / 100)) {
+        player.style.setProperty("--clock-scale", String(value / 100));
+      }
+    }
+
+    /** Apply clock settings from storage or from the panel. */
+    function setClock(next) {
+      if (clock && Object.keys(next).every((key) => next[key] === clock[key])) {
+        return; // an echo of our own save, or another setting changed
+      }
+      clock = { ...next };
+      const on = clock.playerClock;
+      const inTitle = on && clock.playerClockPosition === "title";
+      clockBtn.hidden = !on;
+      clockBtn.classList.toggle("in-title", inTitle);
+      const home = inTitle ? meta : top;
+      if (clockBtn.parentNode !== home) {
+        home.insertBefore(clockBtn, inTitle ? meta.firstChild : top.lastChild);
+      }
+      player.classList.toggle("clock-on", on);
+      player.classList.toggle("clock-idle", on && clock.playerClockPosition === "idle");
+      renderClockEditor();
+      renderClock();
+    }
+
+    /** Choosing Idle shows the large clock for a moment, open panel or not. */
+    let clockPreviewTimer = null;
+    function previewIdleClock(show) {
+      clearLater(clockPreviewTimer);
+      clockPreviewTimer = null;
+      player.classList.toggle("clock-preview", show);
+      if (show) {
+        clockPreviewTimer = later(() => previewIdleClock(false), CLOCK_PREVIEW_MS);
+      }
+    }
+
+    function emitClock(partial, commit) {
+      if ("playerClockPosition" in partial || partial.playerClock === false) {
+        previewIdleClock(partial.playerClockPosition === "idle");
+      }
+      setClock({ ...clock, ...partial });
+      if (commit) {
+        options.onClockChange(partial);
+      }
+    }
+
+    clockBtn.addEventListener("click", () => emitClock({ playerClockFormat: clockIs24() ? "12" : "24" }, true));
+    editor.clock.input.addEventListener("change", () => emitClock({ playerClock: editor.clock.input.checked }, true));
+    editor.clock.secondsInput.addEventListener("change", () =>
+      emitClock({ playerClockSeconds: editor.clock.secondsInput.checked }, true)
+    );
+    for (const [key, inputs] of [["playerClockFormat", editor.clock.format], ["playerClockPosition", editor.clock.position]]) {
+      for (const [id, input] of inputs) {
+        input.addEventListener("change", () => input.checked && emitClock({ [key]: id }, true));
+      }
+    }
+    // Live while dragging, saved on release.
+    editor.clock.scaleInput.addEventListener("input", () => renderClockScale(Number(editor.clock.scaleInput.value)));
+    editor.clock.scaleInput.addEventListener("change", () =>
+      emitClock({ playerClockScale: Number(editor.clock.scaleInput.value) }, true)
+    );
 
     function setEditorOpen(open, focusTarget) {
       editorOpen = Boolean(open);
@@ -1050,7 +1419,19 @@
     // Transport + navigation events
 
     closeBtn.addEventListener("click", () => options.onClose());
-    fsBtn.addEventListener("click", () => options.onToggleFullscreen());
+    // The player is a fullscreen view. If the browser kept it out of fullscreen
+    // (it opened without a click), a double-click on empty background enters
+    // it. Only the background and the empty layout boxes count: never text,
+    // the cover, controls or any panel.
+    const emptyAreas = new Set([player, fg, top, stage, bigClock]);
+    player.addEventListener("dblclick", (event) => {
+      const target = event.composedPath()[0];
+      if (!(emptyAreas.has(target) || bg.contains(target) || target.classList?.contains("top-group"))) {
+        return;
+      }
+      event.preventDefault();
+      options.onEnterFullscreen();
+    });
     playBtn.addEventListener("click", () => options.onIntent("toggle"));
     prevBtn.addEventListener("click", () => {
       backUntil = view.performance.now() + BACK_MS;
@@ -1504,17 +1885,6 @@
       }, ms || 4500);
     }
 
-    function setFullscreen(active) {
-      setIcon(fsBtn, active ? "exitFs" : "enterFs");
-      const label = active ? "Exit fullscreen" : "Enter fullscreen";
-      fsBtn.setAttribute("aria-label", label);
-      fsBtn.setAttribute("title", label);
-    }
-
-    function setFullscreenAvailable(available) {
-      fsBtn.hidden = !available;
-    }
-
     /**
      * Fade out, already out of reach of pointer and focus. The caller destroys
      * the view after the returned time.
@@ -1565,14 +1935,13 @@
       setImagePreview,
       setGlowColor,
       pulse,
-      setFullscreen,
-      setFullscreenAvailable,
       setEditorOpen,
       isEditorOpen: () => editorOpen,
       setQueueOpen,
       setLyricsOpen,
       renderLyrics: lyrics.render,
       setKeepControls,
+      setClock,
       setLyricsTime: lyrics.setTime,
       lyricsSynced: lyrics.isSynced,
       renderQueue: queue.render,
