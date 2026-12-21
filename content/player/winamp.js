@@ -21,8 +21,16 @@
 
   const KINDS = Object.freeze(["contours", "spectrum", "scope", "warp"]);
   const MAX_DPR = 2;
-  const WARP_MAX_PIXELS = 2560 * 1440;
-    const TAU = Math.PI * 2;
+  // Contours and Scope are soft, glowing lines: past this they only cost more.
+  const SOFT_MAX_DPR = 1.5;
+  // No canvas is larger than this, however big and dense the screen.
+  const MAX_PIXELS = 2560 * 1440;
+  const TAU = Math.PI * 2;
+
+  /** Canvas pixels per CSS pixel for a w × h surface. */
+  function scaleFor(w, h, ratio, cap = MAX_DPR) {
+    return Math.min(cap, ratio, Math.sqrt(MAX_PIXELS / Math.max(1, w * h)));
+  }
 
   // ---------------------------------------------------------------------------
   // Synthetic signal (pure; smooth in time so nothing flashes)
@@ -321,6 +329,7 @@
 
     return {
       resize(w, h, ratio) {
+        // Hard-edged bars, cheap to fill: as sharp as the screen.
         dpr = Math.min(MAX_DPR, ratio);
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
@@ -386,6 +395,8 @@
     let amount = 1;
     let colors = { main: { r: 255, g: 85, b: 0 }, near: { r: 255, g: 0, b: 85 } };
     let beam = null;
+    let raw = new Float32Array(0);
+    let smoothed = new Float32Array(0);
 
     /** Main colour to its neighbour, fading out at both ends. */
     function paintBeam() {
@@ -401,12 +412,19 @@
     /** Heights across the window, lightly smoothed: the live samples are coarse. */
     function readTrace() {
       const n = Math.max(64, Math.round(width / 6));
-      const raw = Float32Array.from({ length: n + 1 }, (_, i) => signal.wave(i / n));
-      return raw.map((v, i) => {
-        const smooth = (raw[Math.max(0, i - 1)] + 2 * v + raw[Math.min(n, i + 1)]) / 4;
+      if (raw.length !== n + 1) {
+        raw = new Float32Array(n + 1);
+        smoothed = new Float32Array(n + 1);
+      }
+      for (let i = 0; i <= n; i += 1) {
+        raw[i] = signal.wave(i / n);
+      }
+      for (let i = 0; i <= n; i += 1) {
+        const smooth = (raw[Math.max(0, i - 1)] + 2 * raw[i] + raw[Math.min(n, i + 1)]) / 4;
         // The ends settle on the baseline.
-        return smooth * Math.max(0, Math.sin((Math.PI * i) / n)) ** 0.7;
-      });
+        smoothed[i] = smooth * Math.max(0, Math.sin((Math.PI * i) / n)) ** 0.7;
+      }
+      return smoothed;
     }
 
     function trace(samples, scale, alpha, lineWidth) {
@@ -434,7 +452,7 @@
 
     return {
       resize(w, h, ratio) {
-        const dpr = Math.min(MAX_DPR, ratio);
+        const dpr = scaleFor(w, h, ratio, SOFT_MAX_DPR);
         width = w;
         height = h;
         canvas.width = Math.round(w * dpr);
@@ -527,7 +545,7 @@
     let amount = 1;
     let colors = { main: { r: 255, g: 85, b: 0 }, second: { r: 255, g: 178, b: 140 }, near: { r: 255, g: 0, b: 85 } };
     let tones = bandTones(colors);
-    let rows = []; // newest first: { n, low, mid, high, hit, shape, colors, tones }
+    let rows = []; // newest first: { n, low, mid, high, hit, shape, colors, tones, ink }
     let points = 90;
     const FAINT = 0.02; // rows fainter than this are not drawn
     let born = 0;
@@ -565,6 +583,43 @@
       return heights;
     }
 
+    /**
+     * How a row is lit, worked out once: its colours and levels never change,
+     * only how far it has faded, and that is the canvas's alpha when it is drawn.
+     */
+    function ink(row) {
+      const { main, second } = row.colors;
+      const pale = Boolean(row.colors.pale);
+      const floor = pale ? 0.3 : LIT_FLOOR;
+      // A kick the swell missed still lights the bass.
+      const bass = Math.max(row.low, row.hit);
+      const lit = (level) => floor + (1 - floor) * level;
+      // Along the line: treble at the ends, mids on the shoulders, bass in the middle.
+      const stops = [];
+      for (const [at, tone, alpha] of [
+        [0, row.tones.high, lit(row.high) * 0.7],
+        [0.09, row.tones.high, lit(row.high)],
+        [0.225, row.tones.mid, lit(row.mid)],
+        [0.37, row.tones.low, lit(bass)],
+        [0.5, row.tones.low, lit(bass)],
+      ]) {
+        const color = rgba(tone, alpha);
+        stops.push([at, color]);
+        if (at < 0.5) {
+          stops.push([1 - at, color]);
+        }
+      }
+      // A ridge with a kick in it is lit from within.
+      const strength = (bass - GLOW_FROM) / (1 - GLOW_FROM);
+      return {
+        add: pale ? "source-over" : "lighter",
+        stops,
+        glow: bass > GLOW_FROM ? [rgba(second, (pale ? 0.2 : 0.34) * strength), rgba(main, 0)] : null,
+        // A stroke has one width: the loudest band sets it.
+        energy: Math.max(bass, row.mid * 0.7, row.high * 0.5),
+      };
+    }
+
     function birth(kick) {
       const band = (from, to) => {
         let sum = 0;
@@ -585,6 +640,7 @@
         tones,
       };
       row.shape = shape(row);
+      row.ink = ink(row);
       rows.unshift(row);
       born += 1;
       hit = 0;
@@ -609,11 +665,6 @@
         // Oldest first, so a newer ridge in front hides the lines behind it.
         for (let k = rows.length - 1; k >= 0; k -= 1) {
           const row = rows[k];
-          const { main, second } = row.colors;
-          const tones = row.tones;
-          const pale = Boolean(row.colors.pale);
-          const add = pale ? "source-over" : "lighter";
-          const floor = pale ? 0.3 : LIT_FLOOR;
           const u = (k + step) / CONTOUR_ROWS;
           if (u >= 1) {
             continue;
@@ -630,69 +681,53 @@
           // Far rows are small: every second point is enough.
           const skip = u > 0.45 ? 2 : 1;
           const heights = row.shape;
-          const trace = () => {
-            ctx.beginPath();
-            for (let i = 0; i <= points; i += skip) {
-              const X = cx + ((i / points) * 2 - 1) * spread;
-              const Y = base - reach * heights[i];
-              if (i) {
-                ctx.lineTo(X, Y);
-              } else {
-                ctx.moveTo(X, Y);
-              }
+          const { add, stops, glow, energy } = row.ink;
+          // The ridge line is built once: stroked as it is, and closed along its foot to be filled.
+          const line = new Path2D();
+          for (let i = 0; i <= points; i += skip) {
+            const X = cx + ((i / points) * 2 - 1) * spread;
+            const Y = base - reach * heights[i];
+            if (i) {
+              line.lineTo(X, Y);
+            } else {
+              line.moveTo(X, Y);
             }
-          };
-          trace();
-          ctx.lineTo(cx + spread, base + side);
-          ctx.lineTo(cx - spread, base + side);
-          ctx.closePath();
+          }
+          const area = new Path2D(line);
+          area.lineTo(cx + spread, base + side);
+          area.lineTo(cx - spread, base + side);
+          area.closePath();
           // Hide what lies behind without darkening the background.
           ctx.globalCompositeOperation = "destination-out";
           ctx.globalAlpha = 1;
           ctx.fillStyle = "#000";
-          ctx.fill();
+          ctx.fill(area);
           ctx.globalCompositeOperation = add;
-          // A kick the swell missed still lights the bass.
-          const bass = Math.max(row.low, row.hit);
-          if (bass > GLOW_FROM) {
-            // A ridge with a kick in it is lit from within, less as it recedes.
-            const strength = (bass - GLOW_FROM) / (1 - GLOW_FROM);
-            const glow = ctx.createLinearGradient(0, base - reach, 0, base);
-            glow.addColorStop(0, rgba(second, (pale ? 0.2 : 0.34) * strength * fade));
-            glow.addColorStop(1, rgba(main, 0));
-            ctx.fillStyle = glow;
-            ctx.fill();
+          // Everything the row is lit with fades as it recedes.
+          ctx.globalAlpha = fade;
+          if (glow) {
+            const within = ctx.createLinearGradient(0, base - reach, 0, base);
+            within.addColorStop(0, glow[0]);
+            within.addColorStop(1, glow[1]);
+            ctx.fillStyle = within;
+            ctx.fill(area);
           }
-          // Along the line: treble at the ends, mids on the shoulders, bass in the middle.
-          const lit = (level) => fade * (floor + (1 - floor) * level);
           const light = ctx.createLinearGradient(cx - spread, 0, cx + spread, 0);
-          const stops = [
-            [0, tones.high, lit(row.high) * 0.7],
-            [0.09, tones.high, lit(row.high)],
-            [0.225, tones.mid, lit(row.mid)],
-            [0.37, tones.low, lit(bass)],
-            [0.5, tones.low, lit(bass)],
-          ];
-          for (const [at, tone, alpha] of stops) {
-            light.addColorStop(at, rgba(tone, alpha));
-            if (at < 0.5) {
-              light.addColorStop(1 - at, rgba(tone, alpha));
-            }
+          for (let i = 0; i < stops.length; i += 1) {
+            light.addColorStop(stops[i][0], stops[i][1]);
           }
           ctx.strokeStyle = light;
-          // A stroke has one width: the loudest band sets it.
-          const energy = Math.max(bass, row.mid * 0.7, row.high * 0.5);
           ctx.lineWidth = Math.max(0.9, (1 + (small ? 0.6 : 1.6) * energy) / Math.sqrt(z));
-          trace();
-          ctx.stroke();
+          ctx.stroke(line);
         }
       }
+      ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
     }
 
     return {
       resize(w, h, ratio) {
-        const dpr = Math.min(MAX_DPR, ratio);
+        const dpr = scaleFor(w, h, ratio, SOFT_MAX_DPR);
         width = w;
         height = h;
         canvas.width = Math.round(w * dpr);
@@ -941,7 +976,7 @@ void main() {
 
     return {
       resize(w, h, ratio) {
-        const scale = Math.min(MAX_DPR, ratio, Math.sqrt(WARP_MAX_PIXELS / (w * h)));
+        const scale = scaleFor(w, h, ratio);
         canvas.width = Math.max(1, Math.round(w * scale));
         canvas.height = Math.max(1, Math.round(h * scale));
         releaseTargets();
