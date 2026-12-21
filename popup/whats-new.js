@@ -1,6 +1,13 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    "1.6.4": [
+      "Refreshed the player's visuals: Horizon is now a dark curve with a rim of light, and the motions are smoother and follow the beat more clearly.",
+      "Contours keep the last few seconds of the track in view as ridges moving to the middle, with each beat lit.",
+      "Drift now floats at its own pace and no longer reads the track's sound.",
+      "The cover leans towards the mouse, slides the way the track changed, and settles when paused.",
+      "Motion is brighter by default, and a click outside the Visuals panel closes it.",
+    ],
     "1.6.3": [
       "Added a standalone player: open the playing track from the button in the bottom bar.",
       "Pick a background, motion and dimming in the player's Visuals panel, or use your own image from this popup.",
