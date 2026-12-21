@@ -612,7 +612,7 @@ test("Colors switches the background and motion between the cover and the theme,
     line: (await debug(page)).session.visuals.motionColor,
   });
   const pick = (id) => inPlayer(page, (root, _h, value) => root.querySelector(`input[name="scx-colors"][value="${value}"]`).click(), id);
-  assert.deepEqual(await inPlayer(page, (root) => [...root.querySelectorAll('input[name="scx-bg"]')].map((i) => i.value)), ["glow", "horizon", "blur", "image"]);
+  assert.deepEqual(await inPlayer(page, (root) => [...root.querySelectorAll('input[name="scx-bg"]')].map((i) => i.value)), ["clear", "glow", "horizon", "blur", "image"]);
   // Wait for the cover to be sampled, so the comparison below is with its colour.
   await until(page, (root) => root.querySelector(".editor").style.getPropertyValue("--c"));
   const cover = await look();
@@ -875,7 +875,7 @@ test("unknown duration, long duration and a disabled next button are shown hones
 test("all background × motion combinations render without errors", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
-  const setups = ["glow", "horizon", "blur", "image"].flatMap((bg) => ["cover", "theme"].map((colors) => [bg, colors]));
+  const setups = ["clear", "glow", "horizon", "blur", "image"].flatMap((bg) => ["cover", "theme"].map((colors) => [bg, colors]));
   for (const [bg, colors] of setups) {
     for (const motion of ["still", "drift", "contours", "spectrum", "scope", "warp"]) {
       await page.evaluate(

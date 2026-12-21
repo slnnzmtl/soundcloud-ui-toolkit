@@ -93,6 +93,7 @@
     radial-gradient(120% 90% at 18% 10%, color-mix(in srgb, var(--p-surface) 85%, transparent), transparent 62%),
     var(--p-bg);
 }
+.player[data-bg="clear"]:not([data-themed]) .base { background: #000; }
 .surface { opacity: 0; transition: opacity .75s ease; }
 .surface canvas {
   position: absolute;
@@ -861,6 +862,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 .swatch-theme { background: linear-gradient(135deg, var(--p-accent) 50%, var(--p-bg) 50%); }
 .choices { clear: both; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }
 .choices.motion { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.choices.backgrounds { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .choice { position: relative; display: block; cursor: pointer; }
 .choice input {
   position: absolute;
@@ -884,6 +886,9 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   background: #0b0b0e;
 }
 .thumbnail canvas, .thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Clear: the plain ground, black or the theme's background. */
+.thumb-clear { background: #000; }
+[data-colors="theme"] .thumb-clear { background: var(--p-bg); }
 .thumb-glow { background: radial-gradient(70% 90% at 30% 35%, rgb(var(--c, 255 85 0) / 70%), transparent 70%), #08080a; }
 .thumb-horizon { background: radial-gradient(150% 120% at 50% 186%, #000 92%, rgb(255 236 220 / 90%) 94%, rgb(var(--c, 255 85 0) / 55%) 96%, transparent 106%), #000; }
 .thumb-blur img { filter: blur(6px) brightness(.7); transform: scale(1.25); }
