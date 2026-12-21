@@ -145,7 +145,7 @@ const PLAYER_CANONICAL = Object.freeze({
   playerColors: "cover",
   playerMotion: "drift",
   playerSpeed: 1,
-  playerIntensity: 35,
+  playerIntensity: 60,
   playerDim: 45,
   playerScale: 100,
 });
@@ -1509,7 +1509,7 @@ test("whats-new dialog shows once per version after upgrade", () => {
     "utf8"
   );
   const privacy = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8");
-  assert.equal(manifest.version, "1.6.3");
+  assert.equal(manifest.version, "1.6.4");
   assert.ok(whatsNewJs.includes(`"${manifest.version}": [`), "the current version has notes");
   assert.match(popupHtml, /id="whats-new-prompt"/);
   assert.match(popupHtml, /id="whats-new-dismiss"/);

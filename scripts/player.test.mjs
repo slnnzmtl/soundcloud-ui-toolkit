@@ -503,7 +503,7 @@ test("player settings have documented defaults and sanitize enums and ranges", (
   assert.equal(S.sanitizePlayerNumber("playerSpeed", 1.234), 1.23);
   assert.equal(S.sanitizePlayerNumber("playerDim", 33.6), 34);
   assert.equal(S.sanitizePlayerNumber("playerDim", Number.POSITIVE_INFINITY), 45);
-  assert.equal(S.sanitizePlayerNumber("playerIntensity", Number.NaN), 35);
+  assert.equal(S.sanitizePlayerNumber("playerIntensity", Number.NaN), 60);
   for (const id of S.PLAYER_BACKGROUNDS) {
     assert.equal(S.sanitizePlayerBackground(id), id);
     assert.ok(S.PLAYER_BACKGROUND_LABELS[id]);

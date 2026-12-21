@@ -13,9 +13,18 @@ here remains Chrome Web Store only.
 ./scripts/pack.sh
 ```
 
-Upload: `dist/soundcloud-ui-toolkit-1.6.3.zip` (or the zip name printed by `pack.sh`)
+Upload: `dist/soundcloud-ui-toolkit-1.6.4.zip` (or the zip name printed by `pack.sh`)
 
 Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
+
+## What’s new in 1.6.4
+
+- Horizon redrawn as a dark curve with a thin rim of light
+- Contours rebuilt: the last few seconds of sound as ridges moving inward, each beat lit
+- Drift floats at its own pace and no longer reads the sound
+- Smoother Spectrum, Scope and Warp; motion eases to rest on pause
+- Cover tilts towards the mouse and slides with track changes; like button pops
+- Motion intensity defaults to 60%; a click outside the Visuals panel closes it
 
 ## What’s new in 1.6.3
 
