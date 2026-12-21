@@ -8,7 +8,7 @@ and Safari are not supported.
 
 ### What’s new in 1.6.0
 
-- **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track full-tab (or true fullscreen), wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
+- **Standalone player** — a button in SoundCloud’s bottom bar opens the playing track in true fullscreen with no browser bars, wherever you are browsing. SoundCloud keeps playing the audio; the player forwards play/pause, previous/next, shuffle, repeat, like, seek and volume to the native controls
 - **Visuals** — Clear (plain black), Glow, Horizon, Blurred artwork or your own image, in the cover's or your theme's colors, with Still, Drift, Contours or Winamp-style (Spectrum, Scope, Warp) motion, speed, intensity and dimming; edits apply live and sync like other settings
 - **Queue and lyrics** — the player lists Next up (play, reorder, like, add to playlist) or shows live lyrics from LRCLIB that follow the vocals; lyrics stay off until you press the button
 - **Your own image** — chosen in the player's Visuals panel, stored on this device only
@@ -87,7 +87,7 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Rounding             | Medium  | Corner radius for artwork, buttons, and play (`default` = native; `none` / `small` / `medium` / `large` / `xlarge`; play is circular at `xlarge`) |
 | Appearance           | Default | Classic, Accent, Style, and Homage catalog themes as a swatch grid, followed by saved custom presets and Custom (pencil), which starts from the current colors |
 | Standalone player    | On      | Adds the standalone player button to the bottom bar (off removes it and closes an open player) |
-| Open the player when idle | Off | Opens the standalone player after the chosen time (15 sec, or 1, 2, 5, 10, 15 or 30 min; 5 min by default) with no mouse or keyboard input, while music plays and the tab is in view. A page can't go fullscreen without a click, so the extension moves the SoundCloud tab into a fullscreen window of its own with no tab strip or toolbar (the tab is moved, not reloaded, so the music keeps playing) and moves it back to its place when the player closes. A window's only tab stays put and that window goes fullscreen instead. The first click or key press also turns on the player's own fullscreen |
+| Open the player when idle | Off | Opens the standalone player after the chosen time (15 sec, or 1, 2, 5, 10, 15 or 30 min; 5 min by default) with no mouse or keyboard input, while music plays and the tab is in view. A page can't go fullscreen without a click, so the extension moves the SoundCloud tab into a fullscreen window of its own with no tab strip or toolbar (the tab is moved, not reloaded, so the music keeps playing) and moves it back to its place when the player closes. A window's only tab moves too; it comes back to a new window of the same size and place |
 
 ### Standalone player
 
@@ -135,7 +135,7 @@ title, artist and length are sent to LRCLIB (see PRIVACY.md).
 | ← / → on the seek bar | Seek 5 s (with Shift: 1 s; PageUp / PageDown: 30 s; Home / End) — committed on key release |
 | ↑ / ↓ in the queue | Move between tracks (Home / End: first / last); in the menu, between actions |
 | Alt + ↑ / ↓ in the queue | Move the focused track up or down |
-| Escape | Cancel a drag, close the track menu, then the Visuals panel, then the player (in true fullscreen, the browser exits fullscreen first) |
+| Escape | Cancel a drag, close the track menu, then the Visuals panel, then the player. In fullscreen the browser takes Escape itself: it leaves fullscreen, which closes the player |
 | Tab | Moves between player controls only |
 
 **Visuals** (sliders icon): colors (Cover or Theme), background (Glow,

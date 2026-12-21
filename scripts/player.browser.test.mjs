@@ -38,9 +38,25 @@ async function load(page, index = 0, play = true) {
   await page.waitForFunction(() => !document.querySelector("[data-scx-player-launcher]").disabled);
 }
 
+// A real click on the launcher, with fullscreen refused as a browser may: the
+// player fills the tab. (The fullscreen tests click it with fullscreen allowed.)
+async function clickLauncher(page) {
+  await page.evaluate(() => {
+    window.__realFullscreen ??= Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("refused in tests"));
+  });
+  try {
+    await page.click("[data-scx-player-launcher]");
+  } finally {
+    await page.evaluate(() => {
+      Element.prototype.requestFullscreen = window.__realFullscreen;
+    });
+  }
+}
+
 async function openPlayer(page, index = 0) {
   await load(page, index);
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"));
 }
 
@@ -334,7 +350,7 @@ test("volume writes through the native slider and survives close and reopen", as
   assert.ok(Math.abs(v - 0.4) <= 0.03, `volume ${v}`);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await page.waitForFunction(() => document.getElementById("scx-player-host"));
   const shown = await inPlayer(page, (root) => Number(root.querySelector('input[aria-label="Volume"]').value));
   assert.ok(Math.abs(shown - 40) <= 3, `shown ${shown}`);
@@ -743,7 +759,7 @@ test("20 open/close cycles leave no nodes, timers, observers or animations behin
     observers: window.__scxPlayer.controller.debug().adapterObservers,
   }));
   for (let i = 0; i < 20; i += 1) {
-    await page.click("[data-scx-player-launcher]");
+    await clickLauncher(page);
     await page.waitForFunction(() => document.getElementById("scx-player-host"));
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.getElementById("scx-player-host"));
@@ -777,35 +793,65 @@ test("no animation frames or artwork requests while closed", async (t) => {
   noErrors(errors);
 });
 
-test("fullscreen denial is reported and close works during fullscreen", async (t) => {
+test("a real click on the launcher opens the player in fullscreen; a denial is silent", async (t) => {
   const { page, errors } = await setup(t);
-  await openPlayer(page, 0);
+  await load(page, 0);
   await page.evaluate(() => {
-    Element.prototype.requestFullscreen = function () {
+    window.__fsRequests = [];
+    Element.prototype.requestFullscreen = function (options) {
+      window.__fsRequests.push([this.id, options?.navigationUI, navigator.userActivation.isActive]);
       return Promise.reject(new TypeError("denied"));
     };
   });
-  await inPlayer(page, (root) => root.querySelector('[aria-label="Enter fullscreen"]').click());
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"));
+  assert.deepEqual(await page.evaluate(() => window.__fsRequests), [["scx-player-host", "hide", true]]);
+  // Refused: the entrance is not held back.
+  await page.waitForFunction(() => !document.getElementById("scx-player-host").hasAttribute("data-fs-wait"));
   await page.waitForTimeout(150);
-  const notice = await inPlayer(page, (root) => root.querySelector(".notice").textContent);
-  assert.ok(notice.length > 0, "a notice explains the denial");
-  assert.ok(await page.evaluate(() => Boolean(document.getElementById("scx-player-host"))));
-  // Real fullscreen: close from inside it.
-  await page.evaluate(() => {
-    delete Element.prototype.requestFullscreen;
-  });
-  await inPlayer(page, (root) => root.querySelector('[aria-label="Enter fullscreen"]').click());
-  await page.waitForTimeout(300);
-  const fs = await page.evaluate(() => document.fullscreenElement?.id || null);
-  await inPlayer(page, (root) => root.querySelector('[aria-label="Close standalone player"]').click());
-  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
-  await page.waitForTimeout(200);
-  assert.equal(await page.evaluate(() => document.fullscreenElement), null);
-  t.diagnostic(`headless fullscreenElement after request: ${fs}`);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".notice").textContent), "", "no notice when it is refused");
   noErrors(errors);
 });
 
-test("a double click on empty background toggles fullscreen, but not on the cover, text or controls", async (t) => {
+test("leaving fullscreen closes the player, and so does its close button; there is no fullscreen button", async (t) => {
+  const { page, errors } = await setup(t);
+  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
+  await load(page, 0);
+  // A real click: real fullscreen. Until it is reached the entrance waits on
+  // black at its first frame, then plays.
+  await page.evaluate(() => {
+    const real = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = function (...args) {
+      window.__held = [this.hasAttribute("data-fs-wait"), getComputedStyle(this).backgroundColor];
+      Element.prototype.requestFullscreen = real;
+      return real.apply(this, args);
+    };
+  });
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.fullscreenElement?.id === "scx-player-host");
+  assert.deepEqual(await page.evaluate(() => window.__held), [true, "rgb(0, 0, 0)"]);
+  await page.waitForFunction(() => !document.getElementById("scx-player-host").hasAttribute("data-fs-wait"));
+  await until(page, (root) => Number(getComputedStyle(root.querySelector(".player")).opacity) === 1);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll('[aria-label*="fullscreen" i]').length), 0);
+  // Fullscreen ends (Esc in a real browser): the player never stays in the tab.
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+  // Escape closes it in one press, fullscreen with it.
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.fullscreenElement?.id === "scx-player-host");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host") && !document.fullscreenElement);
+  // And the close button.
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.fullscreenElement?.id === "scx-player-host");
+  await inPlayer(page, (root) => root.querySelector('[aria-label="Close standalone player"]').click());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host") && !document.fullscreenElement);
+  assert.equal(await isOpen(), false);
+  noErrors(errors);
+});
+
+test("out of fullscreen, a double click on empty background enters it, but not on the cover or text", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
   await page.evaluate(() => {
@@ -820,17 +866,19 @@ test("a double click on empty background toggles fullscreen, but not on the cove
       const r = root.querySelector(sel).getBoundingClientRect();
       return [r.x + r.width / 2, r.y + r.height / 2];
     }, selector);
-  for (const selector of [".art", "#scx-player-title", '[aria-label="Enter fullscreen"]']) {
+  for (const selector of [".art", "#scx-player-title"]) {
     const [x, y] = await centre(selector);
     await page.mouse.dblclick(x, y);
   }
   await page.waitForTimeout(100);
-  // The button's own two clicks each toggle; the cover and title never do.
-  assert.equal(await page.evaluate(() => window.__fsCalls), 2);
+  assert.equal(await page.evaluate(() => window.__fsCalls), 0);
   const size = page.viewportSize();
   await page.mouse.dblclick(24, size.height - 24);
-  await page.waitForTimeout(100);
-  assert.equal(await page.evaluate(() => window.__fsCalls), 3, "empty background toggles");
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => window.__fsCalls), 1, "empty background enters fullscreen");
+  const notice = await inPlayer(page, (root) => root.querySelector(".notice").textContent);
+  assert.ok(notice.length > 0, "a notice explains the denial");
+  assert.ok(await page.evaluate(() => Boolean(document.getElementById("scx-player-host"))), "and the player stays open");
   noErrors(errors);
 });
 
@@ -862,11 +910,6 @@ test("the player opens on its own after the idle time, only while music plays", 
     timeout: 3000,
   });
   await page.waitForFunction(() => window.__scxPlayer.controller.debug().windowRestore?.state === "normal");
-  assert.equal(
-    await inPlayer(page, (root) => Boolean(root.querySelector('[aria-label="Exit fullscreen"]'))),
-    true,
-    "the fullscreen button now leaves the fullscreen window"
-  );
   // The page itself can only go fullscreen on a press: the first one does it, once.
   await page.evaluate(() => {
     window.__fsCalls = 0;
@@ -946,7 +989,7 @@ test("double injection leaves one launcher and one working player", async (t) =>
   assert.equal(files, 8);
   await page.waitForTimeout(300);
   assert.equal(await page.locator("[data-scx-player-launcher]").count(), 1);
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await page.waitForFunction(() => document.querySelectorAll("#scx-player-host").length === 1);
   noErrors(errors);
 });
@@ -1205,7 +1248,7 @@ test("the controls stay up while playing once Keep controls visible is on", asyn
   // Remembered: the next time the player opens it is still on.
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await page.waitForFunction(() => document.getElementById("scx-player-host"));
   assert.equal(await inPlayer(page, (root) => root.querySelector("#scx-keep-controls").checked), true);
   noErrors(errors);
@@ -1584,7 +1627,7 @@ test("the queue toggle shows Next up, remembers the choice and restores SoundClo
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
   assert.equal(await nativeQueueOpen(page), false, "native panel closed again");
   // Reopening starts with the queue on; switching it off is remembered too.
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
   await page.locator(".queue-toggle").click();
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerQueue === false);
@@ -1599,7 +1642,7 @@ test("a queue panel the user had open stays open after the player closes", async
     window.sim.fillQueue(5);
     window.sim.toggleQueue();
   });
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
   await page.evaluate(() => window.__scxPlayer.controller.close());
   assert.equal(await nativeQueueOpen(page), true);
@@ -2442,7 +2485,7 @@ test("opening and closing with the queue on leaves nothing behind", async (t) =>
   await page.evaluate(() => window.sim.fillQueue(10));
   let baseline = null;
   for (let i = 0; i < 6; i += 1) {
-    await page.click("[data-scx-player-launcher]");
+    await clickLauncher(page);
     await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.getElementById("scx-player-host"));
@@ -2524,7 +2567,7 @@ test("the lyrics toggle asks once, follows the song five lines at a time and is 
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerLyrics === true);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   assert.equal((await lyricsMessages(page)).length, 2, "a new player asks again; nothing is stored");
   await page.locator(".lyrics-toggle").click();
@@ -2882,7 +2925,7 @@ test("lyrics ask for no frames while paused and leave nothing behind", async (t)
   await load(page, 1);
   let baseline;
   for (let i = 0; i < 4; i += 1) {
-    await page.click("[data-scx-player-launcher]");
+    await clickLauncher(page);
     await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
     await page.evaluate(() => window.__scxPlayer.controller.close());
     await page.waitForFunction(() => !document.getElementById("scx-player-host"));
@@ -2890,7 +2933,7 @@ test("lyrics ask for no frames while paused and leave nothing behind", async (t)
     baseline ??= nodes;
     assert.equal(nodes, baseline);
   }
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   await page.evaluate(() => window.sim.toggle());
   await page.waitForTimeout(200);
@@ -3288,7 +3331,7 @@ test("the clock is off until Show clock is ticked in the Visuals panel, then sit
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
-  await page.click("[data-scx-player-launcher]");
+  await clickLauncher(page);
   await page.waitForFunction(() => document.getElementById("scx-player-host"));
   assert.equal(await clockWhere(page), "meta");
   noErrors(errors);

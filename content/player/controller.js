@@ -112,6 +112,12 @@
         event.preventDefault();
         event.stopPropagation();
         openPlayer();
+        // Opened by hand: straight into fullscreen, with no browser bars. The
+        // click allows it; without one (a scripted click) the player fills the tab.
+        const activation = view.navigator.userActivation;
+        if (session && (!activation || activation.isActive)) {
+          session.enterFullscreen();
+        }
       });
       return button;
     }
@@ -425,8 +431,9 @@
         }
         windowRestore = response.previous;
         if (session) {
-          // In a window of its own there are no bars left to hide: no hint.
-          session.setWindowFullscreen(true, response.previous.mode === "moved");
+          if (response.previous.mode === "moved") {
+            session.setBarless();
+          }
         } else {
           // Closed before the window got there.
           restoreWindow();
@@ -522,7 +529,6 @@
       let missingTimer = null;
       let pendingSeek = null;
       let fsPending = false;
-      let lastFsExit = 0;
       let local = pickVisual(latest);
       let pendingPatch = {};
       let flushTimer = null;
@@ -574,7 +580,7 @@
         onResetVisuals,
         visualDefaults: pickVisual(S.DEFAULTS),
         onClose: () => close("button"),
-        onToggleFullscreen: toggleFullscreen,
+        onEnterFullscreen: () => enterFullscreen(false),
         onNavigate: (target) => {
           const result = adapter ? adapter.dispatch(target === "artist" ? "open-artist" : "open-track") : "unavailable";
           if (result === "dispatched") {
@@ -645,9 +651,6 @@
         onPulse: ui.pulse,
       });
       ui.setReducedMotion(visuals.isReduced());
-      ui.setFullscreenAvailable(
-        Boolean(doc.fullscreenEnabled && typeof host.requestFullscreen === "function")
-      );
       applyVisualLocal();
       if (local.playerBackground === "image") {
         loadImage();
@@ -1309,30 +1312,17 @@
 
       // --- Fullscreen -------------------------------------------------------------
 
-      function toggleFullscreen() {
-        // Runs synchronously inside the click handler (transient activation).
-        if (closed) {
+      /** Needs transient activation (a click or key press); `quiet` skips the notices; `settled(entered)` is told the outcome. */
+      function enterFullscreen(quiet, settled = () => {}) {
+        if (closed || doc.fullscreenElement === host) {
+          settled(false);
           return;
         }
-        if (doc.fullscreenElement === host) {
-          doc.exitFullscreen().catch(() => {});
-          return;
-        }
-        if (windowRestore) {
-          // Opened on its own in a fullscreen window: this button leaves it.
-          restoreWindow();
-          ui.setFullscreen(false);
-          return;
-        }
-        enterFullscreen(false);
-      }
-
-      /** Needs transient activation (a click or key press); `quiet` skips the notices. */
-      function enterFullscreen(quiet) {
         if (!host.isConnected || !doc.fullscreenEnabled || typeof host.requestFullscreen !== "function") {
           if (!quiet) {
             ui.showNotice("Fullscreen isn't available in this tab. The player still fills the tab.");
           }
+          settled(false);
           return;
         }
         let request;
@@ -1344,6 +1334,7 @@
           if (!quiet) {
             ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
           }
+          settled(false);
           return;
         }
         Promise.resolve(request).then(
@@ -1353,9 +1344,11 @@
               // Closed while the request was in flight.
               doc.exitFullscreen().catch(() => {});
             }
+            settled(true);
           },
           () => {
             fsPending = false;
+            settled(false);
             if (!closed && !quiet) {
               ui.showNotice("The browser blocked fullscreen. The player still fills this tab.");
             }
@@ -1373,11 +1366,7 @@
           return;
         }
         fullscreenOnPress = false;
-        // The fullscreen button handles its own press.
-        const onButton = event.composedPath().some((node) => node === ui.fullscreenButton);
-        if (!onButton && doc.fullscreenElement !== host) {
-          enterFullscreen(true);
-        }
+        enterFullscreen(true);
       }
       on(doc, "pointerdown", onPressForFullscreen, true);
       on(doc, "keydown", onPressForFullscreen, true);
@@ -1388,14 +1377,16 @@
         }
       });
 
+      // The player is a fullscreen view: leaving fullscreen (Esc, the
+      // browser's own exit) closes it, and never leaves it in the tab under
+      // the browser's bars.
+      let inFullscreen = false;
       on(doc, "fullscreenchange", () => {
         const active = doc.fullscreenElement === host;
-        ui.setFullscreen(active);
-        if (!active) {
-          lastFsExit = view.performance.now();
-          if (!closed && !ui.containsFocus()) {
-            ui.focusInitial();
-          }
+        const left = inFullscreen && !active;
+        inFullscreen = active;
+        if (left && !closed) {
+          close("fullscreen-exit");
         }
       });
 
@@ -1403,10 +1394,6 @@
 
       function handleEscape(event) {
         event.preventDefault();
-        if (doc.fullscreenElement || view.performance.now() - lastFsExit < 250) {
-          // The browser owns this Escape (it exits fullscreen) — never twice.
-          return;
-        }
         if (ui.closeQueueMenu()) {
           return;
         }
@@ -1547,7 +1534,7 @@
         // SoundCloud's own prompts and a switched-off player need the page now;
         // leaving fullscreen is a transition of its own.
         const wasFullscreen = doc.fullscreenElement === host;
-        const instant = wasFullscreen || ["native-prompt", "native-popup", "disabled"].includes(reason);
+        const instant = wasFullscreen || ["native-prompt", "native-popup", "disabled", "fullscreen-exit"].includes(reason);
         if (wasFullscreen) {
           doc.exitFullscreen().catch(() => {});
         }
@@ -1616,19 +1603,38 @@
         onSnapshot,
         applySettings,
         close,
+        /** Enters fullscreen quietly; needs a click or key press behind it. */
+        enterFullscreen: () => {
+          if (closed || doc.fullscreenElement === host) {
+            return;
+          }
+          // Hold the entrance on black until the browser's bars are gone and
+          // the page has its new size (or fullscreen was refused).
+          host.setAttribute("data-fs-wait", "");
+          let waiting = true;
+          const reveal = () => {
+            if (waiting) {
+              waiting = false;
+              host.removeAttribute("data-fs-wait");
+            }
+          };
+          view.setTimeout(reveal, 1500);
+          enterFullscreen(true, (entered) => {
+            if (!entered) {
+              reveal();
+              return;
+            }
+            view.requestAnimationFrame(() => view.requestAnimationFrame(reveal));
+          });
+        },
         /** Opened on its own: the next click or key press enters fullscreen. */
         armFullscreenOnPress: () => {
           fullscreenOnPress = true;
           pressHintShown = false;
         },
-        /** The window went fullscreen for this player: the button now leaves it. */
-        setWindowFullscreen: (active, barless) => {
-          if (!closed) {
-            ui.setFullscreen(active);
-            if (barless) {
-              pressHintShown = true;
-            }
-          }
+        /** The tab now sits in a fullscreen window of its own: no bars left to hide, no hint. */
+        setBarless: () => {
+          pressHintShown = true;
         },
         /** Tests/diagnostics only. */
         debug: () => ({

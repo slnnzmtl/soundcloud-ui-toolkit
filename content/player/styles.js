@@ -74,6 +74,11 @@
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes rise-in { from { transform: translateY(var(--rise)); } }
 .player { animation: fade-in .32s ease-out; }
+/* Opened by a click: the browser is still hiding its bars and resizing the
+   page. Until that is over, show plain black and hold the entrance at its
+   first frame, so nothing is seen jumping. */
+:host([data-fs-wait]) { background: #000; }
+:host([data-fs-wait]) .player, :host([data-fs-wait]) .player * { animation-play-state: paused !important; }
 .art-wrap, .meta > * { --rise: 24px; animation: rise-in .7s var(--enter) backwards; }
 .meta > :nth-child(1) { animation-delay: .06s; }
 .meta > :nth-child(2) { animation-delay: .11s; }

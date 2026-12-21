@@ -91,7 +91,7 @@ SoundCloud UI Toolkit gives SoundCloud more space, a look that suits you, and a 
 
 Standalone player
 
-• Full-tab player: open the playing track from a button in SoundCloud’s bottom bar, then go fullscreen if you like. SoundCloud keeps playing while you watch.
+• Fullscreen player: open the playing track from a button in SoundCloud’s bottom bar, with no browser bars around it. SoundCloud keeps playing while you watch.
 • Karaoke mode: press the microphone button to see live lyrics. The current line is large, the word being sung lights up, and you can click any line to jump to it.
 • Moving visuals: choose a glow, horizon, blurred artwork or plain black background, or use your own image. Add one of five motions, including Winamp-style Spectrum, Scope and Warp visuals that react to the music.
 • Colors that match: take them from the track’s cover or from your theme.
@@ -179,12 +179,13 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Default appearance leaves native colors
 - [ ] At least one Classic, Accent (including Blood), and Homage preset apply
 - [ ] Player iframe (`/n/*`) still gets wide layout / theme after in-app navigation
-- [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; real fullscreen enter/exit; no permission prompt on open or track change
+- [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; no permission prompt on open or track change
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
 - [ ] Standalone player with a logged-in account: like state and toggle; queue like, repost and add to playlist (use a test account)
 - [ ] Visuals panel background image: choose, replace, remove; picking My image with none saved opens the file chooser
-- [ ] Open the player when idle: opens after the delay only while playing; the tab moves to a bar-less fullscreen window and back to its place (index, pin, group) on close; a window's only tab goes fullscreen in place and gets its size back
+- [ ] Open the player when idle: opens after the delay only while playing; the tab moves to a bar-less fullscreen window and back to its place (index, pin, group) on close; a window's only tab moves too and returns to a new window of the same size and place
+- [ ] Clicking the launcher opens the player straight in fullscreen with no browser bars and without a visible jump (black until the bars are gone); Esc or leaving fullscreen closes the player, never leaving it in the tab; no fullscreen button; if the browser refuses fullscreen the player fills the tab and a double-click on the background enters it
 
 ## Pre-submit checklist
 

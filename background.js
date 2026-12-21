@@ -422,33 +422,46 @@ async function fullscreenWindow(windowId) {
  * Shows the player's tab with no browser bars: moves it into a fullscreen
  * window of its own (a popup-type window has no tab strip or toolbar; the tab
  * is moved, not reloaded, so the music keeps playing). Answers how to put it
- * back: { mode: "moved", windowId, index, pinned, groupId }. A window's only
- * tab is not moved, as that would close the window: that window goes
- * fullscreen instead.
+ * back: { mode: "moved", windowId, index, pinned, groupId, window }. Moving a
+ * window's only tab closes that window, so its state and bounds are kept in
+ * `window` to open one like it again.
  */
 async function fullscreenPlayerTab(tab) {
-  let alone = true;
+  let from = null;
   try {
-    alone = (await chrome.tabs.query({ windowId: tab.windowId })).length < 2;
+    const win = await chrome.windows.get(tab.windowId);
+    from = { state: win.state, left: win.left, top: win.top, width: win.width, height: win.height };
   } catch {
-    /* fall through to the window itself */
+    /* put back without the window's bounds */
   }
-  if (!alone) {
-    const previous = {
-      mode: "moved",
-      windowId: tab.windowId,
-      index: tab.index,
-      pinned: tab.pinned === true,
-      groupId: Number.isInteger(tab.groupId) ? tab.groupId : -1,
-    };
-    try {
-      await chrome.windows.create({ tabId: tab.id, type: "popup", state: "fullscreen", focused: true });
-      return { ok: true, previous };
-    } catch {
-      /* could not move: fullscreen the window it is in */
-    }
+  const previous = {
+    mode: "moved",
+    windowId: tab.windowId,
+    index: tab.index,
+    pinned: tab.pinned === true,
+    groupId: Number.isInteger(tab.groupId) ? tab.groupId : -1,
+    window: from,
+  };
+  try {
+    await chrome.windows.create({ tabId: tab.id, type: "popup", state: "fullscreen", focused: true });
+    return { ok: true, previous };
+  } catch {
+    // Could not move: fullscreen the window it is in.
+    return fullscreenWindow(tab.windowId);
   }
-  return fullscreenWindow(tab.windowId);
+}
+
+/** A window for a tab whose own window is gone, like the one it had (place and size, or state). */
+async function reopenPlayerWindow(tabId, from) {
+  const options = { tabId, type: "normal", focused: true };
+  const bounds = from && [from.left, from.top, from.width, from.height].every(Number.isInteger);
+  if (bounds && from.state === "normal") {
+    Object.assign(options, { left: from.left, top: from.top, width: from.width, height: from.height });
+  }
+  const created = await chrome.windows.create(options);
+  if (created && from && (from.state === "maximized" || from.state === "fullscreen")) {
+    await chrome.windows.update(created.id, { state: from.state }).catch(() => {});
+  }
 }
 
 /** Puts a moved tab back where it was (window, place, pin, group) and shows it; else restores the window. */
@@ -460,16 +473,22 @@ async function restorePlayerTab(tab, previous) {
     return { ok: true };
   }
   const index = Number.isInteger(previous.index) && previous.index >= 0 ? previous.index : -1;
+  let home = true;
   try {
     await chrome.tabs.move(tab.id, { windowId: previous.windowId, index: previous.pinned ? -1 : index });
   } catch {
-    // Its window is gone: give the tab an ordinary window again.
-    await chrome.windows.create({ tabId: tab.id, type: "normal", focused: true });
-    return { ok: true };
+    // Its window is gone (it was the only tab there, or the window was closed).
+    home = false;
+    await reopenPlayerWindow(tab.id, previous.window);
   }
   if (previous.pinned) {
     await chrome.tabs.update(tab.id, { pinned: true }).catch(() => {});
-    await chrome.tabs.move(tab.id, { index }).catch(() => {});
+    if (home) {
+      await chrome.tabs.move(tab.id, { index }).catch(() => {});
+    }
+  }
+  if (!home) {
+    return { ok: true };
   }
   if (Number.isInteger(previous.groupId) && previous.groupId >= 0 && chrome.tabs.group) {
     await chrome.tabs.group({ tabIds: tab.id, groupId: previous.groupId }).catch(() => {});

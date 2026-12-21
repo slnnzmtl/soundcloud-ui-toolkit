@@ -78,8 +78,6 @@
   const ICONS = Object.freeze({
     collapse: [["M6 9.5l6 6 6-6"]],
     visuals: [["M4 7h9M17 7h3M4 17h3M11 17h9"], ["M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z"]],
-    enterFs: [["M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"]],
-    exitFs: [["M9 4v4a1 1 0 0 1-1 1H4M15 4v4a1 1 0 0 0 1 1h4M9 20v-4a1 1 0 0 0-1-1H4M15 20v-4a1 1 0 0 1 1-1h4"]],
     play: [["M8.5 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L10.02 4.75A1 1 0 0 0 8.5 5.6z", true]],
     pause: [["M7 5.5A1.5 1.5 0 0 1 8.5 4h1A1.5 1.5 0 0 1 11 5.5v13A1.5 1.5 0 0 1 9.5 20h-1A1.5 1.5 0 0 1 7 18.5zM13 5.5A1.5 1.5 0 0 1 14.5 4h1A1.5 1.5 0 0 1 17 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-1a1.5 1.5 0 0 1-1.5-1.5z", true]],
     prev: [["M18.5 6.4v11.2a.9.9 0 0 1-1.4.74L9.4 12.74a.9.9 0 0 1 0-1.48l7.7-5.6a.9.9 0 0 1 1.4.74z", true], ["M6 5.5v13"]],
@@ -237,7 +235,7 @@
    *   clockScaleRange: [number, number], the clock size range in percent
    *   visualDefaults: object, what "Reset" goes back to
    *   onClose: () => void,
-   *   onToggleFullscreen: () => void,
+   *   onEnterFullscreen: () => void,
    *   onImageFile: (file: File) => Promise<void>,
    *   onImageRemove: () => Promise<void>,
    *   onNavigate: (target: "track" | "artist") => void,
@@ -291,10 +289,9 @@
       "aria-expanded": "false",
       "aria-controls": "scx-visuals",
     });
-    const fsBtn = iconButton(doc, "enterFs", "Enter fullscreen", "sm");
     const top = el(doc, "header", { className: "top" }, [
       el(doc, "div", { className: "top-group chrome" }, [closeBtn]),
-      el(doc, "div", { className: "top-group chrome" }, [visualsBtn, fsBtn]),
+      el(doc, "div", { className: "top-group chrome" }, [visualsBtn]),
     ]);
 
     // --- Clock -------------------------------------------------------------------
@@ -1402,18 +1399,18 @@
     // Transport + navigation events
 
     closeBtn.addEventListener("click", () => options.onClose());
-    fsBtn.addEventListener("click", () => options.onToggleFullscreen());
-    // Double-click on empty background toggles fullscreen, like the button. Only
-    // the background and the empty layout boxes count: never text, the cover,
-    // controls or any panel.
+    // The player is a fullscreen view. If the browser kept it out of fullscreen
+    // (it opened without a click), a double-click on empty background enters
+    // it. Only the background and the empty layout boxes count: never text,
+    // the cover, controls or any panel.
     const emptyAreas = new Set([player, fg, top, stage, bigClock]);
     player.addEventListener("dblclick", (event) => {
       const target = event.composedPath()[0];
-      if (fsBtn.hidden || !(emptyAreas.has(target) || bg.contains(target) || target.classList?.contains("top-group"))) {
+      if (!(emptyAreas.has(target) || bg.contains(target) || target.classList?.contains("top-group"))) {
         return;
       }
       event.preventDefault();
-      options.onToggleFullscreen();
+      options.onEnterFullscreen();
     });
     playBtn.addEventListener("click", () => options.onIntent("toggle"));
     prevBtn.addEventListener("click", () => {
@@ -1868,17 +1865,6 @@
       }, ms || 4500);
     }
 
-    function setFullscreen(active) {
-      setIcon(fsBtn, active ? "exitFs" : "enterFs");
-      const label = active ? "Exit fullscreen" : "Enter fullscreen";
-      fsBtn.setAttribute("aria-label", label);
-      fsBtn.setAttribute("title", label);
-    }
-
-    function setFullscreenAvailable(available) {
-      fsBtn.hidden = !available;
-    }
-
     /**
      * Fade out, already out of reach of pointer and focus. The caller destroys
      * the view after the returned time.
@@ -1929,9 +1915,6 @@
       setImagePreview,
       setGlowColor,
       pulse,
-      setFullscreen,
-      setFullscreenAvailable,
-      fullscreenButton: fsBtn,
       setEditorOpen,
       isEditorOpen: () => editorOpen,
       setQueueOpen,

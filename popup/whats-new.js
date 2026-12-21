@@ -5,7 +5,7 @@
       "Added a clock to the player: turn it on under Clock in the Visuals panel, pick 12 or 24-hour, and show it in the top bar, above the title, or large while the controls are faded. Click the clock to switch formats.",
       "Turn on Open the player when idle in this popup to have the player open after a few minutes without the mouse or keyboard while music plays. It opens fullscreen in a window of its own, and the tab moves back when you close the player.",
       "Choose your own background image right in the player's Visuals panel, under Background.",
-      "Double-click the player's background to enter or leave fullscreen.",
+      "The player now opens straight in fullscreen, with no browser bars. Press Esc to close it.",
       "Contours now light each ridge by its sound: bass in the middle, mids on the shoulders and treble at the sides, so kicks, claps and hi-hats look different.",
     ],
     "1.6.4": [

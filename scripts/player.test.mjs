@@ -482,7 +482,8 @@ test("an auto-opened player's tab moves to a fullscreen window of its own and ba
   const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: 31 };
   const { context, calls } = loadTabControl();
   const answer = plain(await context.fullscreenPlayerTab(tab));
-  assert.deepEqual(answer, { ok: true, previous: { mode: "moved", windowId: 7, index: 2, pinned: false, groupId: 31 } });
+  const from = { state: "normal", left: 10, top: 20, width: 1200, height: 800 };
+  assert.deepEqual(answer, { ok: true, previous: { mode: "moved", windowId: 7, index: 2, pinned: false, groupId: 31, window: from } });
   assert.deepEqual(plain(calls), [["windows.create", { tabId: 5, type: "popup", state: "fullscreen", focused: true }]]);
   calls.length = 0;
   // The player closes while its tab sits in the new window (id 99).
@@ -520,12 +521,30 @@ test("a pinned tab is pinned again, and a tab whose window is gone gets an ordin
   assert.deepEqual(plain(gone.calls.at(-1)), ["windows.create", { tabId: 5, type: "normal", focused: true }]);
 });
 
-test("a window's only tab is not moved: that window goes fullscreen instead, as when moving fails", async () => {
+test("a window's only tab moves too, and comes back to a window like the one it left", async () => {
   const tab = { id: 5, windowId: 7, index: 0, pinned: false, groupId: -1 };
-  const only = loadTabControl({ tabsInWindow: 1 });
+  const only = loadTabControl({ moveFails: true });
   const answer = plain(await only.context.fullscreenPlayerTab(tab));
-  assert.deepEqual(answer.previous, { state: "normal", left: 10, top: 20, width: 1200, height: 800 });
-  assert.deepEqual(plain(only.calls), [["windows.update", 7, { state: "fullscreen" }]]);
+  assert.deepEqual(answer.previous.window, { state: "normal", left: 10, top: 20, width: 1200, height: 800 });
+  assert.deepEqual(plain(only.calls), [["windows.create", { tabId: 5, type: "popup", state: "fullscreen", focused: true }]]);
+  only.calls.length = 0;
+  // Its old window closed when the tab left: a new one opens in the same place.
+  await only.context.restorePlayerTab({ ...tab, windowId: 99 }, answer.previous);
+  assert.deepEqual(plain(only.calls), [
+    ["tabs.move", 5, { windowId: 7, index: 0 }],
+    ["windows.create", { tabId: 5, type: "normal", focused: true, left: 10, top: 20, width: 1200, height: 800 }],
+  ]);
+  // A maximized window comes back maximized.
+  only.calls.length = 0;
+  await only.context.restorePlayerTab({ ...tab, windowId: 99 }, { ...answer.previous, window: { ...answer.previous.window, state: "maximized" } });
+  assert.deepEqual(plain(only.calls.slice(1)), [
+    ["windows.create", { tabId: 5, type: "normal", focused: true }],
+    ["windows.update", 99, { state: "maximized" }],
+  ]);
+});
+
+test("when the tab can't be moved, its window goes fullscreen instead", async () => {
+  const tab = { id: 5, windowId: 7, index: 0, pinned: false, groupId: -1 };
   const refused = loadTabControl({ createFails: true });
   assert.equal(plain(await refused.context.fullscreenPlayerTab(tab)).previous.state, "normal");
   assert.deepEqual(plain(refused.calls.at(-1)), ["windows.update", 7, { state: "fullscreen" }]);
