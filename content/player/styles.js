@@ -235,6 +235,12 @@
   line-height: 1.1;
 }
 .clock.in-title { gap: .16em; }
+/* With the clock above the title, the faded controls row leaves the column
+   top-heavy beside the cover: move it down by half that row (38px + 10px). */
+@media (min-width: 721px) and (min-height: 641px) {
+  .meta { transition: translate .45s ease; }
+  .player.idle:not(.queue-on, .lyrics-on) .meta:has(> .clock.in-title:not([hidden])) { translate: 0 24px; }
+}
 .clock.in-title .clock-marker { font-size: .34em; }
 .clock-big {
   position: absolute;

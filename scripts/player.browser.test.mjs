@@ -3483,3 +3483,33 @@ test("choosing Idle in the panel shows the large clock for a moment, and Positio
   assert.equal(await inPlayer(page, (root) => root.querySelector(".player").classList.contains("clock-preview")), false);
   noErrors(errors);
 });
+
+test("with the clock above the title, the column moves down to centre on the cover while the controls are faded", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "title" } });
+  await openPlayer(page, 1);
+  const look = () =>
+    inPlayer(page, (root) => {
+      const box = (selector) => root.querySelector(selector).getBoundingClientRect();
+      const art = box(".art");
+      // What stays in view once the controls fade: from the clock to the seek bar.
+      const visible = (box(".meta > .clock").top + box(".seek").bottom) / 2;
+      return {
+        shift: getComputedStyle(root.querySelector(".meta")).translate,
+        off: Math.abs(visible - (art.top + art.bottom) / 2),
+      };
+    });
+  const awake = await look();
+  assert.equal(awake.shift, "none");
+  await page.mouse.move(8, 300);
+  await page.waitForTimeout(4400);
+  const idle = await look();
+  assert.equal(idle.shift, "0px 24px");
+  assert.ok(idle.off < 8, `visible column centred on the cover (off by ${idle.off}px)`);
+  assert.ok(idle.off < awake.off);
+  // Waking the player puts the column back.
+  await page.mouse.move(40, 320);
+  await until(page, (root) => !root.querySelector(".player").classList.contains("idle"));
+  await page.waitForTimeout(700);
+  assert.equal((await look()).shift, "none");
+  noErrors(errors);
+});
