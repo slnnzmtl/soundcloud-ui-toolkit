@@ -501,6 +501,7 @@
         base: ui.base,
         player: ui.player,
         host,
+        onPulse: ui.pulse,
       });
       ui.setReducedMotion(visuals.isReduced());
       ui.setFullscreenAvailable(

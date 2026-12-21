@@ -1,6 +1,6 @@
 # Privacy Policy — SoundCloud UI Toolkit
 
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-21
 
 SoundCloud UI Toolkit (“the extension”) is a Chrome browser extension that
 customizes SoundCloud’s layout, queue, appearance, and rounding on
@@ -60,11 +60,13 @@ like any web request it reaches LRCLIB from your IP address. The answer is kept
 in memory while the player is open and is not stored. With lyrics off, nothing
 is sent. LRCLIB is not operated by the extension's authors.
 
-While one of the Spectrum, Scope or Warp visuals is running, the extension
-reads the momentary sound levels and waveform of the track playing in that tab
-to draw it. This happens on your device, frame by frame: the audio is not
-recorded, stored, changed or transmitted. With any other motion, or with the
-player closed, the sound is not read.
+While the standalone player is open and one of the visuals that follow the beat
+(Contours, Spectrum, Scope or Warp) is running, the extension reads the momentary
+sound levels and waveform of the track playing in that tab, so the visual can
+follow the beat. This happens on your device, frame by frame: the audio is not
+recorded, stored, changed or transmitted. With the Still or Drift motion (Drift
+is the one the player starts with), while playback is paused, while your system
+asks for reduced motion, or with the player closed, the sound is not read.
 
 ## Data we do not collect
 

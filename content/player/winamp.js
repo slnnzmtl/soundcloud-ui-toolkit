@@ -1,14 +1,16 @@
 /**
  * Standalone player — Winamp-style visuals.
  *
- * Three painters behind one small interface (canvas, resize, recolor,
- * setAmount, draw, dispose): Spectrum (mirrored segmented analyser with falling
- * peaks), Scope (oscilloscope trace) and Warp (MilkDrop-like feedback tunnel,
- * WebGL 2). `amount` is how far things move, about 0.45 to 1.2.
+ * Four painters behind one small interface (canvas, resize, recolor,
+ * setAmount, draw, dispose): Contours (the last few seconds of sound as a
+ * landscape of ridges that travel inwards, the beats lit), Spectrum (mirrored slim bars with falling peaks),
+ * Scope (oscilloscope trace that leaps on the beat) and Warp (a ring thrown
+ * outwards on every beat, with feedback trails, WebGL 2). `amount` is how far things move, about 0.45 to 1.2.
  *
  * They follow the playing sound through audio-tap.js. When that can't be read
  * (protected tracks, a tab opened before the extension) a synthetic beat stands
- * in. Painters own no timers: the frame loop in visuals.js advances them and
+ * in. Drift reads nothing: it has no painter here.
+ * Painters own no timers: the frame loop in visuals.js advances them and
  * decides when they run.
  */
 (function (global) {
@@ -17,10 +19,10 @@
   }
   const NS = (global.__scxPlayer = global.__scxPlayer || {});
 
-  const KINDS = Object.freeze(["spectrum", "scope", "warp"]);
+  const KINDS = Object.freeze(["contours", "spectrum", "scope", "warp"]);
   const MAX_DPR = 2;
   const WARP_MAX_PIXELS = 2560 * 1440;
-  const TAU = Math.PI * 2;
+    const TAU = Math.PI * 2;
 
   // ---------------------------------------------------------------------------
   // Synthetic signal (pure; smooth in time so nothing flashes)
@@ -109,6 +111,8 @@
 
   function createSignal(doc) {
     let t = 0;
+    let rate = 1; // 0 at rest, 1 at full pace
+    let resting = false;
     let frame = null;
     let live = false;
     let sourceId = 0;
@@ -157,8 +161,9 @@
     return {
       /** Advance by dt seconds; dt 0 keeps the current moment (redraws). */
       update(dt) {
-        t += dt;
-        if (dt <= 0) {
+        t += dt * rate;
+        // Coming to rest it plays out the last moment heard and reads nothing more.
+        if (dt <= 0 || resting) {
           return;
         }
         frame = null;
@@ -175,27 +180,33 @@
         measure(dt);
         live = heard || silentFor < SILENCE_GRACE;
       },
+      /** How far playback has come to rest, and whether it is paused. */
+      setRate(next, paused) {
+        rate = next;
+        resting = paused;
+      },
+      rate: () => rate,
       /** Synthetic time only: fills Warp's first frame. */
       skip(dt) {
         t += dt;
       },
       band(i, n) {
         const x = i / (n - 1);
-        return live
-          ? clamp01(spectrumAt(frame.freq, frame.rate, x, 1 / n) / levelRef) ** 2.4
-          : bandLevel(i, x, t);
+        const level = live ? clamp01(spectrumAt(frame.freq, frame.rate, x, 1 / n) / levelRef) ** 2.4 : bandLevel(i, x, t);
+        return level * (0.15 + 0.85 * rate);
       },
       /** Trace height (about -1 to 1) at x from 0 to 1. */
       wave(x) {
+        const height = 0.15 + 0.85 * rate;
         if (!live) {
-          return waveAt(x * 2.2, t);
+          return waveAt(x * 2.2, t) * height;
         }
         const at = trigger + x * (WAVE_WINDOW - 2);
         const i = Math.floor(at);
         const value = frame.wave[i] + (frame.wave[i + 1] - frame.wave[i]) * (at - i);
-        return ((value - 128) / 128 / waveRef) * 0.85;
+        return ((value - 128) / 128 / waveRef) * 0.85 * height;
       },
-      kick: () => (live ? kick : pulse(t, 2, 3)),
+      kick: () => (live ? kick : pulse(t, 2, 3)) * rate,
       isLive: () => live,
       dispose() {
         doc.removeEventListener("scx-audio-frame", onFrame);
@@ -231,27 +242,19 @@
     let holds = new Float32Array(0);
     let falls = new Float32Array(0); // speed of each falling peak
     let body = null;
-    let lit = null;
     let pitch = 0; // bar + gap, device px
     let gap = 0;
-    let segment = 0; // segment + gap, device px
-    let rows = 0;
+    let reach = 0; // height of a full bar, device px
     let amount = 1;
-    let colors = { main: { r: 255, g: 85, b: 0 }, second: { r: 0, g: 255, b: 85 } };
+    let colors = { main: { r: 255, g: 85, b: 0 }, second: { r: 255, g: 178, b: 140 } };
 
-    /** The analyser's ramp, from a deep main colour up to the second one. */
-    function ramp(from, to) {
-      const { main, second } = colors;
-      const gradient = ctx.createLinearGradient(0, canvas.height, 0, canvas.height - rows * segment);
-      gradient.addColorStop(0, rgba({ r: main.r * 0.7, g: main.g * 0.7, b: main.b * 0.7 }, from));
-      gradient.addColorStop(0.5, rgba(main, (from + to) / 2));
-      gradient.addColorStop(1, rgba(second, to));
-      return gradient;
-    }
-
+    /** From the main colour at the floor up to its highlight. */
     function paintRamps() {
-      body = ramp(0.7, 0.95);
-      lit = ramp(1, 1);
+      const { main, second } = colors;
+      body = ctx.createLinearGradient(0, canvas.height, 0, canvas.height - reach * 1.1);
+      body.addColorStop(0, rgba(main, 0.7));
+      body.addColorStop(0.4, rgba(main, 1));
+      body.addColorStop(1, rgba(second, 1));
     }
 
     function target(band) {
@@ -287,11 +290,10 @@
         dpr = Math.min(MAX_DPR, ratio);
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
-        gap = Math.max(1, Math.round(4 * dpr));
-        const bands = Math.max(8, Math.min(48, Math.round(w / 40)));
+        gap = Math.max(1, Math.round((w < 700 ? 4 : 5) * dpr));
+        const bands = Math.max(12, Math.min(64, Math.round(w / 24)));
         pitch = (canvas.width + gap) / (bands * 2);
-        segment = Math.round(9 * dpr);
-        rows = Math.max(8, Math.floor((canvas.height * 0.36) / segment));
+        reach = canvas.height * 0.42;
         if (levels.length !== bands) {
           levels = new Float32Array(bands);
           for (let band = 0; band < bands; band += 1) {
@@ -313,48 +315,25 @@
       draw(dt) {
         signal.update(dt);
         const { width, height } = canvas;
-        const line = Math.max(1, Math.round(3 * dpr));
         for (let band = 0; band < levels.length; band += 1) {
           advance(band, dt);
         }
         ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = body;
+        ctx.beginPath();
         eachBar((band, x, w) => {
-          const level = Math.max(1, levels[band] * rows);
-          const full = Math.floor(level);
-          ctx.fillStyle = body;
-          ctx.fillRect(x, height - (full - 1) * segment, w, (full - 1) * segment);
-          ctx.fillStyle = lit;
-          ctx.fillRect(x, height - full * segment, w, segment);
-          // The next segment fades in, so bars grow smoothly rather than in steps.
-          ctx.globalAlpha = level - full;
-          ctx.fillRect(x, height - (full + 1) * segment, w, segment);
-          ctx.globalAlpha = 1;
+          const tall = 4 * dpr + levels[band] * reach;
+          // Rounded at the top only: the foot runs on below the edge.
+          ctx.roundRect(x, height - tall, w, tall + w, w / 2);
         });
-        // Cut the bars into segments.
-        for (let row = 1; row <= rows + 1; row += 1) {
-          ctx.clearRect(0, height - row * segment, width, line);
-        }
+        ctx.fill();
         const cap = Math.max(1, Math.round(2 * dpr));
         ctx.fillStyle = rgba(colors.second, 1);
         eachBar((band, x, w) => {
           ctx.globalAlpha = holds[band] > 0 ? 0.95 : Math.max(0.2, 0.95 - falls[band] * 0.9);
-          ctx.fillRect(x, height - Math.round(peaks[band] * rows * segment) - segment, w, cap);
+          ctx.fillRect(x, height - Math.round(peaks[band] * reach + 10 * dpr), w, cap);
         });
         ctx.globalAlpha = 1;
-        // Light on the floor, behind the bars, following the bass.
-        const lows = Math.min(6, levels.length);
-        let bass = 0;
-        for (let band = 0; band < lows; band += 1) {
-          bass += levels[band] / lows;
-        }
-        const reach = height * 0.19;
-        const floor = ctx.createLinearGradient(0, height, 0, height - reach);
-        floor.addColorStop(0, rgba(colors.main, (0.1 + 0.2 * bass).toFixed(3)));
-        floor.addColorStop(1, rgba(colors.main, 0));
-        ctx.globalCompositeOperation = "destination-over";
-        ctx.fillStyle = floor;
-        ctx.fillRect(0, height - reach, width, reach);
-        ctx.globalCompositeOperation = "source-over";
       },
       dispose() {
         canvas.width = 0;
@@ -442,7 +421,7 @@
         if (dt > 0) {
           // Phosphor: what is on screen decays, in real time at any speed.
           ctx.globalCompositeOperation = "destination-out";
-          ctx.globalAlpha = 1 - Math.exp(-9 * seconds);
+          ctx.globalAlpha = 1 - Math.exp(-7 * seconds);
           ctx.fillRect(0, 0, width, height);
           ctx.globalCompositeOperation = "source-over";
         } else {
@@ -451,12 +430,240 @@
         const samples = readTrace();
         const kick = signal.kick();
         ctx.strokeStyle = beam;
-        trace(samples, -0.45, 0.3, 1.25); // faint mirrored ghost
-        trace(samples, 1, 0.1, 12 + 6 * kick);
-        trace(samples, 1, 1, 2 + 0.9 * kick);
+        const leap = 0.72 + 0.5 * kick;
+        trace(samples, leap, 0.1, 14 + 6 * kick);
+        trace(samples, leap, 0.32, 5 + 2 * kick);
+        trace(samples, leap, 1, 2 + kick);
         ctx.globalAlpha = 1;
       },
       dispose() {
+        canvas.width = 0;
+        canvas.height = 0;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Contours
+
+  /** A row is born every ROW_SEC and lives for CONTOUR_ROWS of them (about three seconds). */
+  const ROW_SEC = 1 / 15;
+  const CONTOUR_ROWS = 48;
+  const BEAT_ON = 0.55; // kick level that marks a beat
+  const BEAT_OFF = 0.3; // and the level it has to fall below before the next one
+
+  function lobe(x, centre, spread) {
+    return Math.exp(-((x - centre) * (x - centre)) / (spread * spread));
+  }
+
+  /**
+   * Height (about 0–1.3) of a row at x from -1 to 1: bass in the middle, the
+   * mids as shoulders, the treble at the sides. `n` is the row's own number, so
+   * every row has a slightly different shape.
+   */
+  function ridgeAt(x, row) {
+    const n = row.n;
+    const ax = Math.abs(x);
+    let v =
+      row.low *
+      (lobe(x, 0.05 * Math.sin(n * 0.21), 0.13) +
+        0.5 * lobe(x, -0.21 + 0.04 * Math.sin(n * 0.13), 0.09) +
+        0.38 * lobe(x, 0.24 + 0.04 * Math.cos(n * 0.17), 0.08));
+    v += (0.05 + 0.2 * row.low) * (0.5 + 0.5 * Math.sin(x * 23 + n * 0.31) * Math.sin(x * 11 - n * 0.17));
+    v += row.mid * 0.55 * lobe(ax, 0.55, 0.1);
+    v += row.high * 0.13 * lobe(ax, 0.82, 0.12) * (0.6 + 0.4 * Math.sin(x * 70 + n * 1.3));
+    return v * (1 + 0.16 * Math.sin(x * 40 + n * 0.35) * Math.sin(x * 17 - n * 0.2)) + 0.015 * Math.sin(x * 9 + n * 0.7);
+  }
+
+  /**
+   * The last few seconds of sound as a landscape. Each row is a moment: it is
+   * born at the top and bottom edges and travels to the middle, shrinking and
+   * fading. The row born on a beat is lit, so the beats can be counted as they go.
+   */
+  function createContours(canvas, signal) {
+    const ctx = context2d(canvas);
+    let width = 0;
+    let height = 0;
+    let amount = 1;
+    let colors = { main: { r: 255, g: 85, b: 0 }, second: { r: 255, g: 178, b: 140 }, near: { r: 255, g: 0, b: 85 } };
+    let rows = []; // newest first: { n, low, mid, high, beat, shape }
+    let points = 90;
+    const FAINT = 0.02; // rows fainter than this are not drawn
+    let born = 0;
+    let since = 0; // seconds since the newest row
+    let armed = true;
+    let onBeat = false;
+
+    function listen() {
+      const kick = signal.kick();
+      if (armed && kick > BEAT_ON) {
+        armed = false;
+        onBeat = true;
+      } else if (kick < BEAT_OFF) {
+        armed = true;
+      }
+      return kick;
+    }
+
+    /** A row's heights never change once it is born: it only travels and shrinks. */
+    function shape(row) {
+      const heights = new Float32Array(points + 1);
+      for (let i = 0; i <= points; i += 1) {
+        heights[i] = ridgeAt((i / points) * 2 - 1, row);
+      }
+      return heights;
+    }
+
+    function birth(kick) {
+      const band = (from, to) => {
+        let sum = 0;
+        for (let i = from; i <= to; i += 1) {
+          sum += signal.band(i, 12);
+        }
+        return sum / (to - from + 1);
+      };
+      const row = {
+        n: born,
+        low: clamp01(0.3 * band(0, 2) + 0.85 * kick),
+        mid: band(4, 7),
+        high: band(8, 11),
+        beat: onBeat,
+      };
+      row.shape = shape(row);
+      rows.unshift(row);
+      born += 1;
+      onBeat = false;
+      rows.length = Math.min(rows.length, CONTOUR_ROWS + 1);
+    }
+
+    function paint() {
+      ctx.clearRect(0, 0, width, height);
+      if (!rows.length) {
+        return;
+      }
+      const pale = Boolean(colors.pale);
+      const add = pale ? "source-over" : "lighter";
+      const small = width < 700;
+      const cx = width / 2;
+      const cy = height / 2;
+      const lift = 0.6 + 0.4 * amount;
+      const step = since / ROW_SEC;
+      const { main, near, second } = colors;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      for (const side of [1, -1]) {
+        // Oldest first, so a newer ridge in front hides the lines behind it.
+        for (let k = rows.length - 1; k >= 0; k -= 1) {
+          const row = rows[k];
+          const u = (k + step) / CONTOUR_ROWS;
+          if (u >= 1) {
+            continue;
+          }
+          const z = 1 + 2.6 * u;
+          const grow = k ? 1 : Math.min(1, step / 0.3);
+          const base = cy + (side * height * 0.46) / z;
+          const reach = ((side * height * 0.25) / z) * grow * lift;
+          const spread = width * 0.72 * (1 - 0.28 * u);
+          const fade = (1 - u) ** 1.6 * grow * (side > 0 ? 1 : 0.6);
+          if (fade < FAINT) {
+            continue;
+          }
+          // Far rows are small: every second point is enough.
+          const skip = u > 0.45 ? 2 : 1;
+          const heights = row.shape;
+          const trace = () => {
+            ctx.beginPath();
+            for (let i = 0; i <= points; i += skip) {
+              const X = cx + ((i / points) * 2 - 1) * spread;
+              const Y = base - reach * heights[i];
+              if (i) {
+                ctx.lineTo(X, Y);
+              } else {
+                ctx.moveTo(X, Y);
+              }
+            }
+          };
+          trace();
+          ctx.lineTo(cx + spread, base + side);
+          ctx.lineTo(cx - spread, base + side);
+          ctx.closePath();
+          // Hide what lies behind without darkening the background.
+          ctx.globalCompositeOperation = "destination-out";
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = "#000";
+          ctx.fill();
+          ctx.globalCompositeOperation = add;
+          if (row.beat) {
+            // The beat's own ridge is lit from within, less as it recedes.
+            const glow = ctx.createLinearGradient(0, base - reach, 0, base);
+            glow.addColorStop(0, rgba(second, (pale ? 0.2 : 0.34) * fade));
+            glow.addColorStop(1, rgba(main, 0));
+            ctx.fillStyle = glow;
+            ctx.fill();
+            ctx.strokeStyle = rgba(second, fade);
+            ctx.lineWidth = (small ? 1.6 : 2.6) / Math.sqrt(z);
+          } else {
+            const tone = {
+              r: main.r + (near.r - main.r) * u,
+              g: main.g + (near.g - main.g) * u,
+              b: main.b + (near.b - main.b) * u,
+            };
+            ctx.strokeStyle = rgba(tone, fade * (pale ? 0.7 : 0.62));
+            ctx.lineWidth = 1.1;
+          }
+          trace();
+          ctx.stroke();
+        }
+      }
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    return {
+      resize(w, h, ratio) {
+        const dpr = Math.min(MAX_DPR, ratio);
+        width = w;
+        height = h;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        // An even count, so far rows can take every second point and still end on the last.
+        const wanted = Math.round(Math.max(90, Math.min(240, w / 6)) / 2) * 2;
+        if (wanted !== points) {
+          points = wanted;
+          for (const row of rows) {
+            row.shape = shape(row);
+          }
+        }
+      },
+      recolor(next) {
+        colors = next;
+      },
+      setAmount(next) {
+        amount = next;
+      },
+      /** Opens on a full trail of the stand-in beat instead of an empty screen. */
+      prime() {
+        if (!rows.length) {
+          for (let i = 0; i < CONTOUR_ROWS; i += 1) {
+            signal.skip(ROW_SEC);
+            birth(listen());
+          }
+        }
+        paint();
+      },
+      draw(dt) {
+        signal.update(dt);
+        const kick = listen();
+        // Rows travel at the motion's pace, so pausing lets them settle.
+        since += dt * signal.rate();
+        while (since >= ROW_SEC) {
+          since -= ROW_SEC;
+          birth(kick);
+        }
+        paint();
+      },
+      dispose() {
+        rows = [];
         canvas.width = 0;
         canvas.height = 0;
       },
@@ -517,7 +724,7 @@ void main() {
   float a = atan(p.y, p.x);
 
   float turn = uStep * (0.28 * sin(uTime * 0.17) + 0.22 * sin(r * 5.0 - uTime * 0.31));
-  float zoom = 1.0 - uStep * (0.34 + 0.12 * sin(uTime * 0.13) + 0.08 * sin(a * 3.0 + uTime * 0.4) + 0.22 * uKick);
+  float zoom = 1.0 - uStep * (0.34 + 0.12 * sin(uTime * 0.13) + 0.08 * sin(a * 3.0 + uTime * 0.4) + 0.75 * uKick);
   vec2 q = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * p * zoom;
   q += uStep * 0.045 * vec2(sin(p.y * 7.0 + uTime * 0.9), cos(p.x * 6.0 - uTime * 0.7));
   // Red and blue spread a little apart, more on a beat.
@@ -540,8 +747,9 @@ void main() {
   float sparks = 0.45 * (line(toSegment(p, uSparkFrom, uSpark), 0.016)
     + line(toSegment(p, -uSparkFrom, -uSpark), 0.016));
 
-  vec3 color = max(trail, tint * ring * 0.85);
-  color = max(color, mix(uSecond, vec3(1.0), 0.35) * min(sparks, 1.0) * 0.8);
+  // Faint between beats, full on one: each beat throws a ring of its own.
+  vec3 color = max(trail, tint * ring * (0.4 + 0.6 * uKick));
+  color = max(color, mix(uSecond, vec3(1.0), 0.35) * min(sparks, 1.0) * 0.5);
   // Half a level of dither hides banding in the long fades.
   float grain = fract(sin(dot(gl_FragCoord.xy + uTime, vec2(12.9898, 78.233))) * 43758.5453);
   color = clamp(color + (grain - 0.5) / 255.0, 0.0, 1.0);
@@ -635,7 +843,7 @@ void main() {
     function advance(step) {
       const kick = signal.kick();
       // Start the new stroke where the zoom has carried the last one, so the trail has no gaps.
-      const from = sparkAt(t).map((v) => v * (1 + step * (0.34 + 0.22 * kick)));
+      const from = sparkAt(t).map((v) => v * (1 + step * (0.34 + 0.75 * kick)));
       t += step;
       const next = 1 - current;
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets[next].framebuffer);
@@ -680,7 +888,7 @@ void main() {
       },
       draw(dt) {
         signal.update(dt);
-        advance(dt);
+        advance(dt * signal.rate());
         present();
       },
       /** Build up trails so a paused or reduced-motion frame isn't empty. */
@@ -707,7 +915,7 @@ void main() {
   /**
    * Throws when the painter can't be created (e.g. no WebGL 2).
    * @param {Document} doc
-   * @param {"spectrum" | "scope" | "warp"} kind
+   * @param {"contours" | "spectrum" | "scope" | "warp"} kind
    * @param {() => void} onLost The GPU context went away; the painter is dead.
    */
   function createWinamp(doc, kind, onLost) {
@@ -717,11 +925,13 @@ void main() {
     let painter;
     try {
       painter =
-        kind === "spectrum"
-          ? createSpectrum(canvas, signal)
-          : kind === "scope"
-            ? createScope(canvas, signal)
-            : createWarp(canvas, signal, onLost);
+        kind === "contours"
+          ? createContours(canvas, signal)
+          : kind === "spectrum"
+            ? createSpectrum(canvas, signal)
+            : kind === "scope"
+              ? createScope(canvas, signal)
+              : createWarp(canvas, signal, onLost);
     } catch (error) {
       signal.dispose();
       throw error;
@@ -730,6 +940,8 @@ void main() {
       ...painter,
       canvas,
       isLive: signal.isLive,
+      kick: signal.kick,
+      setRate: signal.setRate,
       /** Stop listening to the sound; the last picture stays until dispose. */
       mute: signal.dispose,
       dispose() {
@@ -741,5 +953,6 @@ void main() {
 
   NS.WINAMP_KINDS = KINDS;
   NS.createWinamp = createWinamp;
+  NS.createSignal = createSignal;
   NS.winampSignal = Object.freeze({ bandLevel, waveAt, pulse, spectrumAt, triggerIndex });
 })(typeof globalThis !== "undefined" ? globalThis : self);

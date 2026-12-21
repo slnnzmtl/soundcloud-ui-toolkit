@@ -531,7 +531,7 @@
     playerColors: "cover",
     playerMotion: "drift",
     playerSpeed: 1,
-    playerIntensity: 35,
+    playerIntensity: 60,
     playerDim: 45,
     playerScale: 100,
   });
