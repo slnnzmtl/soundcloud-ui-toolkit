@@ -1397,8 +1397,12 @@
       wakeCursor();
       keyboardMode = false;
       reveal(true);
-      // Clicks on empty space keep focus inside the dialog.
       const path = event.composedPath();
+      // A press anywhere outside the Visuals panel closes it (its own button toggles it).
+      if (editorOpen && !path.includes(editor.node) && !path.includes(visualsBtn)) {
+        setEditorOpen(false, false);
+      }
+      // Clicks on empty space keep focus inside the dialog.
       if (!path.some((node) => isInteractive(node))) {
         player.focus({ preventScroll: true });
       }

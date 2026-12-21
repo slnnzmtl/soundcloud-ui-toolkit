@@ -107,12 +107,9 @@
   --c: 255 85 0;
   --c2: 90 30 0;
   --c3: 220 60 90;
-  /* Hides banding in the ramps; it is black, so it never greys the black. */
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0 0 0 -.18'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
   --edge: 255 236 220;
   --ground: 0 0 0;
   background:
-    var(--grain),
     radial-gradient(30vmax 24vmax at 68% 14%, rgb(var(--c3) / 30%), transparent 72%),
     radial-gradient(46vmax 40vmax at 34% 30%, rgb(var(--c) / 78%), rgb(var(--c) / 30%) 42%, rgb(var(--c) / 8%) 68%, transparent 82%),
     radial-gradient(54vmax 44vmax at 76% 84%, rgb(var(--c2) / 70%), rgb(var(--c2) / 18%) 55%, transparent 78%);
@@ -125,7 +122,6 @@
   --rim: color-mix(in srgb, rgb(var(--edge)) 55%, rgb(var(--c)));
   --top: calc(74cqh + 150cqw);
   background:
-    var(--grain),
     linear-gradient(90deg, rgb(var(--ground) / 90%), transparent 32%, transparent 68%, rgb(var(--ground) / 90%)),
     radial-gradient(30cqw 9cqh at 50% 74cqh, color-mix(in srgb, var(--rim) 62%, transparent), transparent),
     radial-gradient(circle 150cqw at 50% var(--top),
@@ -143,8 +139,7 @@
       rgb(var(--c)) 99.93%, rgb(var(--c)) 100%, rgb(var(--c) / 34%) 100.1%, rgb(var(--c) / 12%) 102.5%, transparent 108%),
     rgb(var(--ground));
 }
-.light.pale { --grain: linear-gradient(transparent, transparent); } /* black grain would show */
-.motion-layer { opacity: var(--intensity, .35); }
+.motion-layer { opacity: var(--intensity, .6); }
 /* Quieter edges hold the picture together; Spectrum also gets a darker floor. */
 .vignette { background: radial-gradient(120% 95% at 50% 46%, transparent 45%, var(--scrim, #000)); opacity: .5; }
 .ground { background: linear-gradient(transparent 46%, var(--scrim, #000) 84%); opacity: 0; transition: opacity .75s ease; }

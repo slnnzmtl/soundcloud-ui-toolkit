@@ -216,7 +216,7 @@
       colors: "cover",
       motion: null, // set by the first setSettings so the motion starts once
       speed: 1,
-      intensity: 35,
+      intensity: 60,
       dim: 45,
       playing: false,
       visible: doc.visibilityState !== "hidden",

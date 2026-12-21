@@ -489,6 +489,34 @@ test("Escape closes the editor first, then the player, restoring focus, scroll a
   noErrors(errors);
 });
 
+test("a click outside the Visuals panel closes it, and clicks inside keep it open", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const open = () => inPlayer(page, (root) => !root.querySelector(".editor").hidden);
+  const centre = (selector) =>
+    inPlayer(
+      page,
+      (root, _h, sel) => {
+        const box = root.querySelector(sel).getBoundingClientRect();
+        return [box.left + box.width / 2, box.top + box.height / 2];
+      },
+      selector
+    );
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  assert.equal(await open(), true);
+  await page.mouse.click(...(await centre(".editor")));
+  assert.equal(await open(), true, "a click inside keeps it open");
+  const height = await page.evaluate(() => window.innerHeight);
+  await page.mouse.click(24, height / 2);
+  assert.equal(await open(), false, "a click outside closes it");
+  // Its own button still toggles it, without closing and reopening.
+  await page.mouse.click(...(await centre('[aria-controls="scx-visuals"]')));
+  assert.equal(await open(), true);
+  await page.mouse.click(...(await centre('[aria-controls="scx-visuals"]')));
+  assert.equal(await open(), false);
+  noErrors(errors);
+});
+
 test("Tab stays inside the player", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
