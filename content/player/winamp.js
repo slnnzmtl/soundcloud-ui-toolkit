@@ -3,7 +3,7 @@
  *
  * Four painters behind one small interface (canvas, resize, recolor,
  * setAmount, draw, dispose): Contours (the last few seconds of sound as a
- * landscape of ridges that travel inwards, the beats lit), Spectrum (mirrored slim bars with falling peaks),
+ * landscape of ridges that travel inwards, each lit by its bass, mids and treble), Spectrum (mirrored slim bars with falling peaks),
  * Scope (oscilloscope trace that leaps on the beat) and Warp (a ring thrown
  * outwards on every beat, with feedback trails, WebGL 2). `amount` is how far things move, about 0.45 to 1.2.
  *
@@ -483,13 +483,11 @@
   /** A row is born every ROW_SEC and lives for CONTOUR_ROWS of them (about three seconds). */
   const ROW_SEC = 1 / 15;
   const CONTOUR_ROWS = 48;
-  // A beat is a bass onset reaching half of the strongest recent ones; it re-arms
-  // once the onset has fallen back.
-  const BEAT_SHARE = 0.5; // of the recent peak that marks a beat
-  const BEAT_FLOOR = 0.06; // the least onset that counts: a bassline alone stays below
-  const BEAT_REARM = 0.6; // of that level the kick has to fall below before the next one
-  const BEAT_GAP = 0.2; // seconds: at most 300 beats a minute
+  // A hit is a bass onset, measured against the strongest recent ones.
+  const HIT_FLOOR = 0.06; // the least onset that counts: a bassline alone stays below
   const PEAK_FALL = 0.6; // per second, how fast the remembered peak fades
+  const LIT_FLOOR = 0.2; // how bright a silent band's stretch of the line still is
+  const GLOW_FROM = 0.45; // bass above this lights the ridge from within
 
   function lobe(x, centre, spread) {
     return Math.exp(-((x - centre) * (x - centre)) / (spread * spread));
@@ -517,7 +515,9 @@
   /**
    * The last few seconds of sound as a landscape. Each row is a moment: it is
    * born at the top and bottom edges and travels to the middle, shrinking and
-   * fading. The row born on a beat is lit, so the beats can be counted as they go.
+   * fading. Each stretch of its line is lit by the band that shapes it (bass in
+   * the middle, mids on the shoulders, treble at the sides), so a kick, a clap
+   * and a hi-hat can be told apart as they go.
    */
   function createContours(canvas, signal) {
     const ctx = context2d(canvas);
@@ -525,29 +525,33 @@
     let height = 0;
     let amount = 1;
     let colors = { main: { r: 255, g: 85, b: 0 }, second: { r: 255, g: 178, b: 140 }, near: { r: 255, g: 0, b: 85 } };
-    let rows = []; // newest first: { n, low, mid, high, beat, shape }
+    let tones = bandTones(colors);
+    let rows = []; // newest first: { n, low, mid, high, hit, shape }
     let points = 90;
     const FAINT = 0.02; // rows fainter than this are not drawn
     let born = 0;
     let since = 0; // seconds since the newest row
-    let armed = true;
-    let peak = 0; // the strongest recent kick
-    let sinceBeat = BEAT_GAP;
-    let onBeat = false;
+    let peak = 0; // the strongest recent onset
+    let hit = 0; // the strongest onset since the newest row, as a share of that peak
+
+    /**
+     * Bass, mids and treble each get a colour of their own, lighter as they rise.
+     * On a pale ground they are ink: the bass is the strongest.
+     */
+    function bandTones({ main, second, pale }) {
+      const mix = (a, b, t) => ({ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t });
+      return pale
+        ? { low: main, mid: mix(main, second, 0.5), high: second }
+        : { low: main, mid: second, high: mix(second, { r: 255, g: 255, b: 255 }, 0.6) };
+    }
 
     function listen(dt) {
       const rise = signal.onset();
       peak = Math.max(rise, peak * Math.exp(-PEAK_FALL * dt));
-      sinceBeat += dt;
-      const level = Math.max(BEAT_FLOOR, peak * BEAT_SHARE);
-      if (armed && rise > level && sinceBeat >= BEAT_GAP) {
-        armed = false;
-        onBeat = true;
-        sinceBeat = 0;
-      } else if (rise < level * BEAT_REARM) {
-        armed = true;
+      if (rise > HIT_FLOOR) {
+        hit = Math.max(hit, rise / peak);
       }
-      // The ridge's height still follows the kick's swell.
+      // The ridge's height follows the kick's swell; the onset only lights it.
       return signal.kick();
     }
 
@@ -573,12 +577,12 @@
         low: clamp01(0.3 * band(0, 2) + 0.85 * kick),
         mid: band(4, 7),
         high: band(8, 11),
-        beat: onBeat,
+        hit,
       };
       row.shape = shape(row);
       rows.unshift(row);
       born += 1;
-      onBeat = false;
+      hit = 0;
       rows.length = Math.min(rows.length, CONTOUR_ROWS + 1);
     }
 
@@ -594,7 +598,8 @@
       const cy = height / 2;
       const lift = 0.6 + 0.4 * amount;
       const step = since / ROW_SEC;
-      const { main, near, second } = colors;
+      const { main, second } = colors;
+      const floor = pale ? 0.3 : LIT_FLOOR;
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       for (const side of [1, -1]) {
@@ -639,24 +644,37 @@
           ctx.fillStyle = "#000";
           ctx.fill();
           ctx.globalCompositeOperation = add;
-          if (row.beat) {
-            // The beat's own ridge is lit from within, less as it recedes.
+          // A kick the swell missed still lights the bass.
+          const bass = Math.max(row.low, row.hit);
+          if (bass > GLOW_FROM) {
+            // A ridge with a kick in it is lit from within, less as it recedes.
+            const strength = (bass - GLOW_FROM) / (1 - GLOW_FROM);
             const glow = ctx.createLinearGradient(0, base - reach, 0, base);
-            glow.addColorStop(0, rgba(second, (pale ? 0.2 : 0.34) * fade));
+            glow.addColorStop(0, rgba(second, (pale ? 0.2 : 0.34) * strength * fade));
             glow.addColorStop(1, rgba(main, 0));
             ctx.fillStyle = glow;
             ctx.fill();
-            ctx.strokeStyle = rgba(second, fade);
-            ctx.lineWidth = (small ? 1.6 : 2.6) / Math.sqrt(z);
-          } else {
-            const tone = {
-              r: main.r + (near.r - main.r) * u,
-              g: main.g + (near.g - main.g) * u,
-              b: main.b + (near.b - main.b) * u,
-            };
-            ctx.strokeStyle = rgba(tone, fade * (pale ? 0.7 : 0.62));
-            ctx.lineWidth = 1.1;
           }
+          // Along the line: treble at the ends, mids on the shoulders, bass in the middle.
+          const lit = (level) => fade * (floor + (1 - floor) * level);
+          const light = ctx.createLinearGradient(cx - spread, 0, cx + spread, 0);
+          const stops = [
+            [0, tones.high, lit(row.high) * 0.7],
+            [0.09, tones.high, lit(row.high)],
+            [0.225, tones.mid, lit(row.mid)],
+            [0.37, tones.low, lit(bass)],
+            [0.5, tones.low, lit(bass)],
+          ];
+          for (const [at, tone, alpha] of stops) {
+            light.addColorStop(at, rgba(tone, alpha));
+            if (at < 0.5) {
+              light.addColorStop(1 - at, rgba(tone, alpha));
+            }
+          }
+          ctx.strokeStyle = light;
+          // A stroke has one width: the loudest band sets it.
+          const energy = Math.max(bass, row.mid * 0.7, row.high * 0.5);
+          ctx.lineWidth = Math.max(0.9, (1 + (small ? 0.6 : 1.6) * energy) / Math.sqrt(z));
           trace();
           ctx.stroke();
         }
@@ -683,6 +701,7 @@
       },
       recolor(next) {
         colors = next;
+        tones = bandTones(next);
       },
       setAmount(next) {
         amount = next;

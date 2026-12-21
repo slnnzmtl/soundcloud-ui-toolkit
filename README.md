@@ -152,7 +152,7 @@ would no longer fit the window (needs Chrome 128 or newer). Drift's pools of
 light float and breathe at their own pace and never read the sound. Contours,
 Spectrum, Scope and Warp follow the playing sound: Contours keep the last few
 seconds in view as ridges that travel from the top and bottom edges to the
-middle, the one on each beat lit, and Spectrum, Scope and Warp are Winamp-style
+middle, each lit by its bass, mids and treble, and Spectrum, Scope and Warp are Winamp-style
 visuals drawn from it. Horizon is a dark curve with a thin rim of light. If it can't be read (protected tracks, or a tab
 opened before the extension was installed or updated) a simulated beat stands
 in, and the panel says which of the two is running. Speed sets
