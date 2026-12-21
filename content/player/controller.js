@@ -132,6 +132,13 @@
     }
 
     function placeLauncher() {
+      // The button is its own setting: idle opening keeps the player without it.
+      if (!latest || !latest.playerEnabled) {
+        if (launcher) {
+          removeLauncher();
+        }
+        return;
+      }
       if (!adapter) {
         return;
       }
@@ -285,7 +292,7 @@
 
     /** The inline slider is part of the enhanced bar; the default bar keeps its popup. */
     function placeBarVolume() {
-      if (!latest || !latest.enhancedPlayerBar) {
+      if (!latest || !latest.enhancedPlayerBar || !latest.playerEnabled) {
         removeBarVolume();
         return;
       }
@@ -403,10 +410,21 @@
     // of its own with no browser bars (or fullscreens the window, for its only
     // tab), and puts everything back when the player closes.
     const PLAYER_WINDOW_MESSAGE = "scx-player-window";
+    /** Whether the whole computer has been idle: { ok, state: "active" | "idle" | "locked" }. */
+    const IDLE_STATE_MESSAGE = "scx-idle-state";
+    const IDLE_REASK_MS = 30000;
+    let idleAsking = false;
+    let idleAskAfter = 0;
     /** How to put the window back: { state, left, top, width, height } from the background script. */
     let windowRestore = null;
 
-    function sendWindow(message) {
+    const runtimeAtStart = global.chrome && global.chrome.runtime;
+    /** Chrome clears runtime.id in a copy the extension has left behind. */
+    function orphaned() {
+      return Boolean(runtimeAtStart) && !runtimeAtStart.id;
+    }
+
+    function askBackground(message) {
       return new Promise((resolve) => {
         const runtime = global.chrome && global.chrome.runtime;
         if (!runtime || !runtime.id || typeof runtime.sendMessage !== "function") {
@@ -414,7 +432,7 @@
           return;
         }
         try {
-          runtime.sendMessage({ type: PLAYER_WINDOW_MESSAGE, ...message }, (response) => {
+          runtime.sendMessage(message, (response) => {
             void runtime.lastError;
             resolve(response && typeof response === "object" ? response : null);
           });
@@ -424,17 +442,17 @@
       });
     }
 
+    function sendWindow(message) {
+      return askBackground({ type: PLAYER_WINDOW_MESSAGE, ...message });
+    }
+
     function fullscreenWindow() {
-      sendWindow({ fullscreen: true }).then((response) => {
+      return sendWindow({ fullscreen: true }).then((response) => {
         if (!response || !response.ok || !response.previous || typeof response.previous !== "object") {
           return;
         }
         windowRestore = response.previous;
-        if (session) {
-          if (response.previous.mode === "moved") {
-            session.setBarless();
-          }
-        } else {
+        if (!session) {
           // Closed before the window got there.
           restoreWindow();
         }
@@ -451,29 +469,223 @@
     }
 
     function checkIdle() {
-      // Idle time only counts while the tab is in view, the player is closed and
-      // music plays: pausing, switching tabs or closing the player starts over.
-      if (session || !adapter || !latest || doc.visibilityState !== "visible") {
+      // The extension was reloaded or updated: Chrome leaves this copy running
+      // in the tab, cut off from the extension, so it can't ask whether anyone
+      // is busy elsewhere. It never opens on its own again; the tab's next load
+      // brings the current copy.
+      if (orphaned()) {
+        view.clearInterval(idleTimer);
+        idleTimer = 0;
+        return;
+      }
+      // Idle time only counts while the player is closed and music plays:
+      // pausing or closing the player starts over.
+      if (session || !adapter || !latest || adapter.readSnapshot().playbackState !== "playing") {
         markActive();
         return;
       }
-      if (adapter.readSnapshot().playbackState !== "playing") {
+      // The player opens only where it can be seen: the tab must be the one its
+      // window shows, and some of that window must be in sight on a screen.
+      // Chrome calls the page hidden otherwise (behind another tab, minimized,
+      // completely covered, or on a desktop that is not in view), and time
+      // spent hidden never counts.
+      if (doc.visibilityState !== "visible") {
         markActive();
         return;
       }
-      if (view.performance.now() - lastActivity >= latest.playerAutoOpenDelay * minuteMs()) {
+      // Input in this tab starts over.
+      const delayMs = latest.playerAutoOpenDelay * minuteMs();
+      const now = view.performance.now();
+      if (now - lastActivity < delayMs || idleAsking || now < idleAskAfter) {
+        return;
+      }
+      // Chrome knows whether the computer had any input in that time, in any
+      // window or on any screen: open only once it had none.
+      idleAsking = true;
+      askBackground({ type: IDLE_STATE_MESSAGE, seconds: Math.round(delayMs / 1000) }).then((answer) => {
+        idleAsking = false;
+        if (
+          !idleWatching ||
+          session ||
+          destroyed ||
+          doc.visibilityState !== "visible" ||
+          view.performance.now() - lastActivity < delayMs
+        ) {
+          return;
+        }
+        if (answer && answer.ok) {
+          if (answer.state !== "idle") {
+            // In use somewhere (or locked): ask again later rather than every
+            // tick, so the extension's worker can sleep while someone works.
+            idleAskAfter = view.performance.now() + Math.min(IDLE_REASK_MS, delayMs / 4);
+            return;
+          }
+          // In sight, but not the window in front. On a single screen whatever
+          // is in front lies over it or beside it, and the player would open
+          // behind that or take the screen from it: it waits for its window to
+          // come to the front. With several screens a window without the focus
+          // may have a screen to itself, so it opens, unless the browser knows
+          // its own front window lies over this one.
+          if (answer.front === false && (answer.behind || !(view.screen && view.screen.isExtended))) {
+            idleAskAfter = view.performance.now() + Math.min(IDLE_REASK_MS, delayMs / 4);
+            return;
+          }
+        } else if (typeof doc.hasFocus === "function" && !doc.hasFocus()) {
+          // Chrome can't say (no idle permission): only the tab's own quiet
+          // counts, and a window in sight without the focus can't tell whether
+          // someone is busy in another window or on another screen, so it waits.
+          markActive();
+          return;
+        }
         markActive();
+        // Before the player's own listeners, so it hears each key first.
+        watchArrival();
         openPlayer();
         if (session) {
-          session.armFullscreenOnPress();
-          fullscreenWindow();
+          const watch = arrival;
+          fullscreenWindow().then(() => startGrace(watch));
+        } else {
+          endArrival();
         }
+      });
+    }
+
+    // Nobody's input says whether they are away or only reading. So input just
+    // after the player opened on its own means someone was there all along: it
+    // closes and gives the screen back. (The idle time then starts over, so it
+    // stays closed for at least the chosen delay.) Once it has been up for
+    // longer, the first key only shows the controls: it was pressed to wake the
+    // screen, or meant for the program that had the keyboard before.
+    const ARRIVAL_GRACE_MS = 5000;
+    const ARRIVAL_POLL_MS = 1000;
+    /** A nudged desk moves the mouse a little; a hand moves it further. */
+    const ARRIVAL_MOVE_PX = 8;
+    /** Keys that follow each other faster than this are one burst of typing. */
+    const TYPING_GAP_MS = 600;
+    const ARRIVAL_KEYS = ["keydown", "keypress", "keyup"];
+    const ARRIVAL_PRESSES = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "touchstart"];
+    const ARRIVAL_EVENTS = [...ARRIVAL_KEYS, ...ARRIVAL_PRESSES, "pointermove", "wheel"];
+    const ARRIVAL_OPTIONS = { capture: true, passive: false };
+    /** { until, from, burst, timer }: until is null while the window is on its way to fullscreen. */
+    let arrival = null;
+
+    function watchArrival() {
+      endArrival();
+      arrival = { until: null, from: null, burst: false, timer: 0 };
+      for (const type of ARRIVAL_EVENTS) {
+        view.addEventListener(type, onArrivalInput, ARRIVAL_OPTIONS);
+      }
+    }
+
+    function endArrival() {
+      if (!arrival) {
+        return;
+      }
+      view.clearTimeout(arrival.timer);
+      arrival = null;
+      for (const type of ARRIVAL_EVENTS) {
+        view.removeEventListener(type, onArrivalInput, ARRIVAL_OPTIONS);
+      }
+    }
+
+    /** The window has arrived: the grace period runs from here. */
+    function startGrace(watch) {
+      if (!watch || watch !== arrival || watch.burst) {
+        return;
+      }
+      const graceMs = NS.autoOpenGraceMs >= 0 ? NS.autoOpenGraceMs : ARRIVAL_GRACE_MS;
+      watch.until = view.performance.now() + graceMs;
+      // Input on another screen or in another program never reaches this page,
+      // but Chrome knows of it. The computer had none for longer than this
+      // before the player opened, so any in the span is new.
+      const poll = () => {
+        if (watch !== arrival || watch.burst || !session || view.performance.now() >= watch.until) {
+          return;
+        }
+        askBackground({ type: IDLE_STATE_MESSAGE, seconds: 15 }).then((answer) => {
+          if (watch !== arrival || watch.burst || !session) {
+            return;
+          }
+          if (answer && answer.ok && answer.state === "active") {
+            endArrival();
+            markActive();
+            session.close("someone-here");
+            return;
+          }
+          watch.timer = view.setTimeout(poll, ARRIVAL_POLL_MS);
+        });
+      };
+      watch.timer = view.setTimeout(poll, ARRIVAL_POLL_MS);
+    }
+
+    /** Swallows what is left of a press or a burst of typing, then stops watching. */
+    function swallowBurst(event) {
+      // The page's own listeners never hear it, so it is counted here.
+      markActive();
+      event.stopImmediatePropagation();
+      if (event.cancelable && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+      }
+      if (!arrival.burst || event.type === "keydown") {
+        arrival.burst = true;
+        view.clearTimeout(arrival.timer);
+        arrival.timer = view.setTimeout(endArrival, TYPING_GAP_MS);
+      }
+    }
+
+    function onArrivalInput(event) {
+      if (!event.isTrusted) {
+        return;
+      }
+      const isKey = ARRIVAL_KEYS.includes(event.type);
+      if (arrival.burst) {
+        if (session && event.type === "keydown" && event.key === "Escape") {
+          endArrival();
+        } else if (isKey || (!session && ARRIVAL_PRESSES.includes(event.type))) {
+          swallowBurst(event);
+        }
+        return;
+      }
+      if (!session) {
+        endArrival();
+        return;
+      }
+      if (event.type === "pointermove") {
+        // The page moves under a cursor at rest while the window goes
+        // fullscreen, and Chrome reports that as a move.
+        if (arrival.until === null) {
+          return;
+        }
+        if (!arrival.from) {
+          arrival.from = { x: event.screenX, y: event.screenY };
+        }
+        const far = Math.hypot(event.screenX - arrival.from.x, event.screenY - arrival.from.y);
+        if (far < ARRIVAL_MOVE_PX) {
+          return;
+        }
+      } else if (!["keydown", "pointerdown", "touchstart", "wheel"].includes(event.type)) {
+        return;
+      }
+      if (arrival.until === null || view.performance.now() < arrival.until) {
+        if (event.type === "pointermove" || event.type === "wheel") {
+          endArrival();
+        } else {
+          swallowBurst(event);
+        }
+        markActive();
+        session.close("someone-here");
+      } else if (event.type === "keydown" && event.key !== "Escape") {
+        swallowBurst(event);
+        session.showControls();
+      } else {
+        // Esc closes as ever, and a hand on the mouse is awake.
+        endArrival();
       }
     }
 
     function syncIdleWatch() {
       const want = Boolean(
-        !destroyed && latest && latest.enabled && latest.playerEnabled && latest.playerAutoOpen
+        !destroyed && latest && latest.enabled && latest.playerAutoOpen
       );
       if (want === idleWatching) {
         return;
@@ -576,6 +788,8 @@
         onIntent: dispatch,
         onVisualChange,
         onImageFile,
+        onImageChoosing: () => onImageChoosing(),
+        onImageChosen: () => onImageChosen(),
         onImageRemove,
         onResetVisuals,
         visualDefaults: pickVisual(S.DEFAULTS),
@@ -1313,6 +1527,9 @@
       // --- Fullscreen -------------------------------------------------------------
 
       /** Needs transient activation (a click or key press); `quiet` skips the notices; `settled(entered)` is told the outcome. */
+      /** Set on close: puts the focus back where closing left it. */
+      let refocus = () => {};
+
       function enterFullscreen(quiet, settled = () => {}) {
         if (closed || doc.fullscreenElement === host) {
           settled(false);
@@ -1341,8 +1558,13 @@
           () => {
             fsPending = false;
             if (closed && doc.fullscreenElement === host) {
-              // Closed while the request was in flight.
-              doc.exitFullscreen().catch(() => {});
+              // Closed while the request was in flight: fullscreen arrived on
+              // the closing player and took the focus off the page. Leave it,
+              // then give the focus back to where closing had put it.
+              doc
+                .exitFullscreen()
+                .catch(() => {})
+                .then(refocus);
             }
             settled(true);
           },
@@ -1356,39 +1578,48 @@
         );
       }
 
-      // Opened on its own: a page can only go fullscreen on a click or key
-      // press, so the first one anywhere in the player does it (the window is
-      // already fullscreen by then, but the browser's own bars may still show).
-      let fullscreenOnPress = false;
-      let pressHintShown = false;
-      function onPressForFullscreen(event) {
-        if (!fullscreenOnPress || closed || event.key === "Escape") {
-          return;
-        }
-        fullscreenOnPress = false;
-        enterFullscreen(true);
-      }
-      on(doc, "pointerdown", onPressForFullscreen, true);
-      on(doc, "keydown", onPressForFullscreen, true);
-      on(doc, "pointermove", () => {
-        if (fullscreenOnPress && !pressHintShown && !closed && doc.fullscreenElement !== host) {
-          pressHintShown = true;
-          ui.showNotice("Click anywhere or press a key for fullscreen.");
-        }
-      });
-
       // The player is a fullscreen view: leaving fullscreen (Esc, the
       // browser's own exit) closes it, and never leaves it in the tab under
       // the browser's bars.
       let inFullscreen = false;
+      let choosingFile = false;
+      let leftForFile = false;
       on(doc, "fullscreenchange", () => {
         const active = doc.fullscreenElement === host;
         const left = inFullscreen && !active;
         inFullscreen = active;
         if (left && !closed) {
+          if (choosingFile) {
+            // Chrome leaves fullscreen to show its file dialog: not the
+            // listener's doing, so the player stays, filling the tab.
+            leftForFile = true;
+            return;
+          }
           close("fullscreen-exit");
         }
       });
+
+      /** The Visuals panel is about to open the browser's file dialog. */
+      function onImageChoosing() {
+        choosingFile = true;
+        leftForFile = false;
+      }
+
+      /** The dialog is gone, with a file or without. */
+      function onImageChosen() {
+        const left = leftForFile;
+        choosingFile = false;
+        leftForFile = false;
+        if (!left || closed) {
+          return;
+        }
+        // Back to fullscreen if the browser lets a page do that unasked.
+        enterFullscreen(true, (entered) => {
+          if (!entered && !closed) {
+            ui.showNotice("The file dialog ended fullscreen. Double-click the background to return to it.");
+          }
+        });
+      }
 
       // --- Keyboard (scoped to the open player) --------------------------------------
 
@@ -1593,7 +1824,12 @@
                 ? launcher
                 : null;
           if (target && typeof target.focus === "function") {
-            target.focus({ preventScroll: true });
+            refocus = () => {
+              if (target.isConnected) {
+                target.focus({ preventScroll: true });
+              }
+            };
+            refocus();
           }
         }
         void fsPending;
@@ -1603,6 +1839,7 @@
         onSnapshot,
         applySettings,
         close,
+        showControls: () => ui.noteKeyboard(),
         /** Enters fullscreen quietly; needs a click or key press behind it. */
         enterFullscreen: () => {
           if (closed || doc.fullscreenElement === host) {
@@ -1626,15 +1863,6 @@
             }
             view.requestAnimationFrame(() => view.requestAnimationFrame(reveal));
           });
-        },
-        /** Opened on its own: the next click or key press enters fullscreen. */
-        armFullscreenOnPress: () => {
-          fullscreenOnPress = true;
-          pressHintShown = false;
-        },
-        /** The tab now sits in a fullscreen window of its own: no bars left to hide, no hint. */
-        setBarless: () => {
-          pressHintShown = true;
         },
         /** Tests/diagnostics only. */
         debug: () => ({
@@ -1668,7 +1896,9 @@
         return;
       }
       latest = settings;
-      const want = Boolean(settings.enabled && settings.playerEnabled);
+      // The player is wanted for its bar button, or to open on its own when
+      // idle; either one alone keeps it.
+      const want = Boolean(settings.enabled && (settings.playerEnabled || settings.playerAutoOpen));
       if (!want) {
         disable();
         return;
@@ -1677,6 +1907,7 @@
         return;
       }
       ensureAdapter();
+      placeLauncher();
       placeBarVolume();
       syncIdleWatch();
       if (session) {
@@ -1685,6 +1916,7 @@
     }
 
     function disable() {
+      endArrival();
       if (session) {
         session.close("disabled");
         session = null;

@@ -237,6 +237,8 @@
    *   onClose: () => void,
    *   onEnterFullscreen: () => void,
    *   onImageFile: (file: File) => Promise<void>,
+   *   onImageChoosing: () => void,
+   *   onImageChosen: () => void,
    *   onImageRemove: () => Promise<void>,
    *   onNavigate: (target: "track" | "artist") => void,
    *   onLyricsToggle: (open: boolean) => void,
@@ -1147,13 +1149,16 @@
     }
     function chooseImage() {
       if (!imageBusy) {
+        options.onImageChoosing();
         editor.imageFile.click();
       }
     }
+    editor.imageFile.addEventListener("cancel", () => options.onImageChosen());
     editor.imageChoose.addEventListener("click", chooseImage);
     editor.imageFile.addEventListener("change", () => {
       const file = editor.imageFile.files && editor.imageFile.files[0];
       editor.imageFile.value = "";
+      options.onImageChosen();
       if (!file || imageBusy) {
         return;
       }

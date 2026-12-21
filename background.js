@@ -402,7 +402,90 @@ chrome.permissions.onRemoved.addListener((permissions) => {
 const LYRICS_FETCH_MESSAGE = "scx-lyrics-fetch";
 /** The player opened on its own: show its tab fullscreen with no bars, then put it back on close. */
 const PLAYER_WINDOW_MESSAGE = "scx-player-window";
+/** Asked before the player opens on its own: has the computer had no input for `seconds`? */
+const IDLE_STATE_MESSAGE = "scx-idle-state";
+const IDLE_MIN_SEC = 15; // the least chrome.idle measures
 const RESTORABLE_WINDOW_STATES = ["normal", "maximized", "minimized"];
+const FULLSCREEN_TRIES = 5;
+const FULLSCREEN_SETTLE_MS = 250;
+// macOS slides a fullscreen window's Space away after it reports leaving it.
+const SPACE_SETTLE_MS = 400;
+const FOCUS_TRIES = 3;
+// The time a slide from one Space to another is given before anything else is asked.
+const SPACE_SWITCH_MS = 1000;
+
+const PLAYER_TABS_KEY = "scxPlayerTabs";
+
+/**
+ * Where each tab now in a player window came from, by tab id. The page that
+ * asked keeps this too, but a page can lose it: reloaded, it starts over, and
+ * after an update of the extension Chrome cuts the old page off from it. Kept
+ * here, the tab can still be sent home. Device-local; a tab's entry goes when
+ * the tab does, and all of them when the browser starts (tab ids start over).
+ */
+async function playerTabs() {
+  try {
+    const stored = await chrome.storage.local.get(PLAYER_TABS_KEY);
+    const tabs = stored && stored[PLAYER_TABS_KEY];
+    return tabs && typeof tabs === "object" ? tabs : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writePlayerTabs(tabs) {
+  try {
+    if (Object.keys(tabs).length) {
+      await chrome.storage.local.set({ [PLAYER_TABS_KEY]: tabs });
+    } else {
+      await chrome.storage.local.remove(PLAYER_TABS_KEY);
+    }
+  } catch {
+    /* the page still knows the way home */
+  }
+}
+
+async function rememberPlayerTab(tabId, previous) {
+  const tabs = await playerTabs();
+  tabs[tabId] = previous;
+  await writePlayerTabs(tabs);
+}
+
+async function forgetPlayerTab(tabId) {
+  const tabs = await playerTabs();
+  if (tabId in tabs) {
+    delete tabs[tabId];
+    await writePlayerTabs(tabs);
+  }
+}
+
+/**
+ * Sends home a tab left in a player window with no page to ask for it: its
+ * page was loaded again, or belongs to a copy of the extension that is gone.
+ */
+async function sendPlayerTabHome(tabId) {
+  const previous = (await playerTabs())[tabId];
+  if (!previous) {
+    return;
+  }
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    const win = await chrome.windows.get(tab.windowId);
+    // Still in the window made for the player (not dragged somewhere since).
+    if (win.type === "popup") {
+      await restorePlayerTab(tab, previous);
+    }
+  } catch {
+    /* the tab is gone */
+  }
+  await forgetPlayerTab(tabId);
+}
+
+async function sendStrandedPlayerTabsHome() {
+  for (const id of Object.keys(await playerTabs())) {
+    await sendPlayerTabHome(Number(id));
+  }
+}
 
 /**
  * Fullscreens the window; answers how to put it back ({ state, left, top,
@@ -416,6 +499,34 @@ async function fullscreenWindow(windowId) {
   const previous = { state: win.state, left: win.left, top: win.top, width: win.width, height: win.height };
   await chrome.windows.update(windowId, { state: "fullscreen" });
   return { ok: true, previous };
+}
+
+/**
+ * A rectangle centred in the window, smaller than it: macOS puts a new window
+ * on the screen it lies on, but Chrome refuses one that fills the whole screen
+ * (a maximized or fullscreen window's bounds) and opens it on the main screen.
+ */
+function insideOf(bounds) {
+  if (!bounds) {
+    return null;
+  }
+  const width = Math.max(200, Math.min(1000, bounds.width - 160));
+  const height = Math.max(150, Math.min(700, bounds.height - 160));
+  return {
+    left: bounds.left + Math.round((bounds.width - width) / 2),
+    top: bounds.top + Math.round((bounds.height - height) / 2),
+    width,
+    height,
+  };
+}
+
+/** A window's place and size, or null when any of it is unknown. */
+function boundsOf(win) {
+  if (!win) {
+    return null;
+  }
+  const bounds = { left: win.left, top: win.top, width: win.width, height: win.height };
+  return Object.values(bounds).every(Number.isInteger) ? bounds : null;
 }
 
 /**
@@ -442,8 +553,23 @@ async function fullscreenPlayerTab(tab) {
     groupId: Number.isInteger(tab.groupId) ? tab.groupId : -1,
     window: from,
   };
+  // A new window opens on the screen its bounds lie on, so it opens inside the
+  // old one and goes fullscreen there. Chrome takes bounds or a fullscreen
+  // state, not both: without bounds it opens fullscreen on the main screen.
+  const place = insideOf(boundsOf(from));
   try {
-    await chrome.windows.create({ tabId: tab.id, type: "popup", state: "fullscreen", focused: true });
+    const created = await chrome.windows.create(
+      place
+        ? { tabId: tab.id, type: "popup", focused: true, ...place }
+        : { tabId: tab.id, type: "popup", state: "fullscreen", focused: true }
+    );
+    if (created && Number.isInteger(created.id)) {
+      if (place) {
+        await chrome.windows.update(created.id, { state: "fullscreen" }).catch(() => {});
+      }
+      await settleFullscreen(created.id).catch(() => {});
+    }
+    await rememberPlayerTab(tab.id, previous);
     return { ok: true, previous };
   } catch {
     // Could not move: fullscreen the window it is in.
@@ -451,20 +577,96 @@ async function fullscreenPlayerTab(tab) {
   }
 }
 
-/** A window for a tab whose own window is gone, like the one it had (place and size, or state). */
-async function reopenPlayerWindow(tabId, from) {
-  const options = { tabId, type: "normal", focused: true };
-  const bounds = from && [from.left, from.top, from.width, from.height].every(Number.isInteger);
-  if (bounds && from.state === "normal") {
-    Object.assign(options, { left: from.left, top: from.top, width: from.width, height: from.height });
+/**
+ * A new window does not always open in the state it was asked for (on macOS it
+ * can stay an ordinary window): looks once it has opened, and asks again until
+ * it is fullscreen.
+ */
+async function settleFullscreen(windowId) {
+  for (let i = 0; i < FULLSCREEN_TRIES; i += 1) {
+    await wait(FULLSCREEN_SETTLE_MS);
+    const now = await chrome.windows.get(windowId);
+    if (now.state === "fullscreen") {
+      return;
+    }
+    await chrome.windows.update(windowId, { state: "fullscreen" });
   }
-  const created = await chrome.windows.create(options);
+}
+
+/** A window for a tab whose own window is gone, like the one it had: on its screen, at its place and size, in its state. */
+async function reopenPlayerWindow(tabId, from) {
+  // Chrome refuses a place that is mostly off every screen (a display since
+  // unplugged): then the window opens wherever Chrome puts it.
+  const plain = { tabId, type: "normal", focused: true };
+  const placed = { ...plain, ...boundsOf(from) };
+  const created = await chrome.windows.create(placed).catch(() => chrome.windows.create(plain));
   if (created && from && (from.state === "maximized" || from.state === "fullscreen")) {
     await chrome.windows.update(created.id, { state: from.state }).catch(() => {});
   }
 }
 
-/** Puts a moved tab back where it was (window, place, pin, group) and shows it; else restores the window. */
+/**
+ * Takes the player's own window out of fullscreen and waits for macOS to leave
+ * its Space. Emptied while still fullscreen and in view, the window would
+ * close with its Space, and macOS would land on a bare desktop.
+ */
+async function leaveFullscreen(windowId) {
+  const win = await chrome.windows.get(windowId);
+  if (win.state !== "fullscreen") {
+    return;
+  }
+  await chrome.windows.update(windowId, { state: "normal" });
+  for (let i = 0; i < 20; i += 1) {
+    await wait(150);
+    if ((await chrome.windows.get(windowId)).state !== "fullscreen") {
+      break;
+    }
+  }
+  await wait(SPACE_SETTLE_MS);
+}
+
+/** Focuses the window, again if a Space switch still under way took the focus away. */
+async function focusWindow(windowId) {
+  for (let i = 0; i < FOCUS_TRIES; i += 1) {
+    await chrome.windows.update(windowId, { focused: true });
+    await wait(FULLSCREEN_SETTLE_MS);
+    if ((await chrome.windows.get(windowId)).focused !== false) {
+      return;
+    }
+  }
+}
+
+let onMac = null;
+
+/** On macOS a fullscreen window has a Space (a desktop) to itself. */
+async function hasOwnSpace(windowId) {
+  if (onMac === null) {
+    try {
+      onMac = (await chrome.runtime.getPlatformInfo()).os === "mac";
+    } catch {
+      onMac = false;
+    }
+  }
+  if (!onMac) {
+    return false;
+  }
+  const win = await chrome.windows.get(windowId).catch(() => null);
+  return Boolean(win && win.state === "fullscreen");
+}
+
+/**
+ * Puts a moved tab back where it was (window, place, pin, group) and shows it;
+ * else restores the window.
+ *
+ * macOS drops a request that arrives while one Space is sliding to another,
+ * and the original window may be on another desktop or fullscreen in a Space
+ * of its own. Nothing says when a slide has ended (Chrome reports a window's
+ * new state as the slide begins, and a page on a Space out of view still calls
+ * itself visible), so there is one slide and it is given its time: the
+ * original window is shown first, straight from the player's Space, and only
+ * then does the tab move, which closes the player's emptied window out of
+ * sight.
+ */
 async function restorePlayerTab(tab, previous) {
   if (!previous || previous.mode !== "moved") {
     return restoreWindow(tab.windowId, previous);
@@ -474,11 +676,28 @@ async function restorePlayerTab(tab, previous) {
   }
   const index = Number.isInteger(previous.index) && previous.index >= 0 ? previous.index : -1;
   let home = true;
-  try {
-    await chrome.tabs.move(tab.id, { windowId: previous.windowId, index: previous.pinned ? -1 : index });
-  } catch {
-    // Its window is gone (it was the only tab there, or the window was closed).
-    home = false;
+  if (await hasOwnSpace(tab.windowId)) {
+    home = await chrome.windows.update(previous.windowId, { focused: true }).then(
+      () => true,
+      () => false
+    );
+    if (home) {
+      await wait(SPACE_SWITCH_MS);
+    }
+  } else {
+    await leaveFullscreen(tab.windowId).catch(() => {});
+  }
+  if (home) {
+    try {
+      await chrome.tabs.move(tab.id, { windowId: previous.windowId, index: previous.pinned ? -1 : index });
+    } catch {
+      home = false;
+    }
+  }
+  if (!home) {
+    // Its window is gone (it was the only tab there, or the window was closed):
+    // one like it opens once the player's window has left its Space.
+    await leaveFullscreen(tab.windowId).catch(() => {});
     await reopenPlayerWindow(tab.id, previous.window);
   }
   if (previous.pinned) {
@@ -494,7 +713,7 @@ async function restorePlayerTab(tab, previous) {
     await chrome.tabs.group({ tabIds: tab.id, groupId: previous.groupId }).catch(() => {});
   }
   await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
-  await chrome.windows.update(previous.windowId, { focused: true }).catch(() => {});
+  await focusWindow(previous.windowId).catch(() => {});
   return { ok: true };
 }
 
@@ -534,6 +753,33 @@ async function restoreWindow(windowId, previous) {
     }
   }
   return { ok: true };
+}
+
+/** Whether two windows share any of the screen. */
+function overlapping(a, b) {
+  return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+}
+
+/**
+ * Where the tab's window lies among the others, as far as the browser knows:
+ * `front` when it is the window in front (the one with the focus); `behind`
+ * when another window of this browser is in front and lies over part of it.
+ * With another program in front neither holds: the browser is not told where
+ * that program's windows are. A window that can't be read counts as in front,
+ * so a failure here never keeps the player closed for good.
+ */
+async function windowLayer(tab) {
+  try {
+    const all = await chrome.windows.getAll({ windowTypes: ["normal", "popup", "panel", "app", "devtools"] });
+    const own = all.find((win) => win.id === tab.windowId);
+    if (!own || own.focused) {
+      return { front: true, behind: false };
+    }
+    const top = all.find((win) => win.focused);
+    return { front: false, behind: Boolean(top && top.state !== "minimized" && overlapping(own, top)) };
+  } catch {
+    return { front: true, behind: false };
+  }
 }
 
 const LYRICS_API = "https://lrclib.net/api/";
@@ -708,9 +954,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false });
       return undefined;
     }
-    (message.fullscreen ? fullscreenPlayerTab(tab) : restorePlayerTab(tab, message.restore))
+    (message.fullscreen
+      ? fullscreenPlayerTab(tab)
+      : playerTabs()
+          .then((tabs) => restorePlayerTab(tab, message.restore || tabs[tab.id]))
+          .finally(() => forgetPlayerTab(tab.id))
+    )
       .catch(() => ({ ok: false }))
       .then(sendResponse);
+    return true;
+  }
+  if (message.type === IDLE_STATE_MESSAGE) {
+    // chrome.idle exists only once the optional "idle" permission is granted.
+    if (!sender || !sender.tab || !chrome.idle) {
+      sendResponse({ ok: false });
+      return undefined;
+    }
+    const seconds = Math.max(IDLE_MIN_SEC, Math.round(Number(message.seconds) || 0));
+    Promise.all([chrome.idle.queryState(seconds), windowLayer(sender.tab)]).then(
+      ([state, layer]) => sendResponse({ ok: true, state, ...layer }),
+      () => sendResponse({ ok: false })
+    );
     return true;
   }
   if (message.type === LYRICS_FETCH_MESSAGE) {
@@ -758,3 +1022,16 @@ chrome.webNavigation.onCommitted.addListener(onNavigated, NAV_FILTER);
 chrome.webNavigation.onCompleted.addListener(onNavigated, NAV_FILTER);
 chrome.webNavigation.onDOMContentLoaded.addListener(onNavigated, NAV_FILTER);
 chrome.webNavigation.onHistoryStateUpdated.addListener(onNavigated, NAV_FILTER);
+
+// A page loaded again inside a player window has no player and no memory of
+// where its tab came from: the tab goes home.
+chrome.webNavigation.onCommitted.addListener(
+  (details) => (details.frameId === 0 ? sendPlayerTabHome(details.tabId) : undefined),
+  { url: [{ hostEquals: "soundcloud.com" }] }
+);
+// After an update of the extension the pages already open can no longer ask.
+chrome.runtime.onInstalled.addListener(sendStrandedPlayerTabsHome);
+// Tab ids start over with the browser: what was kept means nothing now.
+chrome.runtime.onStartup.addListener(() => {
+  writePlayerTabs({});
+});

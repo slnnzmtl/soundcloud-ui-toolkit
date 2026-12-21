@@ -439,41 +439,105 @@ test("an auto-opened player's window goes back to its own size and place, not a 
 });
 
 /** The background worker with fake tabs and windows that record every call. */
-function loadTabControl({ tabsInWindow = 3, moveFails = false, createFails = false } = {}) {
-  const event = { addListener() {} };
+function loadTabControl({ tabsInWindow = 3, moveFails = false, createFails = false, opensWindowed = 0, noBounds = false, focusLost = 0, homeStays = false, os = "mac", placeRefused = false } = {}) {
+  const heard = { message: [], installed: [], startup: [], committed: [] };
+  const event = (name) => ({ addListener: (fn) => heard[name] && heard[name].push(fn) });
+  // What chrome.storage.local holds, and which window the player's tab (id 5) is in.
+  const store = {};
+  const where = { window: 7, type: "popup" };
+  const storage = {
+    local: {
+      get: async (key) => (key in store ? { [key]: JSON.parse(JSON.stringify(store[key])) } : {}),
+      set: async (items) => Object.assign(store, JSON.parse(JSON.stringify(items))),
+      remove: async (key) => void delete store[key],
+    },
+  };
   const anything = new Proxy(function () {}, { get: () => anything, apply: () => undefined });
   const calls = [];
   const record = (name, result) => async (...args) => {
     calls.push([name, ...args]);
     return typeof result === "function" ? result(...args) : result;
   };
+  // The new window (id 99) ignores the first `opensWindowed` requests for fullscreen.
+  let refusals = opensWindowed;
+  let popupState = "normal";
+  let focused = false;
+  let lostFocus = focusLost;
+  const askFullscreen = () => {
+    refusals -= 1;
+    return refusals >= 0 ? "normal" : "fullscreen";
+  };
   const windows = {
-    get: async () => ({ id: 7, state: "normal", left: 10, top: 20, width: 1200, height: 800 }),
-    update: record("windows.update"),
+    get: async (id) => {
+      if (id === 99) {
+        return { id: 99, state: popupState, type: where.type };
+      }
+      if (noBounds) {
+        throw new Error("No window with id: 7.");
+      }
+      return { id: 7, state: "normal", left: 10, top: 20, width: 1200, height: 800, focused };
+    },
+    update: record("windows.update", (id, change) => {
+      if (id === 99 && change.state === "fullscreen") {
+        popupState = askFullscreen();
+      } else if (id === 99 && change.state) {
+        popupState = change.state;
+      } else if (id === 7 && change.focused) {
+        if (moveFails && !homeStays) {
+          // The tab can't go home because its window is gone.
+          throw new Error("No window with id: 7.");
+        }
+        // A Space switch still under way can take the focus straight back.
+        focused = lostFocus-- <= 0;
+      }
+    }),
     create: record("windows.create", (options) => {
       if (createFails && options.type === "popup") {
         throw new Error("no popup");
       }
+      if (placeRefused && options.type === "normal" && "left" in options) {
+        throw new Error("Invalid value for bounds. Bounds must be at least 50% within visible screen space.");
+      }
+      if (options.type === "popup") {
+        popupState = options.state === "fullscreen" ? askFullscreen() : "normal";
+      }
+      where.window = 99;
       return { id: 99 };
     }),
   };
   const tabs = {
     query: async () => Array.from({ length: tabsInWindow }, (_, i) => ({ id: i })),
-    move: record("tabs.move", () => {
+    get: async (id) => ({ id, windowId: where.window, index: 0 }),
+    move: record("tabs.move", (_id, to) => {
       if (moveFails) {
         throw new Error("No window with id: 7.");
+      }
+      if (to.windowId) {
+        where.window = to.windowId;
       }
     }),
     update: record("tabs.update"),
     group: record("tabs.group"),
   };
   const chrome = new Proxy(
-    { windows, tabs, runtime: { onMessage: event, onInstalled: event, onStartup: event } },
+    {
+      windows,
+      tabs,
+      storage,
+      runtime: { onMessage: event("message"), onInstalled: event("installed"), onStartup: event("startup"), getPlatformInfo: async () => ({ os }) },
+      webNavigation: {
+        onCommitted: { addListener: (fn, filter) => (filter.url.length === 1 ? heard.committed.push(fn) : undefined) },
+        onCompleted: event(),
+        onDOMContentLoaded: event(),
+        onHistoryStateUpdated: event(),
+        getAllFrames() {},
+      },
+    },
     { get: (have, key) => have[key] || anything }
   );
   const context = { chrome, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, importScripts() {} };
   vm.runInNewContext(read("background.js"), context, { filename: "background.js" });
-  return { context, calls };
+  return { context, calls, store, where, heard };
 }
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -484,11 +548,20 @@ test("an auto-opened player's tab moves to a fullscreen window of its own and ba
   const answer = plain(await context.fullscreenPlayerTab(tab));
   const from = { state: "normal", left: 10, top: 20, width: 1200, height: 800 };
   assert.deepEqual(answer, { ok: true, previous: { mode: "moved", windowId: 7, index: 2, pinned: false, groupId: 31, window: from } });
-  assert.deepEqual(plain(calls), [["windows.create", { tabId: 5, type: "popup", state: "fullscreen", focused: true }]]);
+  // It opens inside the old window, so on the same screen, and goes fullscreen there.
+  assert.deepEqual(plain(calls), [
+    ["windows.create", { tabId: 5, type: "popup", focused: true, left: 110, top: 100, width: 1000, height: 640 }],
+    ["windows.update", 99, { state: "fullscreen" }],
+  ]);
   calls.length = 0;
-  // The player closes while its tab sits in the new window (id 99).
+  // The player closes while its tab sits in the new window (id 99). On macOS
+  // that window has a Space of its own: the original window is shown first,
+  // straight from that Space, and the tab goes home once the slide has had its
+  // time (asked for mid-slide, the original window would stay out of view on
+  // another desktop).
   await context.restorePlayerTab({ ...tab, windowId: 99, index: 0, groupId: -1 }, answer.previous);
   assert.deepEqual(plain(calls), [
+    ["windows.update", 7, { focused: true }],
     ["tabs.move", 5, { windowId: 7, index: 2 }],
     ["tabs.group", { tabIds: 5, groupId: 31 }],
     ["tabs.update", 5, { active: true }],
@@ -498,6 +571,49 @@ test("an auto-opened player's tab moves to a fullscreen window of its own and ba
   calls.length = 0;
   await context.restorePlayerTab(tab, answer.previous);
   assert.deepEqual(calls, []);
+});
+
+test("where a fullscreen window has no desktop of its own, it leaves fullscreen and the tab goes straight home", async () => {
+  const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 };
+  const { context, calls } = loadTabControl({ os: "win" });
+  const answer = plain(await context.fullscreenPlayerTab(tab));
+  calls.length = 0;
+  const started = Date.now();
+  await context.restorePlayerTab({ ...tab, windowId: 99, index: 0 }, answer.previous);
+  assert.deepEqual(plain(calls), [
+    ["windows.update", 99, { state: "normal" }],
+    ["tabs.move", 5, { windowId: 7, index: 2 }],
+    ["tabs.update", 5, { active: true }],
+    ["windows.update", 7, { focused: true }],
+  ]);
+  assert.ok(Date.now() - started < 1000, "no slide to wait for");
+});
+
+test("on macOS the tab waits for the slide to the original window before it moves", async () => {
+  const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 };
+  const { context, calls } = loadTabControl();
+  const answer = plain(await context.fullscreenPlayerTab(tab));
+  calls.length = 0;
+  const at = [];
+  const started = Date.now();
+  const restoring = context.restorePlayerTab({ ...tab, windowId: 99, index: 0 }, answer.previous);
+  const watch = setInterval(() => at.push(calls.map(([name]) => name).join(",")), 100);
+  await restoring;
+  clearInterval(watch);
+  assert.ok(Date.now() - started >= 1000);
+  // For the whole of the first second only the original window has been asked for.
+  assert.deepEqual([...new Set(at.slice(0, 8))], ["windows.update"]);
+  assert.equal(calls[0][1], 7);
+  assert.equal(calls[1][0], "tabs.move");
+});
+
+test("the original window is focused again if a Space switch takes the focus away", async () => {
+  const { context, calls } = loadTabControl({ focusLost: 1 });
+  await context.restorePlayerTab({ id: 5, windowId: 99, index: 0 }, { mode: "moved", windowId: 7, index: 1, pinned: false, groupId: -1 });
+  assert.deepEqual(plain(calls.filter(([name]) => name === "windows.update")), [
+    ["windows.update", 7, { focused: true }],
+    ["windows.update", 7, { focused: true }],
+  ]);
 });
 
 test("a pinned tab is pinned again, and a tab whose window is gone gets an ordinary window", async () => {
@@ -521,25 +637,188 @@ test("a pinned tab is pinned again, and a tab whose window is gone gets an ordin
   assert.deepEqual(plain(gone.calls.at(-1)), ["windows.create", { tabId: 5, type: "normal", focused: true }]);
 });
 
+test("a new window that opens windowed is asked again until it is fullscreen", async () => {
+  const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 };
+  const windowed = loadTabControl({ opensWindowed: 2 });
+  const answer = plain(await windowed.context.fullscreenPlayerTab(tab));
+  assert.equal(answer.previous.mode, "moved");
+  assert.deepEqual(plain(windowed.calls), [
+    ["windows.create", { tabId: 5, type: "popup", focused: true, left: 110, top: 100, width: 1000, height: 640 }],
+    ["windows.update", 99, { state: "fullscreen" }],
+    ["windows.update", 99, { state: "fullscreen" }],
+    ["windows.update", 99, { state: "fullscreen" }],
+  ]);
+});
+
+test("the new window is smaller than a screen-filling old one, so Chrome keeps it on that screen", async () => {
+  const { context } = loadTabControl();
+  // A maximized window on a second screen above the main one.
+  const inside = plain(context.insideOf({ left: -108, top: -1200, width: 1920, height: 1200 }));
+  assert.deepEqual(inside, { left: 352, top: -950, width: 1000, height: 700 });
+  // A small window: the new one still fits inside it.
+  assert.deepEqual(plain(context.insideOf({ left: 0, top: 0, width: 300, height: 200 })), { left: 50, top: 25, width: 200, height: 150 });
+  assert.equal(context.insideOf(null), null);
+});
+
+test("with the old window's place unknown, the new window opens fullscreen straight away", async () => {
+  const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 };
+  const unknown = loadTabControl({ noBounds: true });
+  const answer = plain(await unknown.context.fullscreenPlayerTab(tab));
+  assert.equal(answer.previous.window, null);
+  assert.deepEqual(plain(unknown.calls), [["windows.create", { tabId: 5, type: "popup", state: "fullscreen", focused: true }]]);
+});
+
 test("a window's only tab moves too, and comes back to a window like the one it left", async () => {
   const tab = { id: 5, windowId: 7, index: 0, pinned: false, groupId: -1 };
   const only = loadTabControl({ moveFails: true });
   const answer = plain(await only.context.fullscreenPlayerTab(tab));
   assert.deepEqual(answer.previous.window, { state: "normal", left: 10, top: 20, width: 1200, height: 800 });
-  assert.deepEqual(plain(only.calls), [["windows.create", { tabId: 5, type: "popup", state: "fullscreen", focused: true }]]);
+  assert.deepEqual(plain(only.calls), [
+    ["windows.create", { tabId: 5, type: "popup", focused: true, left: 110, top: 100, width: 1000, height: 640 }],
+    ["windows.update", 99, { state: "fullscreen" }],
+  ]);
   only.calls.length = 0;
-  // Its old window closed when the tab left: a new one opens in the same place.
+  // Its old window closed when the tab left, so there is nothing to show
+  // first: the player's window leaves fullscreen, then a new one opens in the
+  // same place.
   await only.context.restorePlayerTab({ ...tab, windowId: 99 }, answer.previous);
   assert.deepEqual(plain(only.calls), [
-    ["tabs.move", 5, { windowId: 7, index: 0 }],
+    ["windows.update", 7, { focused: true }],
+    ["windows.update", 99, { state: "normal" }],
     ["windows.create", { tabId: 5, type: "normal", focused: true, left: 10, top: 20, width: 1200, height: 800 }],
   ]);
-  // A maximized window comes back maximized.
+  // A maximized window comes back maximized, on the screen it was on.
   only.calls.length = 0;
   await only.context.restorePlayerTab({ ...tab, windowId: 99 }, { ...answer.previous, window: { ...answer.previous.window, state: "maximized" } });
   assert.deepEqual(plain(only.calls.slice(1)), [
-    ["windows.create", { tabId: 5, type: "normal", focused: true }],
+    ["windows.create", { tabId: 5, type: "normal", focused: true, left: 10, top: 20, width: 1200, height: 800 }],
     ["windows.update", 99, { state: "maximized" }],
+  ]);
+});
+
+test("a tab that can't move into its window, though the window is there, still gets a window of its own", async () => {
+  const tab = { id: 5, windowId: 7, index: 0, pinned: false, groupId: -1 };
+  const stuck = loadTabControl({ moveFails: true, homeStays: true });
+  const answer = plain(await stuck.context.fullscreenPlayerTab(tab));
+  stuck.calls.length = 0;
+  await stuck.context.restorePlayerTab({ ...tab, windowId: 99 }, answer.previous);
+  assert.deepEqual(plain(stuck.calls), [
+    ["windows.update", 7, { focused: true }],
+    ["tabs.move", 5, { windowId: 7, index: 0 }],
+    ["windows.update", 99, { state: "normal" }],
+    ["windows.create", { tabId: 5, type: "normal", focused: true, left: 10, top: 20, width: 1200, height: 800 }],
+  ]);
+});
+
+test("the worker says whether the tab's window is in front, or behind the browser's own front window", async () => {
+  const { context } = loadTabControl();
+  const own = { id: 7, focused: false, state: "normal", left: 0, top: 100, width: 1150, height: 1100 };
+  const tab = { id: 5, windowId: 7 };
+  const layer = async (...others) => {
+    context.chrome.windows.getAll = async () => [...others];
+    return { ...(await context.windowLayer(tab)) };
+  };
+  // Its own window has the focus.
+  assert.deepEqual(await layer({ ...own, focused: true }), { front: true, behind: false });
+  // Another window of the browser is in front and lies over part of it.
+  const over = { id: 8, focused: true, state: "normal", left: 1100, top: 40, width: 600, height: 1200 };
+  assert.deepEqual(await layer(own, over), { front: false, behind: true });
+  // In front, but beside it (or on another screen): nothing lies over it.
+  assert.deepEqual(await layer(own, { ...over, left: 1150 }), { front: false, behind: false });
+  assert.deepEqual(await layer(own, { ...over, left: 2000 }), { front: false, behind: false });
+  // Another program is in front: the browser has no window with the focus.
+  assert.deepEqual(await layer(own, { ...over, focused: false }), { front: false, behind: false });
+  // Windows that can't be read never keep the player closed for good.
+  context.chrome.windows.getAll = async () => {
+    throw new Error("No windows");
+  };
+  assert.deepEqual({ ...(await context.windowLayer(tab)) }, { front: true, behind: false });
+});
+
+// --- A tab left in the player's window with no page to ask for it -----------
+
+/** What the page would be told, for a message sent as the tab's top frame. */
+const ask = (heard, message, tab) =>
+  new Promise((resolve) => {
+    const kept = heard.message.map((fn) => fn(message, { frameId: 0, tab }, resolve));
+    assert.ok(kept.includes(true), "the answer comes later");
+  });
+
+test("the worker keeps where a moved tab came from, and forgets it once the tab is home", async () => {
+  const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 };
+  const { calls, store, heard } = loadTabControl({ os: "win" });
+  const answer = plain(await ask(heard, { type: "scx-player-window", fullscreen: true }, tab));
+  assert.deepEqual(plain(store), { scxPlayerTabs: { 5: answer.previous } });
+  // Only what is needed to put it back: no address, title or content of the tab.
+  assert.deepEqual(Object.keys(store.scxPlayerTabs[5]).sort(), ["groupId", "index", "mode", "pinned", "window", "windowId"]);
+  calls.length = 0;
+  // A page that has lost its own note (it was loaded again) asks without one.
+  assert.deepEqual(plain(await ask(heard, { type: "scx-player-window", fullscreen: false }, { ...tab, windowId: 99 })), { ok: true });
+  assert.deepEqual(plain(calls.find(([name]) => name === "tabs.move")), ["tabs.move", 5, { windowId: 7, index: 2 }]);
+  assert.deepEqual(plain(store), {});
+});
+
+test("a page loaded again inside the player's window sends its tab home", async () => {
+  const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 };
+  const { context, calls, store, heard } = loadTabControl({ os: "win" });
+  await context.fullscreenPlayerTab(tab);
+  calls.length = 0;
+  assert.equal(heard.committed.length, 1);
+  // A frame inside the page is not the page; another tab has nothing kept.
+  await heard.committed[0]({ tabId: 5, frameId: 3 });
+  await heard.committed[0]({ tabId: 8, frameId: 0 });
+  assert.deepEqual(calls, []);
+  await heard.committed[0]({ tabId: 5, frameId: 0 });
+  assert.deepEqual(plain(calls), [
+    ["windows.update", 99, { state: "normal" }],
+    ["tabs.move", 5, { windowId: 7, index: 2 }],
+    ["tabs.update", 5, { active: true }],
+    ["windows.update", 7, { focused: true }],
+  ]);
+  assert.deepEqual(plain(store), {});
+  // Loaded again once home: nothing is kept, nothing moves.
+  calls.length = 0;
+  await heard.committed[0]({ tabId: 5, frameId: 0 });
+  assert.deepEqual(calls, []);
+});
+
+test("after an update of the extension, a tab left in a player window goes home; one dragged elsewhere is left alone", async () => {
+  const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 };
+  const left = loadTabControl({ os: "win" });
+  await left.context.fullscreenPlayerTab(tab);
+  left.calls.length = 0;
+  // The new copy of the extension starts: the old page can't reach it.
+  await left.heard.installed.at(-1)();
+  assert.deepEqual(plain(left.calls.find(([name]) => name === "tabs.move")), ["tabs.move", 5, { windowId: 7, index: 2 }]);
+  assert.deepEqual(plain(left.store), {});
+
+  const dragged = loadTabControl({ os: "win" });
+  await dragged.context.fullscreenPlayerTab(tab);
+  dragged.calls.length = 0;
+  dragged.where.type = "normal"; // the user dragged the tab into an ordinary window
+  await dragged.heard.installed.at(-1)();
+  assert.deepEqual(dragged.calls, []);
+  assert.deepEqual(plain(dragged.store), {});
+});
+
+test("the browser starting clears what was kept: tab ids start over", async () => {
+  const { context, store, heard } = loadTabControl({ os: "win" });
+  await context.fullscreenPlayerTab({ id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 });
+  assert.ok(store.scxPlayerTabs);
+  heard.startup.at(-1)();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(plain(store), {});
+});
+
+test("a window that can't reopen at its old place (a display since unplugged) opens wherever Chrome puts it", async () => {
+  const tab = { id: 5, windowId: 7, index: 0, pinned: false, groupId: -1 };
+  const gone = loadTabControl({ os: "win", moveFails: true, placeRefused: true });
+  const answer = plain(await gone.context.fullscreenPlayerTab(tab));
+  gone.calls.length = 0;
+  assert.deepEqual(plain(await gone.context.restorePlayerTab({ ...tab, windowId: 99 }, answer.previous)), { ok: true });
+  assert.deepEqual(plain(gone.calls.filter(([name]) => name === "windows.create")), [
+    ["windows.create", { tabId: 5, type: "normal", focused: true, left: 10, top: 20, width: 1200, height: 800 }],
+    ["windows.create", { tabId: 5, type: "normal", focused: true }],
   ]);
 });
 
@@ -919,6 +1198,11 @@ test("contours keep each line in the colours of the track it was drawn for", () 
   );
   const doc = { createElement: () => ({ getContext: () => ctx }), addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true };
   context.CustomEvent = class {};
+  context.Path2D = class {
+    moveTo() {}
+    lineTo() {}
+    closePath() {}
+  };
   const painter = context.__scxPlayer.createWinamp(doc, "contours", () => {});
   const colours = (r, g, b) => ({ main: { r, g, b }, second: { r: 200, g: 200, b: 200 }, near: { r, g, b } });
   painter.resize(1200, 800, 1);

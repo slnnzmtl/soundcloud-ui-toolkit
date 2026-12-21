@@ -1331,6 +1331,13 @@ test("SoundCloud overrides co-gate under html.scx-enabled; paintRoot disables fe
     styles,
     /\.announcement-wrapper__alert:has\(a\[href\*="checkout\.soundcloud\.com\/artist"\]\)/
   );
+  // The plan-selling bar goes too, whichever plan page its button leads to;
+  // other alerts (no such link) stay.
+  assert.match(
+    styles,
+    /scx-hide-artist-tools\s+\.announcement-wrapper__alert:has\(\s*a\[href\*="checkout\.soundcloud\.com"\],[\s\S]*a\[href\*="upgrade" i\]/
+  );
+  assert.doesNotMatch(styles, /scx-hide-artist-tools\s+\.announcement-wrapper__alert\s*[,{]/);
   assert.match(
     styles,
     /\.l-user-sidebar-right[\s\S]*\.sidebarModule:has\(\[src\*="credit-tracker"\],\s*\[href\*="credit-tracker"\]\)/
@@ -1527,7 +1534,7 @@ test("whats-new dialog shows once per version after upgrade", () => {
     "utf8"
   );
   const privacy = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8");
-  assert.equal(manifest.version, "1.6.4");
+  assert.equal(manifest.version, "1.6.5");
   assert.ok(whatsNewJs.includes(`"${manifest.version}": [`), "the current version has notes");
   assert.match(popupHtml, /id="whats-new-prompt"/);
   assert.match(popupHtml, /id="whats-new-dismiss"/);
@@ -2082,8 +2089,9 @@ test("SPA parent history update strips leftover CSS and injects JS only", () => 
     },
   });
 
-  assert.equal(listeners.onInstalled.length, 1);
-  assert.equal(listeners.onStartup.length, 1);
+  // The first of each strips leftover CSS; the second looks after tabs left in a player window.
+  assert.equal(listeners.onInstalled.length, 2);
+  assert.equal(listeners.onStartup.length, 2);
   listeners.onInstalled[0]();
   assert.equal(insertCalls.length, 0);
   assert.ok(removeCalls.length >= 1);

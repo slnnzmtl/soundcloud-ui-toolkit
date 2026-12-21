@@ -551,9 +551,15 @@ a:focus-visible {
 
 .idle-row__select {
   flex: none;
-  width: 76px;
+  width: 84px;
   height: 26px;
-  padding: 0 6px;
+  /* Chrome's own arrow sits against the border whatever the padding: this one
+     keeps the same 8px from the edge as the text. */
+  appearance: none;
+  padding: 0 24px 0 9px;
+  background: var(--cp-card)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23f1f3f5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 9px center / 10px 6px;
   font-family: inherit;
 }
 
@@ -564,6 +570,26 @@ a:focus-visible {
 .idle-row__toggle {
   display: flex;
   cursor: pointer;
+}
+
+/* Shown while the optional idle permission is missing. */
+.idle-permission {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--cp-muted);
+}
+
+.idle-permission[hidden] {
+  display: none;
+}
+
+.idle-permission__text {
+  flex: 1;
+  min-width: 0;
 }
 
 .field__select :is(option, optgroup) {
