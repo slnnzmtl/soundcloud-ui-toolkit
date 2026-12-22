@@ -4376,7 +4376,8 @@ test("the sleep timer is set, shown and turned off from its menu, also by keyboa
     // Open, it keeps the controls: past the 3 s after which they fade.
     await page.mouse.move(5, 500);
     await page.waitForTimeout(3300);
-    assert.equal(await inPlayer(page, (root) => root.querySelector(".player").classList.contains("idle")), false);
+    const faded = (root) => ["idle", "still"].filter((name) => root.querySelector(".player").classList.contains(name));
+    assert.deepEqual(await inPlayer(page, faded), [], "controls and cursor stay");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     assert.equal(await sleepMenu(page), null);
@@ -4477,4 +4478,18 @@ test("a large clock in the top bar keeps clear of a running sleep timer in a nar
     assert.ok(clock.left >= close.right && clock.right <= sleep.left, `${width}: ${close.right} | ${clock.left}-${clock.right} | ${sleep.left}`);
     noErrors(errors);
   }
+});
+
+test("in a very short window the whole sleep timer menu can be reached", async (t) => {
+  const { page, errors } = await setup(t, { viewport: { width: 800, height: 260 } });
+  await openPlayer(page, 0);
+  await pickSleep(page, "15 minutes");
+  await clickToggle(page, ".btn.sleep");
+  await page.keyboard.press("End");
+  const [menu, off] = await inPlayer(page, (root) =>
+    [root.querySelector(".sleep-menu"), root.activeElement].map((n) => n.getBoundingClientRect().toJSON())
+  );
+  assert.ok(menu.bottom <= 260, `menu ends at ${menu.bottom}`);
+  assert.ok(off.top >= menu.top && off.bottom <= menu.bottom, "the last item scrolls into view");
+  noErrors(errors);
 });

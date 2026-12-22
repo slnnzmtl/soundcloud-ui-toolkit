@@ -19,13 +19,42 @@
   const LEAD_SEC = 0.25;
   /** The same without the audio's own position: the bar only counts whole seconds. */
   const BAR_LEAD_SEC = 1.2;
-  /** And when Chrome runs a hidden tab's timers late, which can take a second. */
-  const LATE_LEAD_SEC = 1.3;
-  const LATE_MS = 150;
+  /** And in a hidden tab, where Chrome may run a timer up to a second late. */
+  const HIDDEN_LEAD_SEC = 1.3;
   /** A track that gives way this close to its expected end has ended, not been skipped. */
   const ENDED_SLACK_MS = 500;
   const RETRY_MS = 1000;
   const RETRIES = 5;
+  /** Music that stopped this recently may only be between two tracks. */
+  const GAP_MS = 3000;
+  /** How far the audio's position and time left may sit from the bar's and still be believed. */
+  const AT_SLACK_SEC = 1.5;
+  const LEFT_SLACK_SEC = 2.5;
+
+  /**
+   * Seconds to the end of the track: the audio's own answer where it agrees
+   * with the player bar, else the bar's, else null (not known yet).
+   * @param {{ elapsedSec: number|null, durationSec: number|null }|null} snap
+   * @param {{ at: number, left: number }|null} audio
+   */
+  function trackLeft(snap, audio) {
+    if (!snap || snap.elapsedSec == null) {
+      return null;
+    }
+    const bar = snap.durationSec == null ? null : snap.durationSec - snap.elapsedSec;
+    if (bar !== null && bar < -1) {
+      return null; // the bar is changing tracks: one's position, the other's length
+    }
+    if (
+      audio &&
+      Number.isFinite(audio.left) &&
+      Math.abs(audio.at - snap.elapsedSec) <= AT_SLACK_SEC &&
+      (bar === null || Math.abs(audio.left - bar) <= LEFT_SLACK_SEC)
+    ) {
+      return { sec: Math.max(0, audio.left), exact: true };
+    }
+    return bar === null ? null : { sec: Math.max(0, bar), exact: false };
+  }
 
   /** "24 min", in the last minute "0:42". */
   function leftText(state) {
@@ -46,6 +75,7 @@
    *   now: () => number,
    *   read: () => ({ identity: string|null, playbackState: string }|null),
    *   trackLeft: () => ({ sec: number, exact: boolean }|null),
+   *   hidden: () => boolean,
    *   pause: () => void,
    *   onChange: (state: { mode: "off"|"time"|"track", minutes: number|null, leftSec: number|null }) => void,
    *   onDone: (paused: boolean) => void,
@@ -60,9 +90,11 @@
     /** In track mode: which track, and when it should end by itself. */
     let trackId = null;
     let trackEndsAt = null;
-    let late = false;
-    /** Pauses still to be tried, while SoundCloud has not stopped yet. */
-    let retries = 0;
+    /** After the end: looks still to be taken until SoundCloud has stopped. */
+    let looks = 0;
+    let pressed = false;
+    let wasPlaying = false;
+    let stoppedAt = -Infinity;
 
     function minuteMs() {
       return (options.minuteMs && options.minuteMs()) || 60000;
@@ -78,10 +110,8 @@
 
     function wake(fn, ms) {
       options.clearTimeout(timer);
-      const due = options.now() + ms;
       timer = options.setTimeout(() => {
         timer = null;
-        late = options.now() - due > LATE_MS;
         fn();
       }, ms);
     }
@@ -93,15 +123,16 @@
       minutes = null;
       trackId = null;
       trackEndsAt = null;
-      late = false;
-      retries = 0;
+      looks = 0;
     }
 
     function finish() {
-      const playing = options.read()?.playbackState === "playing";
+      const playing =
+        options.read()?.playbackState === "playing" || options.now() - stoppedAt < GAP_MS;
       stop();
       if (playing) {
-        retries = RETRIES;
+        looks = RETRIES;
+        pressed = false;
         tryPause();
       }
       options.onChange(state());
@@ -110,10 +141,17 @@
 
     /** SoundCloud may miss a click between two tracks, or rebuild its bar: look again. */
     function tryPause() {
-      options.pause();
-      retries -= 1;
-      if (retries > 0) {
-        wake(() => (options.read()?.playbackState === "paused" ? (retries = 0) : tryPause()), RETRY_MS);
+      const now = options.read()?.playbackState;
+      if (now === "playing") {
+        options.pause();
+        pressed = true;
+      } else if (now === "paused" && pressed) {
+        looks = 0; // it stopped
+        return;
+      }
+      looks -= 1;
+      if (looks > 0) {
+        wake(tryPause, RETRY_MS);
       }
     }
 
@@ -147,7 +185,9 @@
         }
       }
       if (snap.playbackState !== "playing") {
-        trackEndsAt = null;
+        if (trackEndsAt !== null && now < trackEndsAt - ENDED_SLACK_MS) {
+          trackEndsAt = null; // paused midway; at the very end it may be the gap before the next
+        }
         options.clearTimeout(timer);
         timer = null; // onSnapshot goes on when it plays again
         return;
@@ -159,7 +199,7 @@
         return;
       }
       trackEndsAt = now + left.sec * 1000;
-      const lead = Math.max(left.exact ? LEAD_SEC : BAR_LEAD_SEC, late ? LATE_LEAD_SEC : 0);
+      const lead = Math.max(left.exact ? LEAD_SEC : BAR_LEAD_SEC, options.hidden() ? HIDDEN_LEAD_SEC : 0);
       const wait = left.sec - lead;
       if (wait <= 0.02) {
         finish();
@@ -193,13 +233,20 @@
       },
       /** The bar changed: a new track, a seek, pause or play. */
       onSnapshot(snap) {
+        const playing = snap.playbackState === "playing";
+        if (wasPlaying && !playing) {
+          stoppedAt = options.now();
+        }
+        wasPlaying = playing;
         if (mode === "track") {
           checkTrack();
-        } else if (retries > 0 && snap.playbackState === "paused") {
+        } else if (looks > 0 && playing && !pressed) {
+          tryPause(); // the next track began
+        } else if (looks > 0 && snap.playbackState === "paused" && pressed) {
           // It stopped. Playing again from here on is the listener's choice.
           options.clearTimeout(timer);
           timer = null;
-          retries = 0;
+          looks = 0;
         }
       },
       state,
@@ -207,5 +254,5 @@
   }
 
   NS.createSleepTimer = createSleepTimer;
-  NS.sleepUtil = Object.freeze({ MINUTES, leftText });
+  NS.sleepUtil = Object.freeze({ MINUTES, leftText, trackLeft });
 })(typeof globalThis !== "undefined" ? globalThis : self);

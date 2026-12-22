@@ -387,30 +387,15 @@
       // The time of day: it goes on while the computer sleeps.
       now: () => Date.now(),
       read: () => (adapter ? adapter.readSnapshot() : null),
-      trackLeft,
+      trackLeft: () =>
+        adapter && NS.sleepUtil.trackLeft(adapter.readSnapshot(), askAudio("scx-audio-end", "scx-audio-left")),
+      hidden: () => doc.visibilityState === "hidden",
       pause: () => adapter && adapter.dispatch("pause"),
       onChange: (state) => session && session.renderSleep(state),
       onDone: (paused) => session && session.sleepDone(paused),
       /** Tests shorten a minute through __scxPlayer.sleepMinuteMs. */
       minuteMs: () => NS.sleepMinuteMs,
     });
-
-    /** Seconds to the end of the playing track, from the audio itself where it can be read. */
-    function trackLeft() {
-      const snap = adapter ? adapter.readSnapshot() : null;
-      if (!snap || snap.elapsedSec == null) {
-        return null;
-      }
-      const audio = askAudio("scx-audio-end", "scx-audio-left");
-      if (
-        audio &&
-        Number.isFinite(audio.left) &&
-        Math.abs(audio.at - snap.elapsedSec) <= AUDIO_CLOCK_SLACK_SEC
-      ) {
-        return { sec: Math.max(0, audio.left), exact: true };
-      }
-      return snap.durationSec == null ? null : { sec: Math.max(0, snap.durationSec - snap.elapsedSec), exact: false };
-    }
 
     /** One question to audio-tap.js in the page, answered at once or not at all. */
     function askAudio(question, reply) {

@@ -1294,7 +1294,7 @@ test("player image helpers sniff real formats and bound sizes", () => {
 /** A sleep timer on a hand-driven clock, with one playing track. */
 function sleepSetup(over = {}) {
   const { createSleepTimer, sleepUtil } = loadPlayerPure();
-  const world = { now: 0, id: "a", state: "playing", left: 100, exact: true, pauses: 0, deaf: 0, done: [], states: [], jobs: new Map(), next: 1, delay: 0, ...over };
+  const world = { now: 0, id: "a", state: "playing", left: 100, exact: true, pauses: 0, deaf: 0, done: [], states: [], jobs: new Map(), next: 1, delay: 0, hidden: false, ...over };
   const timer = createSleepTimer({
     setTimeout: (fn, ms) => {
       world.jobs.set(world.next, { fn, at: world.now + ms + world.delay });
@@ -1304,6 +1304,7 @@ function sleepSetup(over = {}) {
     now: () => world.now,
     read: () => ({ identity: world.id, playbackState: world.state }),
     trackLeft: () => (world.left == null ? null : { sec: world.left, exact: world.exact }),
+    hidden: () => world.hidden,
     pause: () => {
       world.pauses += 1;
       if (world.deaf > 0) {
@@ -1397,14 +1398,65 @@ test("end of this track pauses just before the end; the bar's whole seconds need
   }
 });
 
-test("end of this track still stops in time when Chrome runs timers up to a second late", () => {
-  for (const delay of [300, 700, 1000]) {
-    const { timer, world, run } = sleepSetup({ left: 100, delay });
-    timer.start("track");
-    run(100_000);
-    assert.equal(world.pauses, 1);
-    assert.ok(world.left > 0, `${delay} ms late: ${world.left} s left`);
+test("end of this track stops in time in a hidden tab, whose timers come late while the bar ticks", () => {
+  for (const delay of [0, 300, 700, 1000]) {
+    for (const phase of [0, 200, 400, 600, 800]) {
+      const { timer, world, run } = sleepSetup({ left: 20.4, delay, hidden: true });
+      timer.start("track");
+      run(phase);
+      for (let i = 0; i < 25 && world.state === "playing"; i += 1) {
+        timer.onSnapshot({ identity: "a", playbackState: "playing" });
+        run(1000);
+      }
+      assert.equal(world.pauses, 1);
+      assert.ok(world.left > 0, `${delay} ms late, phase ${phase}: ${world.left} s left`);
+    }
   }
+});
+
+test("a timer that runs out in the gap between two tracks stops the next one; music paused before stays alone", () => {
+  for (const choice of [15, "track"]) {
+    const { timer, world, run } = sleepSetup({ left: 9999 });
+    const tell = () => timer.onSnapshot({ identity: world.id, playbackState: world.state });
+    tell();
+    timer.start(choice);
+    if (choice === 15) {
+      run(15 * 60_000 - 200);
+    } else {
+      world.left = 0.4;
+      tell();
+      world.now += 400; // the end went by with no timer run
+    }
+    world.state = "paused";
+    tell();
+    run(300);
+    world.state = "playing";
+    world.id = "b";
+    world.left = 200;
+    tell();
+    run(100);
+    assert.deepEqual([world.pauses, world.state, world.done], [1, "paused", [true]], String(choice));
+    tell();
+    world.state = "playing";
+    tell();
+    run(10_000);
+    assert.equal(world.pauses, 1, "played again by the listener");
+  }
+});
+
+test("the time left comes from the audio only where it agrees with the bar", () => {
+  const { trackLeft } = loadPlayerPure().sleepUtil;
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const snap = (elapsedSec, durationSec) => ({ elapsedSec, durationSec });
+  assert.deepEqual(plain(trackLeft(snap(130, 134), { at: 130.6, left: 3.56 })), { sec: 3.56, exact: true });
+  assert.deepEqual(plain(trackLeft(snap(130, null), { at: 130.6, left: 3.56 })), { sec: 3.56, exact: true });
+  for (const audio of [null, { at: 60, left: 4 }, { at: 130, left: 60 }, { at: 130, left: Infinity }, { at: 130, left: NaN }]) {
+    assert.deepEqual(plain(trackLeft(snap(130, 134), audio)), { sec: 4, exact: false });
+  }
+  // Mid-change the bar can hold the old position with the new, shorter length.
+  assert.equal(trackLeft(snap(500, 134), { at: 500, left: 90 }), null);
+  assert.equal(trackLeft(snap(130, null), null), null);
+  assert.equal(trackLeft(snap(null, null), null), null);
 });
 
 test("end of this track waits through a pause, follows a skip and a seek, and catches a missed end", () => {

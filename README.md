@@ -146,8 +146,8 @@ its menu also turns the timer off. The timer goes on with the player closed and
 in a background tab, and is cleared when the page is reloaded or the player is
 switched off. End of this track stops a moment before the track is over, so the
 next one isn't heard; skip to another track and it waits for the end of that one.
-In a tab opened before the extension was installed or updated, that moment is
-about a second.
+In a background tab, or one opened before the extension was installed or updated,
+that moment is about a second.
 
 | Key | In the player |
 | --- | ------------- |

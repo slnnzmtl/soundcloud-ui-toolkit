@@ -1819,7 +1819,7 @@
         const left = IDLE_MS - (view.performance.now() - cursorMovedAt);
         if (left > 20) {
           hideCursorLater(left);
-        } else if (!editorOpen && !queue.isBusy()) {
+        } else if (!editorOpen && !queue.isBusy() && !sleep.isOpen()) {
           player.classList.add("still");
         }
       }, wait);

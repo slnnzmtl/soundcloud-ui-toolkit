@@ -924,7 +924,7 @@ button, .btn {
 .menu-item:disabled { opacity: .4; cursor: default; }
 .menu-item.on { color: var(--accent); }
 /* Below its button, at the right edge whatever the button's width. */
-.sleep-menu { top: 58px; right: 18px; }
+.sleep-menu { top: 58px; right: 18px; max-height: calc(100% - 66px); }
 .sleep-menu .menu-item { justify-content: space-between; }
 .sleep-menu .menu-item:not([aria-checked="true"]) svg { visibility: hidden; }
 .menu-title { margin: 0; padding: 8px 12px 6px; font-size: 12px; font-weight: 600; color: rgb(255 255 255 / 66%); }
