@@ -397,9 +397,24 @@ html.scx-enabled.scx-full-width .playHistory .badgeList__item {
 }
 
 
-@media screen and (min-width: 1400px) {
+/*
+ * Tile rows: SoundCloud caps the panel at 208px, sized for its own tiles, and
+ * lets their bottom space spill into the slider's 48px padding (which it only
+ * has from 1239px). Wider tiles outgrow any fixed cap, so the panel follows its
+ * content and that bottom space is taken off the tiles instead.
+ */
+@media (min-width: 1239px) {
   html.scx-enabled.scx-full-width .tileGallery__sliderPanel:not(:has(.artistConnectItem)) {
-    max-height: 270px !important;
+    max-height: none !important;
+  }
+
+  html.scx-enabled.scx-full-width .tileGallery__sliderPanelSlide > .playableTile {
+    margin-bottom: 0 !important;
+  }
+
+  /* The Follow button shown on hover sits in the padding, as it does natively. */
+  html.scx-enabled.scx-full-width .tileGallery__sliderPanelSlide > .userBadgeListItem {
+    margin-bottom: -36px !important;
   }
 }
 
