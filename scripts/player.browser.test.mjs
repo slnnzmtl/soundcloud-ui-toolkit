@@ -2839,7 +2839,7 @@ test("the lyrics toggle asks once, follows the song five lines at a time and is 
   await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 6");
   await linesInView(page, ["Line 5", ">Line 6"]);
   assert.equal(await page.locator(".lyrics-toggle").getAttribute("aria-expanded"), "true");
-  assert.equal(await text(page, ".lyrics-foot > span"), "Lyrics from LRCLIB");
+  assert.equal(await text(page, ".lyrics-from > span"), "Lyrics from LRCLIB");
   await until(page, lyricsSettled);
   const foot = await inPlayer(page, (root) => {
     const box = (sel) => root.querySelector(sel).getBoundingClientRect();
@@ -2952,7 +2952,7 @@ test("a track change reloads the lyrics and a late answer for the old track is d
   await page.evaluate(() => window.sim.skip(1));
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length === 2);
   assert.deepEqual(await lyricLines(page), ["Plain one", "Plain two"]);
-  assert.equal(await text(page, ".lyrics-foot > span"), "Lyrics from LRCLIB · not time-synced");
+  assert.equal(await text(page, ".lyrics-from > span"), "Lyrics from LRCLIB · not time-synced");
   assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-line").disabled), true);
   noErrors(errors);
 });
@@ -2972,6 +2972,106 @@ test("missing lyrics, instrumentals and failures are said plainly; a failure can
   await inPlayer(page, (root) => root.querySelector(".lyrics-retry").click());
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-retry").hidden), true);
+  noErrors(errors);
+});
+
+/** Opens a lyrics file with one of the panel's buttons. */
+async function chooseLyrics(page, name, content, button = ".lyrics-file") {
+  await until(page, lyricsSettled); // a click aims at where the button is, not where it glides to
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, button)]);
+  await chooser.setFiles({ name, mimeType: "", buffer: Buffer.from(content) });
+}
+const lyricsSource = (page) =>
+  inPlayer(page, (root) => ({
+    source: root.querySelector(".lyrics-source").textContent,
+    buttons: [...root.querySelectorAll(".lyrics-file, .lyrics-open")].filter((b) => !b.hidden).map((b) => b.textContent),
+  }));
+
+test("a lyrics file follows the music for its track, outlives the player and can be left for LRCLIB", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page, 1, { ok: false, reason: "not-found" });
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent === "No lyrics found for this track.");
+  assert.deepEqual(await lyricsSource(page), { source: "Lyrics from LRCLIB", buttons: ["Open lyrics file"] });
+  const before = await page.evaluate(() => JSON.stringify(window.__stub.stores));
+  await chooseLyrics(page, "<b>mine</b>.lrc", LRC.replaceAll("Line", "Mine"), ".lyrics-open");
+  await linesInView(page, [">Mine 0", "Mine 1", "Mine 2", "Mine 3", "Mine 4"]);
+  assert.deepEqual(await lyricsSource(page), { source: "Lyrics from <b>mine</b>.lrc", buttons: ["Replace", "Use LRCLIB"] });
+  assert.equal(await text(page, ".notice"), "Using this file for this track until the page reloads. It stays on this device.");
+  assert.equal(await inPlayer(page, (root) => root.activeElement.textContent), "Replace", "the focus is not lost with the button");
+  await page.evaluate(() => window.sim.advance(25));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Mine 2");
+  assert.equal(await page.evaluate(() => JSON.stringify(window.__stub.stores)), before, "nothing is stored");
+  // Another track has its own lyrics; coming back finds the file, without asking again.
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 0");
+  assert.deepEqual(await lyricsSource(page), { source: "Lyrics from LRCLIB", buttons: ["Open file"] });
+  const asked = (await lyricsMessages(page)).length;
+  await page.evaluate(() => window.sim.skip(-1));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Mine 0");
+  await page.evaluate(() => window.__scxPlayer.controller.close());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await clickLauncher(page);
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Mine 0");
+  assert.equal((await lyricsMessages(page)).length, asked, "a track with a file is not looked up");
+  await inPlayer(page, (root) => root.querySelectorAll(".lyrics-file")[1].click());
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 0");
+  assert.deepEqual(await lyricsSource(page), { source: "Lyrics from LRCLIB", buttons: ["Open file"] });
+  noErrors(errors);
+});
+
+test("a lyrics file that can't be used says why and leaves the lyrics alone", async (t) => {
+  // Narrow: each notice lies over the button that is pressed next.
+  const { page, errors } = await setup(t, { viewport: { width: 390, height: 844 } });
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  for (const [content, notice] of [
+    [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff]), "That file couldn't be read."],
+    [LRC.padEnd(100 * 1024 + 1, " "), "That file is larger than 100 KB."],
+    ["No times here", "That file has no timed lines, so it can't follow the music."],
+  ]) {
+    await chooseLyrics(page, "bad.lrc", content);
+    await until(page, (root, arg) => root.querySelector(".notice").textContent === arg, notice);
+    assert.deepEqual(await lyricsSource(page), { source: "Lyrics from LRCLIB", buttons: ["Open file"] });
+    assert.equal((await lyricLines(page))[0], ">Line 0");
+  }
+  noErrors(errors);
+});
+
+test("a lyrics file belongs to the track that was playing when its dialog opened", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await until(page, lyricsSettled);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, ".lyrics-file")]);
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelector(".title").textContent !== "Short Track");
+  await chooser.setFiles({ name: "short.lrc", mimeType: "", buffer: Buffer.from("[00:00.00] Mine") });
+  await until(page, (root) => root.querySelector(".notice").textContent.startsWith('Using this file for "Short Track"'));
+  assert.equal((await lyricsSource(page)).source, "Lyrics from LRCLIB");
+  await page.evaluate(() => window.sim.skip(-1));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Mine");
+  noErrors(errors);
+});
+
+test("choosing a lyrics file in fullscreen keeps the player and says both things at once", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerLyrics: true } });
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await load(page, 1);
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.fullscreenElement);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await until(page, lyricsSettled);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, ".lyrics-file")]);
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => {
+    Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("no user activation"));
+  });
+  await chooser.setFiles({ name: "short.lrc", mimeType: "", buffer: Buffer.from("[00:00.00] Mine") });
+  await until(page, (root) => /^Using this file for this track .* Double-click the background to return to fullscreen\.$/.test(root.querySelector(".notice").textContent));
+  assert.equal((await lyricLines(page))[0], ">Mine");
   noErrors(errors);
 });
 

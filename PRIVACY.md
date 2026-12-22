@@ -73,6 +73,11 @@ like any web request it reaches LRCLIB from your IP address. The answer is kept
 in memory while the player is open and is not stored. With lyrics off, nothing
 is sent. LRCLIB is not operated by the extension's authors.
 
+You can open a lyrics file from your computer for the playing track instead.
+The extension reads the file you choose, keeps its text and name in the
+SoundCloud tab's memory until the page is reloaded, and never stores or sends
+them. While a track has such a file, it is not looked up on LRCLIB.
+
 While the standalone player is open and one of the visuals that follow the beat
 (Contours, Spectrum, Scope or Warp) is running, the extension reads the momentary
 sound levels and waveform of the track playing in that tab, so the visual can

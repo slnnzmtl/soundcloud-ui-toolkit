@@ -1,6 +1,7 @@
 /**
  * Standalone player — lyrics: LRC parsing, search attempts and the client
- * that asks the background worker for a track's lyrics (LRCLIB).
+ * that asks the background worker for a track's lyrics (LRCLIB) or shows the
+ * ones from a file the listener opened.
  *
  * No DOM and no SoundCloud selectors. Nothing is requested until load() is
  * called, which the controller only does while the lyrics are shown.
@@ -14,6 +15,8 @@
   const FETCH_MESSAGE = "scx-lyrics-fetch";
   const CACHE_LIMIT = 20;
   const MAX_ATTEMPTS = 3;
+  /** As much as the background worker takes from LRCLIB: every line becomes an element. */
+  const FILE_MAX_BYTES = 100 * 1024;
   const STAMPS = /^\s*((?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]\s*)+)(.*)$/;
   const STAMP = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
   /** Upload notes in a title that are not part of the song's name. */
@@ -102,6 +105,65 @@
     }
     return lines.map((line, order) => ({ line, order })).sort((a, b) => a.line.timeSec - b.line.timeSec || a.order - b.order).map((entry) => entry.line);
   }
+
+  class LyricsFileError extends Error {}
+
+  /**
+   * Seconds the file asks to move its lines: "[offset:+500]" shows them half a second sooner.
+   */
+  function offsetSec(text) {
+    const match = /^\s*\[offset:\s*([+-]?\d{1,6})\s*\]/im.exec(text);
+    return match ? -Number(match[1]) / 1000 : 0;
+  }
+
+  function decodeText(bytes) {
+    const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : null;
+    try {
+      const text = new global.TextDecoder(utf16 || "utf-8", { fatal: true }).decode(bytes);
+      return text.includes("\0") ? null : text;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * A lyrics file → its lines. Rejects with LyricsFileError (user-facing message).
+   * @param {File} file
+   * @returns {Promise<{ name: string, lines: object[] }>}
+   */
+  async function readLyricsFile(file) {
+    if (file.size > FILE_MAX_BYTES) {
+      throw new LyricsFileError("That file is larger than 100 KB.");
+    }
+    let text = null;
+    try {
+      text = decodeText(new Uint8Array(await file.arrayBuffer()));
+    } catch {
+      // moved, deleted or not allowed: said below
+    }
+    if (text === null) {
+      throw new LyricsFileError("That file couldn't be read.");
+    }
+    const shift = offsetSec(text);
+    const move = (sec) => Math.max(0, sec + shift);
+    const lines = parseLrc(text.replace(/\r\n?/g, "\n")).map((line) => ({
+      ...line,
+      timeSec: move(line.timeSec),
+      ...(line.parts ? { parts: line.parts.map((part) => ({ ...part, timeSec: move(part.timeSec) })) } : null),
+      ...(typeof line.endSec === "number" ? { endSec: move(line.endSec) } : null),
+    }));
+    if (!lines.some((line) => line.text)) {
+      throw new LyricsFileError("That file has no timed lines, so it can't follow the music.");
+    }
+    return { name: file.name, lines };
+  }
+
+  /**
+   * Opened files by track identity. Kept here rather than in the client, which
+   * goes with the player: a file stays until the page reloads.
+   * @type {Map<string, object>}
+   */
+  const files = new Map();
 
   /**
    * When each word of a line starts and ends. Word stamps are used where the line has
@@ -232,6 +294,7 @@
   /**
    * @param {{ onChange: (state: { status: string, lines: object[] }) => void, send?: Function }} options
    * status: idle | loading | synced | plain | instrumental | not-found | error
+   * An opened file's state also has `file`, its name.
    */
   function createLyrics(options) {
     const send = options.send || defaultSend;
@@ -239,6 +302,8 @@
     const cache = new Map();
     let generation = 0;
     let state = { status: "idle", lines: [] };
+    /** The track last asked for. */
+    let current = null;
 
     function emit(next) {
       state = next;
@@ -253,8 +318,13 @@
       generation += 1;
       const mine = generation;
       const key = track && track.identity;
+      current = key || null;
       if (!key) {
         emit({ status: "not-found", lines: [] });
+        return;
+      }
+      if (files.has(key)) {
+        emit(files.get(key));
         return;
       }
       if (!again && cache.has(key)) {
@@ -293,9 +363,30 @@
 
     return {
       load,
+      /**
+       * Show a file's lyrics for a track from now on; it is not looked up any more.
+       * @param {{ identity: string }} track may no longer be the one playing
+       * @returns {boolean} whether they are on screen now
+       */
+      useFile(track, { name, lines }) {
+        const next = { status: "synced", lines, file: name };
+        files.set(track.identity, next);
+        if (current !== track.identity) {
+          return false;
+        }
+        generation += 1; // a pending answer is not wanted any more
+        emit(next);
+        return true;
+      },
+      /** Forget a track's file and go back to LRCLIB. */
+      dropFile(track) {
+        files.delete(track.identity);
+        return load(track);
+      },
       /** Forget the pending answer; nothing is shown. */
       stop() {
         generation += 1;
+        current = null;
         state = { status: "idle", lines: [] };
       },
       state: () => state,
@@ -303,6 +394,6 @@
   }
 
   NS.LYRICS_FETCH_MESSAGE = FETCH_MESSAGE;
-  NS.lyricsUtil = Object.freeze({ parseLrc, lineAt, wordTimes, queries, cleanName });
+  NS.lyricsUtil = Object.freeze({ parseLrc, lineAt, wordTimes, queries, cleanName, readLyricsFile, LyricsFileError });
   NS.createLyrics = createLyrics;
 })(typeof globalThis !== "undefined" ? globalThis : self);

@@ -132,13 +132,17 @@ along with the song; scroll it yourself to read ahead and it follows again a few
 seconds later. Click a line to jump there. If the words run
 early or late, the − and + under the list shift them a quarter of a second at a
 time (press the amount to reset); the shift lasts until the page is reloaded.
-Lyrics come from
+**Open file**, under the lyrics, opens
+an `.lrc` file (up to 100 KB) for the playing track instead; it is remembered for
+that track until the page is reloaded and never leaves your computer, and "Use
+LRCLIB" goes back. A file that can't be read or has no timed lines is refused and
+the lyrics stay as they were. Otherwise lyrics come from
 [LRCLIB](https://lrclib.net). Word timing uses the lyrics' own word stamps when
 they have them and is otherwise estimated from each line's length. When LRCLIB
 only has unsynced text, it is shown as a plain scrolling list without
 highlighting. Lyrics and the queue take each other's
 place; the choice is remembered and starts off. While lyrics are on, the track's
-title, artist and length are sent to LRCLIB (see PRIVACY.md).
+title, artist and length are sent to LRCLIB, unless you opened a file for it (see PRIVACY.md).
 
 **Sleep timer** (moon icon, at the top right) pauses the music after 15, 30, 45 or
 60 minutes, or at the end of the playing track. The button shows the time left;

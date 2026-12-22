@@ -787,8 +787,14 @@
         onIntent: dispatch,
         onVisualChange,
         onImageFile,
-        onImageChoosing: () => onImageChoosing(),
-        onImageChosen: () => onImageChosen(),
+        onFileChoosing: () => onFileChoosing(),
+        onFileDialogClosed: () => onFileDialogClosed(),
+        onLyricsFileChoosing: () => {
+          fileTrack = lyricsTrack;
+          onFileChoosing();
+        },
+        onLyricsFile,
+        onLyricsFileDrop: () => lyrics.dropFile(lyricsTrack),
         onImageRemove,
         onResetVisuals,
         visualDefaults: pickVisual(S.DEFAULTS),
@@ -922,6 +928,8 @@
       let lyricsOpen = false;
       /** The track the shown lyrics belong to. */
       let lyricsTrack = null;
+      /** The track that was playing when the file dialog opened: the song goes on behind it. */
+      let fileTrack = null;
       let lyricsFrame = 0;
       let lastSnap = initialSnap;
 
@@ -951,6 +959,29 @@
           durationSec: snap.durationSec,
         };
         lyrics.load(lyricsTrack);
+      }
+
+      /** @param {File | null} file null when the dialog was cancelled */
+      async function onLyricsFile(file) {
+        const track = fileTrack;
+        fileTrack = null;
+        if (!file || !track) {
+          onFileDialogClosed();
+          return;
+        }
+        // One notice for both: what became of the file, and of fullscreen.
+        const lostFullscreen = new Promise((resolve) => onFileDialogClosed(resolve));
+        let message;
+        try {
+          const shown = lyrics.useFile(track, await NS.lyricsUtil.readLyricsFile(file));
+          message = `Using this file for ${shown ? "this track" : `"${track.title}"`} until the page reloads. It stays on this device.`;
+        } catch (error) {
+          message = error instanceof NS.lyricsUtil.LyricsFileError ? error.message : "That file couldn't be read.";
+        }
+        const lost = await lostFullscreen;
+        if (!closed) {
+          ui.showNotice(lost ? `${message} Double-click the background to return to fullscreen.` : message, lost ? 7000 : undefined);
+        }
       }
 
       /** Frames run only while synced lines are on screen and the track plays. */
@@ -1591,26 +1622,32 @@
         }
       });
 
-      /** The Visuals panel is about to open the browser's file dialog. */
-      function onImageChoosing() {
+      /** The player is about to open the browser's file dialog. */
+      function onFileChoosing() {
         choosingFile = true;
         leftForFile = false;
       }
 
-      /** The dialog is gone, with a file or without. */
-      function onImageChosen() {
+      /**
+       * The dialog is gone, with a file or without.
+       * @param {(lost: boolean) => void} [report] told whether it ended fullscreen for good, instead of a notice
+       */
+      function onFileDialogClosed(report = noticeLostFullscreen) {
         const left = leftForFile;
         choosingFile = false;
         leftForFile = false;
         if (!left || closed) {
+          report(false);
           return;
         }
         // Back to fullscreen if the browser lets a page do that unasked.
-        enterFullscreen(true, (entered) => {
-          if (!entered && !closed) {
-            ui.showNotice("The file dialog ended fullscreen. Double-click the background to return to it.");
-          }
-        });
+        enterFullscreen(true, (entered) => report(!entered));
+      }
+
+      function noticeLostFullscreen(lost) {
+        if (lost && !closed) {
+          ui.showNotice("The file dialog ended fullscreen. Double-click the background to return to it.");
+        }
       }
 
       // --- Keyboard (scoped to the open player) --------------------------------------
