@@ -1430,6 +1430,7 @@ test("content paintRoot applies and clears custom variables", () => {
 test("install-time permissions are the ones 1.5.1 shipped with", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.deepEqual(manifest.permissions, ["storage", "scripting", "webNavigation"]);
+  assert.equal(manifest.optional_permissions, undefined);
   assert.deepEqual(manifest.host_permissions, [
     "https://soundcloud.com/*",
     "https://fonts.googleapis.com/*",

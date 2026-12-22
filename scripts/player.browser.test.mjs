@@ -891,10 +891,7 @@ test("idle opening works with the bar button off; turning both off ends it", asy
       window.__stub.externalSet("sync", { scxSettings: { ...current, ...values } });
     }, values);
   await load(page, 0, false);
-  await page.evaluate(() => {
-    window.__scxPlayer.autoOpenMinuteMs = 400;
-    window.__stub.idleState = "idle";
-  });
+  await page.evaluate(() => (window.__scxPlayer.autoOpenMinuteMs = 400));
   await set({ playerEnabled: false, playerAutoOpen: true, playerAutoOpenDelay: 2 });
   await page.waitForFunction(() => window.__scxPlayer.controller.debug().autoOpen);
   // No button in the bar, and no bar volume either: those belong to the button.
@@ -922,13 +919,12 @@ test("idle opening works with the bar button off; turning both off ends it", asy
   noErrors(errors);
 });
 
-async function openWhenIdle(page, graceMs, { idleState = "idle" } = {}) {
+async function openWhenIdle(page, graceMs) {
   await load(page, 0, false);
   await page.evaluate(
-    ([grace, state]) => {
+    (grace) => {
       window.__scxPlayer.autoOpenMinuteMs = 400;
       window.__scxPlayer.autoOpenGraceMs = grace;
-      window.__stub.idleState = state;
       // What SoundCloud's page would see of the person's keys and clicks.
       window.__leaked = [];
       for (const type of ["keydown", "keyup", "click"]) {
@@ -938,7 +934,7 @@ async function openWhenIdle(page, graceMs, { idleState = "idle" } = {}) {
       window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
       window.sim.toggle();
     },
-    [graceMs, idleState]
+    graceMs
   );
   await page.waitForFunction(() => window.__scxPlayer.controller.debug().windowRestore, null, { timeout: 4000 });
   await page.waitForTimeout(100);
@@ -960,7 +956,6 @@ test("input right after the player opened on its own closes it, and it waits the
     space: async (page) => page.keyboard.press("Space"),
     typing: async (page) => page.keyboard.type("hello all", { delay: 40 }),
     escape: async (page) => page.keyboard.press("Escape"),
-    elsewhere: async (page) => page.evaluate(() => (window.__stub.idleState = "active")),
   };
   for (const [name, act] of Object.entries(inputs)) {
     const { page, errors } = await setup(t);
@@ -976,7 +971,6 @@ test("input right after the player opened on its own closes it, and it waits the
     // The window is put back.
     assert.equal(await page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-player-window").at(-1).fullscreen), false, name);
     // Blocked for the chosen delay (0.8 s here), then it may open again.
-    await page.evaluate(() => (window.__stub.idleState = "idle"));
     await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => window.__scxPlayer.controller.isOpen()), false, name);
     if (name === "space") {
@@ -1059,15 +1053,7 @@ test("the player opens on its own after the idle time, only while music plays", 
     await page.waitForTimeout(100);
   }
   assert.equal(await isOpen(), false);
-  // Quiet here, but busy in another window or on another desktop: it waits.
-  await page.evaluate(() => (window.__stub.idleState = "active"));
-  await page.waitForTimeout(1600);
-  assert.equal(await isOpen(), false);
-  const asked = await page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-idle-state"));
-  assert.ok(asked.length >= 2, "it keeps asking while the computer is in use");
-  assert.equal(asked[0].seconds, 1, "it asks about the same span it waited in the tab");
-  // The computer goes quiet too: it opens, and asks for its window to go fullscreen.
-  await page.evaluate(() => (window.__stub.idleState = "idle"));
+  // Quiet for the whole delay: it opens, and asks for its window to go fullscreen.
   await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
     timeout: 3000,
   });
@@ -1126,106 +1112,79 @@ test("the player opens on its own after the idle time, only while music plays", 
   noErrors(errors);
 });
 
-test("the player opens on its own only where it can be seen: never from a tab that is on no screen", async (t) => {
-  const { page, errors } = await setup(t);
-  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
-  const idleAsks = () => page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-idle-state").length);
+/** Idle opening after 0.8 s, with the page's own answers about sight and focus in the test's hands. */
+async function watchIdle(page, { visibility = "visible", focus = true, windowFocused = true }) {
   await load(page, 0, false);
-  await page.evaluate(() => {
-    window.__scxPlayer.autoOpenMinuteMs = 400;
-    // Chrome calls the page hidden when its tab is behind another tab, its
-    // window is minimized or completely covered, or its desktop is not in view.
-    document.hasFocus = () => false;
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => window.__visibility || "visible" });
-    window.__visibility = "hidden";
-    document.dispatchEvent(new Event("visibilitychange"));
-    // The idle permission is granted and the whole computer is idle.
-    window.__stub.idleState = "idle";
-    const current = window.__stub.stores.sync.scxSettings || {};
-    window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
-    window.sim.toggle();
-  });
-  // One screen, the browser's window not in sight (or two, and on neither): it
-  // stays closed however long the computer is idle, and nothing is even asked.
+  await page.evaluate(
+    ([visibility, focus, windowFocused]) => {
+      window.__scxPlayer.autoOpenMinuteMs = 400;
+      window.__visibility = visibility;
+      window.__focus = focus;
+      window.__stub.windowFocused = windowFocused;
+      document.hasFocus = () => window.__focus;
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => window.__visibility });
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
+      window.sim.toggle();
+    },
+    [visibility, focus, windowFocused]
+  );
+}
+const autoOpened = (page) => page.evaluate(() => window.__scxPlayer.controller.isOpen());
+const opensSoon = (page) => page.waitForFunction(() => window.__scxPlayer.controller.isOpen(), null, { timeout: 3000 });
+const focusAsks = (page) => page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-window-focus").length);
+
+test("the player never opens on its own from a tab that is out of sight", async (t) => {
+  const { page, errors } = await setup(t);
+  // Behind another tab, minimized, covered, or on a desktop not in view.
+  await watchIdle(page, { visibility: "hidden" });
   await page.waitForTimeout(2600);
-  assert.equal(await isOpen(), false);
-  assert.equal(await idleAsks(), 0);
-  // The window comes into sight: the time it spent hidden does not count.
+  assert.equal(await autoOpened(page), false);
+  // It comes into sight: the time out of sight does not count.
   await page.evaluate(() => {
     window.__visibility = "visible";
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await page.waitForTimeout(300);
-  assert.equal(await isOpen(), false);
-  // In sight, in the window in front, and the computer idle for the whole
-  // delay: it opens.
-  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
-    timeout: 3000,
-  });
+  await page.waitForTimeout(400);
+  assert.equal(await autoOpened(page), false);
+  await opensSoon(page);
+  assert.equal(await focusAsks(page), 1, "asked once, just before opening");
   noErrors(errors);
 });
 
-test("a window in sight but not in front keeps the player closed, unless it may have a screen to itself", async (t) => {
+test("a window in sight without the focus keeps the player closed, on any screen", async (t) => {
   const { page, errors } = await setup(t);
-  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
-  const idleAsks = () => page.evaluate(() => window.__stub.messages.filter((m) => m.type === "scx-idle-state").length);
-  await load(page, 0, false);
-  await page.evaluate(() => {
-    window.__scxPlayer.autoOpenMinuteMs = 400;
-    document.hasFocus = () => false;
-    window.__screens = false;
-    Object.defineProperty(screen, "isExtended", { configurable: true, get: () => window.__screens });
-    // The idle permission is granted and the whole computer is idle; another
-    // program's window is in front of this one.
-    window.__stub.idleState = "idle";
-    window.__stub.windowFront = false;
-    const current = window.__stub.stores.sync.scxSettings || {};
-    window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
-    window.sim.toggle();
-  });
-  // One screen: whatever is in front lies over it or beside it. It waits, and
-  // keeps asking (a little later each time, not on every tick).
+  await watchIdle(page, { focus: false, windowFocused: false });
   await page.waitForTimeout(2600);
-  assert.equal(await isOpen(), false);
-  const asked = await idleAsks();
-  assert.ok(asked >= 2 && asked <= 12, `asked ${asked} times`);
-  // Several screens, and the browser's own front window lies over this one.
+  assert.equal(await autoOpened(page), false);
+  const asked = await focusAsks(page);
+  assert.ok(asked >= 2 && asked <= 14, `asked ${asked} times`);
+  // Back in the window without touching the page: the whole delay starts now.
   await page.evaluate(() => {
-    window.__screens = true;
-    window.__stub.windowBehind = true;
+    window.__stub.windowFocused = true;
+    window.__focus = true;
+    window.dispatchEvent(new Event("focus"));
   });
-  await page.waitForTimeout(1600);
-  assert.equal(await isOpen(), false);
-  // Several screens and nothing known to lie over it: it may have a screen to
-  // itself while the work is on another, so it opens.
-  await page.evaluate(() => (window.__stub.windowBehind = false));
-  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
-    timeout: 3000,
-  });
+  await page.waitForTimeout(500);
+  assert.equal(await autoOpened(page), false);
+  await opensSoon(page);
   noErrors(errors);
 });
 
-test("without the idle permission, a window in sight but without the focus waits", async (t) => {
+test("a page that thinks it has the focus is not believed over its window", async (t) => {
   const { page, errors } = await setup(t);
-  const isOpen = () => page.evaluate(() => Boolean(document.getElementById("scx-player-host")));
-  await load(page, 0, false);
-  await page.evaluate(() => {
-    window.__scxPlayer.autoOpenMinuteMs = 400;
-    window.__focus = false;
-    document.hasFocus = () => window.__focus;
-    window.__stub.idleState = "denied";
-    const current = window.__stub.stores.sync.scxSettings || {};
-    window.__stub.externalSet("sync", { scxSettings: { ...current, playerAutoOpen: true, playerAutoOpenDelay: 2 } });
-    window.sim.toggle();
-  });
-  // Chrome can't say whether someone is busy in another window: it waits.
+  await watchIdle(page, { focus: true, windowFocused: false });
   await page.waitForTimeout(2600);
-  assert.equal(await isOpen(), false);
-  // Its own window has the focus and its tab has been quiet: it opens.
-  await page.evaluate(() => (window.__focus = true));
-  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"), null, {
-    timeout: 4000,
-  });
+  assert.equal(await autoOpened(page), false);
+  noErrors(errors);
+});
+
+test("the focus in the browser's own bars, not the page, still counts as the SoundCloud window", async (t) => {
+  const { page, errors } = await setup(t);
+  await watchIdle(page, { focus: false, windowFocused: true });
+  await page.waitForTimeout(500);
+  assert.equal(await autoOpened(page), false);
+  await opensSoon(page);
   noErrors(errors);
 });
 
@@ -3329,27 +3288,6 @@ test("popup player switch writes playerEnabled and fits 800×600", async (t) => 
   noErrors(errors);
 });
 
-test("with idle opening on and no idle permission, the popup offers Allow and shows Chrome's answer", async (t) => {
-  const { page, errors } = await popup(t, { settings: { enabled: true, playerEnabled: true, playerAutoOpen: true } });
-  await page.waitForSelector("#player-idle-permission", { state: "visible" });
-  assert.equal(await page.evaluate(() => window.__stub.permissionRequests || 0), 0, "nothing without a click");
-  await page.click("#player-idle-permission-allow");
-  await page.waitForFunction(() => window.__stub.permissionRequests === 1);
-  // The stub refuses: the row stays, and says so.
-  await page.waitForFunction(() => /did not allow/.test(document.getElementById("player-idle-permission-text").textContent));
-  assert.equal(await page.isVisible("#player-idle-permission"), true);
-  const size = await page.evaluate(() => ({ h: document.body.scrollHeight, w: document.body.scrollWidth }));
-  assert.ok(size.h <= 600 && size.w <= 800, JSON.stringify(size));
-  noErrors(errors);
-});
-
-test("with the idle permission granted, the popup shows no Allow row", async (t) => {
-  const { page } = await popup(t, { settings: { enabled: true, playerEnabled: true, playerAutoOpen: true }, init: "window.__stub.granted = true;" });
-  await page.waitForFunction(() => document.getElementById("player-auto-open").checked);
-  await page.waitForTimeout(100);
-  assert.equal(await page.isVisible("#player-idle-permission"), false);
-});
-
 test("popup idle switch and delay stay usable with the player button off", async (t) => {
   const { page, errors } = await popup(t, { settings: { enabled: true, playerEnabled: false, playerAutoOpen: true } });
   assert.equal(await page.isChecked("#player-enabled"), false);
@@ -3367,15 +3305,14 @@ test("popup idle switch shows the delay, writes both settings and fits 800×600"
   assert.equal(await page.isVisible("#player-auto-open-delay"), false);
   await page.click('label[for="player-auto-open"]');
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings?.playerAutoOpen === true);
-  // Turning it on asks for the (promptless) idle permission, from the click itself.
-  assert.equal(await page.evaluate(() => window.__stub.permissionRequests), 1);
+  assert.equal(await page.evaluate(() => window.__stub.permissionRequests || 0), 0, "no permission is needed");
   assert.equal(await page.isVisible("#player-auto-open-delay"), true);
   assert.equal(await page.inputValue("#player-auto-open-delay"), "5");
   await page.selectOption("#player-auto-open-delay", "10");
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerAutoOpenDelay === 10);
   assert.deepEqual(
     await page.$$eval("#player-auto-open-delay option", (options) => options.map((option) => option.textContent)),
-    ["15 sec", "1 min", "2 min", "5 min", "10 min", "15 min", "30 min"]
+    ["1 min", "2 min", "5 min", "10 min", "15 min", "30 min"]
   );
   await page.selectOption("#player-auto-open-delay", { label: "1 min" });
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerAutoOpenDelay === 1);

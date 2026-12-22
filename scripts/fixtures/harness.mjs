@@ -107,10 +107,8 @@ export const CHROME_STUB = `(() => {
           setTimeout(() => cb && cb(clone(answer)), S.lyricsDelay || 0);
           return;
         }
-        if (msg && msg.type === "scx-idle-state") {
-          // idleState: what chrome.idle answers for the whole computer; "denied": no idle permission.
-          const answer = S.idleState === "denied" ? { ok: false } : { ok: true, state: S.idleState || "idle", front: S.windowFront !== false, behind: S.windowBehind === true };
-          setTimeout(() => cb && cb(answer), 0);
+        if (msg && msg.type === "scx-window-focus") {
+          setTimeout(() => cb && cb({ ok: true, focused: S.windowFocused !== false }), 0);
           return;
         }
         if (msg && msg.type === "scx-player-window") {

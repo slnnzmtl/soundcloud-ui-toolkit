@@ -402,9 +402,8 @@ chrome.permissions.onRemoved.addListener((permissions) => {
 const LYRICS_FETCH_MESSAGE = "scx-lyrics-fetch";
 /** The player opened on its own: show its tab fullscreen with no bars, then put it back on close. */
 const PLAYER_WINDOW_MESSAGE = "scx-player-window";
-/** Asked before the player opens on its own: has the computer had no input for `seconds`? */
-const IDLE_STATE_MESSAGE = "scx-idle-state";
-const IDLE_MIN_SEC = 15; // the least chrome.idle measures
+/** Asked before the player opens on its own: does the tab's window have the focus? */
+const WINDOW_FOCUS_MESSAGE = "scx-window-focus";
 const RESTORABLE_WINDOW_STATES = ["normal", "maximized", "minimized"];
 const FULLSCREEN_TRIES = 5;
 const FULLSCREEN_SETTLE_MS = 250;
@@ -755,33 +754,6 @@ async function restoreWindow(windowId, previous) {
   return { ok: true };
 }
 
-/** Whether two windows share any of the screen. */
-function overlapping(a, b) {
-  return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
-}
-
-/**
- * Where the tab's window lies among the others, as far as the browser knows:
- * `front` when it is the window in front (the one with the focus); `behind`
- * when another window of this browser is in front and lies over part of it.
- * With another program in front neither holds: the browser is not told where
- * that program's windows are. A window that can't be read counts as in front,
- * so a failure here never keeps the player closed for good.
- */
-async function windowLayer(tab) {
-  try {
-    const all = await chrome.windows.getAll({ windowTypes: ["normal", "popup", "panel", "app", "devtools"] });
-    const own = all.find((win) => win.id === tab.windowId);
-    if (!own || own.focused) {
-      return { front: true, behind: false };
-    }
-    const top = all.find((win) => win.focused);
-    return { front: false, behind: Boolean(top && top.state !== "minimized" && overlapping(own, top)) };
-  } catch {
-    return { front: true, behind: false };
-  }
-}
-
 const LYRICS_API = "https://lrclib.net/api/";
 const LYRICS_TIMEOUT_MS = 8000;
 const LYRICS_DURATION_SLACK_SEC = 3;
@@ -964,15 +936,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then(sendResponse);
     return true;
   }
-  if (message.type === IDLE_STATE_MESSAGE) {
-    // chrome.idle exists only once the optional "idle" permission is granted.
-    if (!sender || !sender.tab || !chrome.idle) {
+  if (message.type === WINDOW_FOCUS_MESSAGE) {
+    if (!sender || !sender.tab) {
       sendResponse({ ok: false });
       return undefined;
     }
-    const seconds = Math.max(IDLE_MIN_SEC, Math.round(Number(message.seconds) || 0));
-    Promise.all([chrome.idle.queryState(seconds), windowLayer(sender.tab)]).then(
-      ([state, layer]) => sendResponse({ ok: true, state, ...layer }),
+    chrome.windows.get(sender.tab.windowId).then(
+      (win) => sendResponse({ ok: true, focused: win.focused === true }),
       () => sendResponse({ ok: false })
     );
     return true;
