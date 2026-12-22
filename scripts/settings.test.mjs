@@ -1774,7 +1774,8 @@ test("the background worker works out cover colours with the same code", () => {
 const SHARED = { background: "#101820", surface: "#1b2733", text: "#f3efe6", accent: "#ff7a59" };
 
 test("a preset code brings back the same colours and name", () => {
-  const { presetToCode, presetFromCode } = loadScxSettings().ScxSettings;
+  const { ScxSettings } = loadScxSettings();
+  const { presetToCode, presetFromCode } = ScxSettings;
   // Written out in full: codes people already shared have to keep working.
   const code = "SCX1-1018201b2733f3efe6ff7a59-7b44-Night drive";
   assert.equal(presetToCode({ id: "c_1", label: "Night drive", palette: SHARED }), code);
@@ -1786,6 +1787,10 @@ test("a preset code brings back the same colours and name", () => {
   assert.equal(read(presetToCode({ label: odd, palette: SHARED })).label, odd);
   assert.equal(read(code.replace("Night drive", "x".repeat(99))).label.length, 32);
   assert.equal(read(code.replace("Night drive", "")).label, "");
+  // Stored names and names in codes follow one rule, inner spaces included.
+  const [stored] = ScxSettings.sanitizeCustomPresets([{ id: "c_1", label: " Night \u00a0 drive\n", palette: SHARED }]);
+  assert.equal(stored.label, "Night \u00a0 drive");
+  assert.equal(read(presetToCode(stored)).label, stored.label);
   assert.equal(read(code.replace("-Night drive", "")).label, "");
 });
 

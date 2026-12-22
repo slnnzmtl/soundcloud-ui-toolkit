@@ -3635,6 +3635,7 @@ test("popup Update preset saves changed colors to the preset they came from", as
   assert.deepEqual(saved, customPresets.map((p, i) => (i === 1 ? { ...p, palette: { ...p.palette, accent: "#ff0000" } } : p)));
   assert.equal(await page.isChecked(`#theme-${customPresets[1].id}`), true);
   assert.equal(await page.inputValue("#preset-name"), "Custom 2");
+  assert.deepEqual(await page.evaluate(() => window.__stub.stores.session), {}, "nothing left to remember");
   noErrors(errors);
 });
 
@@ -3690,6 +3691,11 @@ test("popup copies a preset as a code and adds it from one", async (t) => {
   await page.click("#code-add");
   await page.waitForFunction(() => /already have/.test(document.getElementById("code-label").textContent));
   assert.deepEqual(await synced(page), before);
+  // Nor does its code with the name lost.
+  await page.fill("#code-input", code.slice(0, 34));
+  await page.click("#code-add");
+  await page.waitForFunction(() => /already have/.test(document.getElementById("code-label").textContent));
+  assert.deepEqual(await synced(page), before);
   noErrors([...errors, ...from.errors]);
 });
 
@@ -3717,6 +3723,15 @@ test("popup says why a preset code can't be added, and changes nothing", async (
   assert.equal(await full.page.isDisabled("#code-add"), true);
   await full.page.click("label:has(#theme-tide)");
   assert.equal(await full.page.isVisible("#preset-code"), false, "picking a theme closes the field");
+
+  // Doing what the message says clears it.
+  await full.page.click("label:has(#theme-c_fixture5)");
+  await full.page.click("#code-toggle");
+  assert.match(await full.page.textContent("#code-label"), /You have 6 presets/);
+  await full.page.click("#preset-delete");
+  await full.page.waitForFunction(() => window.__stub.stores.sync.scxSettings.customPresets.length === 5);
+  await full.page.waitForFunction(() => document.getElementById("code-label").textContent === "Preset code");
+  assert.equal(await full.page.isVisible("#preset-code"), true);
   noErrors([...errors, ...full.errors]);
 });
 

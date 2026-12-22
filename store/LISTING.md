@@ -140,7 +140,7 @@ Use these answers in the dashboard Privacy tab.
 
 | Permission / host | Justification |
 | ----------------- | ------------- |
-| `storage` | Stores the master enable toggle, layout toggles (enlarged layout, enlarged queue, hide artist tools), hero/font/rounding choices, and an appearance preset id so preferences persist and sync with Chrome sync. On the device only, and only while a tab sits in the window the idle-opened player made for it: where that tab came from (ids, position, pin, the window's place), so it can be put back. |
+| `storage` | Stores the master enable toggle, layout toggles (enlarged layout, enlarged queue, hide artist tools), hero/font/rounding choices, and an appearance preset id so preferences persist and sync with Chrome sync. On the device only, and only while a tab sits in the window the idle-opened player made for it: where that tab came from (ids, position, pin, the window's place), so it can be put back. In memory only, until the browser closes: which saved preset is having its colors changed. |
 | `scripting` | Injects layout/theme CSS/JS into SoundCloud’s same-origin player iframe (`/n/*`) when that frame is created after the parent page loads (SPA navigation). |
 | `webNavigation` | Detects committed/completed navigations and history updates for SoundCloud frames so the player iframe can receive layout and theme styles. |
 | Host: `https://soundcloud.com/*` | Content scripts and injection run only on SoundCloud. |

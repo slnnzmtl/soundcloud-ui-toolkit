@@ -531,6 +531,15 @@
     return id;
   }
 
+  /** The one rule for a preset's name, stored or in a code: one line, trimmed, of limited length. */
+  function cleanPresetLabel(value) {
+    return String(typeof value === "string" ? value : "")
+      .replace(/\p{Cc}+/gu, " ")
+      .trim()
+      .slice(0, CUSTOM_PRESET_LABEL_MAX_LENGTH)
+      .trim();
+  }
+
   function sanitizeCustomPreset(value, usedIds, usedLabels) {
     if (!value || typeof value !== "object") {
       return null;
@@ -541,16 +550,9 @@
     if (!isCompleteCustomPaletteInput(value.palette)) {
       return null;
     }
-    let label = typeof value.label === "string" ? value.label.trim() : "";
-    if (label.length > CUSTOM_PRESET_LABEL_MAX_LENGTH) {
-      label = label.slice(0, CUSTOM_PRESET_LABEL_MAX_LENGTH).trim();
-    }
-    if (!label) {
-      label = nextCustomPresetLabel(usedLabels);
-    }
     return {
       id: value.id,
-      label,
+      label: cleanPresetLabel(value.label) || nextCustomPresetLabel(usedLabels),
       palette: sanitizeCustomPalette(value.palette),
     };
   }
@@ -575,15 +577,6 @@
       out.push(next);
     }
     return out;
-  }
-
-  /** Name for a preset: one line, trimmed, at most the length the field takes. */
-  function cleanPresetLabel(value) {
-    return String(value || "")
-      .replace(/[\p{Cc}\s]+/gu, " ")
-      .trim()
-      .slice(0, CUSTOM_PRESET_LABEL_MAX_LENGTH)
-      .trim();
   }
 
   /** Four hex digits that catch a mistyped or missing colour (FNV-1a, folded). */

@@ -129,6 +129,7 @@
   /** Session memory only: { id, palette } of the saved preset whose colours are being changed. */
   const PRESET_EDIT_KEY = "scxPresetEdit";
   const COPIED_MS = 2000;
+  const FULL_MESSAGE = `You have ${MAX_CUSTOM_PRESETS} presets. Delete one to add another.`;
   const LIVE_SETTINGS_MESSAGE = "scx-settings-live";
 
   let nativeScheme = "light";
@@ -259,8 +260,12 @@
     if (preset) {
       chrome.storage.session.set({ [PRESET_EDIT_KEY]: { id: preset.id, palette } });
     } else {
-      chrome.storage.session.remove(PRESET_EDIT_KEY);
+      forgetPresetEdit();
     }
+  }
+
+  function forgetPresetEdit() {
+    chrome.storage.session.remove(PRESET_EDIT_KEY);
   }
 
   /** The palette has to match: another computer may have synced custom colours of its own. */
@@ -871,7 +876,9 @@
     codeAdd.disabled =
       !settings || !settings.enabled || atCap || !codeInput.value.trim();
     if (codeOpen && atCap) {
-      showCodeMessage(`You have ${MAX_CUSTOM_PRESETS} presets. Delete one to add another.`);
+      showCodeMessage(FULL_MESSAGE);
+    } else if (codeLabel.textContent === FULL_MESSAGE) {
+      showCodeMessage();
     }
   }
 
@@ -896,6 +903,7 @@
   function selectPreset(preset, customPresets) {
     lastPresetTheme = preset.id;
     codeOpen = false;
+    forgetPresetEdit();
     return setSettings({ theme: preset.id, customPresets }).then(syncAllControls);
   }
 
@@ -914,7 +922,7 @@
       }
       const same = existing.find(
         (preset) =>
-          preset.label === shared.label &&
+          (!shared.label || preset.label === shared.label) &&
           customPalettesEqual(preset.palette, shared.palette)
       );
       if (same) {
@@ -1181,6 +1189,7 @@
         activateCustomFromPreset();
         return;
       }
+      forgetPresetEdit();
       applyThemeChoice(input.value);
     });
 
