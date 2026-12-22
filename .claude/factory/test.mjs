@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+// Run this worktree's tests. One browser run at a time on this machine.
+//   node .claude/factory/test.mjs                 full run; records the commit for land.sh
+//   node .claude/factory/test.mjs --only "queue"  matching browser tests only; records nothing
+// The browser file runs as one process, about 6 minutes: its rendering already
+// fills the CPU, and splitting it (tried in 3) saved a minute and broke timing tests.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+const BROWSER_FILE = "scripts/player.browser.test.mjs";
+const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+const top = git("rev-parse", "--show-toplevel");
+process.chdir(top);
+const common = path.resolve(git("rev-parse", "--git-common-dir"));
+const args = process.argv.slice(2);
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null;
+if (args.includes("--only") && !only) throw new Error('--only needs a pattern, e.g. --only "queue"');
+
+const children = new Set();
+function node(label, argv) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["--test", "--test-reporter=tap", ...argv], { stdio: ["ignore", "pipe", "pipe"] });
+    children.add(child);
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    child.on("close", (code) => {
+      children.delete(child);
+      const count = (key) => Number(out.match(new RegExp(`^# ${key} (\\d+)`, "m"))?.[1] ?? 0);
+      resolve({ label, code, out, tests: count("tests"), pass: count("pass"), skipped: count("skipped") + count("todo") });
+    });
+  });
+}
+
+// shlock (macOS) takes the lock atomically and replaces one left by a dead run.
+const lock = path.join(common, "factory-browser.lock");
+const lockHolder = () => { try { return Number(fs.readFileSync(lock, "utf8")); } catch { return 0; } };
+async function takeLock() {
+  for (let told = false; ; await new Promise((r) => setTimeout(r, 1000))) {
+    const got = spawnSync("shlock", ["-f", lock, "-p", String(process.pid)]);
+    if (got.error) throw got.error;
+    if (got.status === 0) return;
+    if (!told) { console.log(`Waiting for another browser run (pid ${lockHolder()})…`); told = true; }
+  }
+}
+const dropLock = () => { if (lockHolder() === process.pid) fs.rmSync(lock, { force: true }); };
+process.on("exit", dropLock);
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { for (const c of children) c.kill(); process.exit(130); });
+
+// Commit and cleanliness are read before and after, so an edit made during
+// the run can't be recorded as tested.
+const state = () => `${git("rev-parse", "HEAD")}${git("status", "--porcelain") ? " dirty" : ""}`;
+const before = state();
+const started = Date.now();
+await takeLock();
+
+const declared = (fs.readFileSync(BROWSER_FILE, "utf8").match(/^test\(/gm) || []).length;
+const jobs = [];
+if (only) {
+  jobs.push(node("browser", [`--test-name-pattern=${only}`, BROWSER_FILE]));
+} else {
+  // Same files as `npm test`, read from package.json so the two can't differ.
+  const unit = JSON.parse(fs.readFileSync("package.json", "utf8")).scripts.test.replace(/^node --test\s+/, "").split(/\s+/);
+  jobs.push(node("unit", unit));
+  jobs.push(node("browser", [BROWSER_FILE]));
+}
+const results = await Promise.all(jobs);
+dropLock();
+
+let ok = true;
+for (const r of results) {
+  if (r.code !== 0) { ok = false; console.log(`\n--- ${r.label} failed ---\n${r.out.split("\n").filter((l, i, all) => /^\s*not ok/.test(l) || all.slice(Math.max(0, i - 25), i).some((x) => /^\s*not ok/.test(x))).join("\n") || r.out.slice(-3000)}`); }
+  console.log(`${r.label}: ${r.pass}/${r.tests} passed${r.skipped ? `, ${r.skipped} skipped` : ""}`);
+}
+// A skipped or "todo" test exits 0, so it has to be caught here.
+if (!only && results.some((r) => r.pass !== r.tests || r.tests === 0)) { ok = false; if (results.some((r) => r.skipped)) console.log("Every test has to run: remove the skip or todo."); }
+const ran = results.filter((r) => r.label.startsWith("browser")).reduce((n, r) => n + r.tests, 0);
+if (only ? ran === 0 : ran !== declared) { ok = false; console.log(`Browser tests run: ${ran}, expected ${only ? "at least 1" : declared}.`); }
+console.log(`${ok ? "PASS" : "FAIL"} in ${Math.round((Date.now() - started) / 1000)} s`);
+
+if (ok && !only) {
+  const after = state();
+  if (before === after && !after.endsWith("dirty")) {
+    fs.mkdirSync(path.join(common, "factory-tests"), { recursive: true });
+    fs.writeFileSync(path.join(common, "factory-tests", after), new Date().toISOString());
+    console.log(`Recorded a full pass for ${after.slice(0, 7)}.`);
+  } else console.log("Not recorded: commit first, then run again before landing.");
+}
+process.exit(ok ? 0 : 1);
