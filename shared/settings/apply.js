@@ -1126,10 +1126,11 @@
    * Fetch + cache Google Font faces, then apply on root.
    * @param {Element} root
    * @param {{ enabled?: boolean, font?: string }} settings
-   * @param {{ preview?: boolean, getSettings?: () => object|null, onLoaded?: (settings: object) => void }} [options]
+   * @param {{ preview?: boolean, getSettings?: () => object|null, onLoaded?: (settings: object) => void, ease?: (apply: () => void) => void }} [options]
    *   preview: force enabled (popup chrome).
    *   getSettings: latest settings for async race checks.
    *   onLoaded: after inlined faces apply (e.g. repaint iframes).
+   *   ease: called with the function that applies faces arriving late.
    */
   function paintDocumentFont(root, settings, options) {
     const opts = options || {};
@@ -1153,23 +1154,42 @@
       if (!faceCss) {
         return;
       }
-      const latest =
-        typeof opts.getSettings === "function" ? opts.getSettings() : settings;
-      if (!latest) {
-        return;
-      }
-      if (!preview && !latest.enabled) {
-        return;
-      }
-      if (sanitizeFont(latest.font) !== fontId) {
-        return;
-      }
-      const nextPaint = preview ? { ...latest, enabled: true } : latest;
-      applyDocumentFont(root, nextPaint, faceCss);
-      if (typeof opts.onLoaded === "function") {
-        opts.onLoaded(latest);
+      const apply = () => {
+        const latest =
+          typeof opts.getSettings === "function" ? opts.getSettings() : settings;
+        if (!latest) {
+          return;
+        }
+        if (!preview && !latest.enabled) {
+          return;
+        }
+        if (sanitizeFont(latest.font) !== fontId) {
+          return;
+        }
+        const nextPaint = preview ? { ...latest, enabled: true } : latest;
+        applyDocumentFont(root, nextPaint, faceCss);
+        if (typeof opts.onLoaded === "function") {
+          opts.onLoaded(latest);
+        }
+      };
+      if (typeof opts.ease === "function") {
+        opts.ease(apply);
+      } else {
+        apply();
       }
     });
+  }
+
+  /**
+   * @param {{ enabled?: boolean, font?: string }} settings
+   * @returns {Promise<unknown>|null} settles when the font's files are here, or null if nothing has to load
+   */
+  function loadDocumentFont(settings) {
+    const entry = findFont(sanitizeFont(settings && settings.font));
+    if (!settings || !settings.enabled || !entry || !entry.family || fontFaceCache.has(entry.id)) {
+      return null;
+    }
+    return ensureFontFaceCss(entry);
   }
 
   Object.assign(S, {
@@ -1215,5 +1235,6 @@
     applyDocumentRadius,
     applyDocumentFont,
     paintDocumentFont,
+    loadDocumentFont,
   });
 })(typeof globalThis !== "undefined" ? globalThis : self);

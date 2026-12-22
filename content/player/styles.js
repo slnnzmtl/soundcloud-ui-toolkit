@@ -20,37 +20,63 @@
   font-family: inherit;
   color-scheme: dark;
   contain: layout paint style;
-  --ink: #f5f5f7;
-  --ink-muted: rgb(245 245 247 / 72%);
-  --ink-faint: rgb(245 245 247 / 22%);
-  --paper: #0a0a0c;
-  --focus: #ffffff;
-  --accent: var(--scx-accent, #ff5500);
+  /* Colours come in two steps, so that a theme change eases as one. --to-* is
+     what the theme asks for and jumps; --scx-now-* follows it (registered as
+     colours in styles.css, which is what lets them move) and is what is drawn.
+     A --scx-now-* must only read --to-*: a chain of easings would lag. */
+  --to-bg: var(--scx-background, #111111);
+  --to-surface: var(--scx-surface, #181818);
+  --to-text: var(--scx-text, #f2f2f2);
+  --to-accent: var(--scx-accent, #ff5500);
+  --scx-now-ink: #f5f5f7;
+  --scx-now-muted: rgb(245 245 247 / 72%);
+  --scx-now-faint: rgb(245 245 247 / 22%);
+  --scx-now-paper: #0a0a0c;
+  --scx-now-focus: #ffffff;
+  --scx-now-scrim: #000000;
+  --scx-now-bg: var(--to-bg);
+  --scx-now-surface: var(--to-surface);
+  --scx-now-text: var(--to-text);
+  --scx-now-accent: var(--to-accent);
+  --ink: var(--scx-now-ink);
+  --ink-muted: var(--scx-now-muted);
+  --ink-faint: var(--scx-now-faint);
+  --paper: var(--scx-now-paper);
+  --focus: var(--scx-now-focus);
+  --scrim: var(--scx-now-scrim);
+  --accent: var(--scx-now-accent);
+  --p-bg: var(--scx-now-bg);
+  --p-surface: var(--scx-now-surface);
+  --p-text: var(--scx-now-text);
+  --p-accent: var(--scx-now-accent);
+  --tint: 0s;
+  transition-property: --scx-now-ink, --scx-now-muted, --scx-now-faint, --scx-now-paper, --scx-now-focus,
+    --scx-now-scrim, --scx-now-bg, --scx-now-surface, --scx-now-text, --scx-now-accent;
+  transition-duration: var(--tint);
+  transition-timing-function: ease;
   --radius: var(--scx-radius-large, 14px);
   --radius-sm: var(--scx-radius-small, 6px);
-  --p-bg: var(--scx-background, #111111);
-  --p-surface: var(--scx-surface, #181818);
-  --p-text: var(--scx-text, #f2f2f2);
-  --p-accent: var(--scx-accent, #ff5500);
   --art: 220px;
   --enter: cubic-bezier(.22, 1, .36, 1);
 }
 :host([data-native="dark"]) {
-  --p-bg: #111111;
-  --p-surface: #1c1c1c;
-  --p-text: #f2f2f2;
+  --to-bg: #111111;
+  --to-surface: #1c1c1c;
+  --to-text: #f2f2f2;
 }
 :host([data-native="light"]) {
-  --p-bg: #f2f2f2;
-  --p-surface: #ffffff;
-  --p-text: #121212;
+  --to-bg: #f2f2f2;
+  --to-surface: #ffffff;
+  --to-text: #121212;
 }
+:host([data-eased]) { --tint: .4s; }
 :host([data-ink="theme"]) {
-  --ink: var(--p-text);
-  --ink-muted: color-mix(in srgb, var(--p-text) 72%, transparent);
-  --ink-faint: color-mix(in srgb, var(--p-text) 22%, transparent);
-  --paper: var(--p-bg);
-  --focus: var(--p-text);
+  --scx-now-ink: var(--to-text);
+  --scx-now-muted: color-mix(in srgb, var(--to-text) 72%, transparent);
+  --scx-now-faint: color-mix(in srgb, var(--to-text) 22%, transparent);
+  --scx-now-paper: var(--to-bg);
+  --scx-now-focus: var(--to-text);
+  --scx-now-scrim: var(--to-bg);
   color-scheme: light dark;
 }
 
@@ -92,13 +118,19 @@
 /* Layers: background → contrast → motion → foreground */
 .bg, .bg > * { position: absolute; inset: 0; pointer-events: none; }
 .bg { overflow: hidden; container-type: size; }
-.base { background: #070709; transition: background-color .6s ease; }
-.player[data-themed] .base {
-  background:
-    radial-gradient(120% 90% at 18% 10%, color-mix(in srgb, var(--p-surface) 85%, transparent), transparent 62%),
-    var(--p-bg);
+/* The ground reads --to-bg and eases by itself; the glow over it fades in and out. */
+.base { background-color: #070709; transition: background-color var(--tint) ease; }
+.base::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 18% 10%, color-mix(in srgb, var(--p-surface) 85%, transparent), transparent 62%);
+  opacity: 0;
+  transition: opacity var(--tint) ease;
 }
-.player[data-bg="clear"]:not([data-themed]) .base { background: #000; }
+.player[data-themed] .base { background-color: var(--to-bg); }
+.player[data-themed] .base::after { opacity: 1; }
+.player[data-bg="clear"]:not([data-themed]) .base { background-color: #000; }
 .surface { opacity: 0; transition: opacity .75s ease; }
 .surface canvas {
   position: absolute;
@@ -109,6 +141,12 @@
 .surface.on { opacity: 1; }
 .light { opacity: 0; transition: opacity .75s ease; }
 .light.on { opacity: 1; }
+/* While the colours ease (view.js: tint), whatever has a colour easing of its
+   own lets go of it: easing towards a moving colour would trail behind. */
+.player.tinting :is(.light, .surface) { transition-duration: var(--tint); }
+.player.tinting .btn { transition-property: opacity, transform, scale; }
+.player.tinting .lyrics-line { transition-property: height, font-size; }
+.player.tinting .lyrics-word { transition: none; }
 .light {
   --c: 255 85 0;
   --c2: 90 30 0;
@@ -211,6 +249,16 @@
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* What the clock leaves behind for a moment as it moves (view.js: leaveClock). */
+.clock-copy {
+  position: absolute;
+  display: inline-flex;
+  align-items: baseline;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .clock:hover { background: rgb(255 255 255 / 8%); }
 :host([data-ink="theme"]) .clock:hover { background: color-mix(in srgb, var(--p-text) 8%, transparent); }
@@ -853,6 +901,7 @@ button, .btn {
   color: #f5f5f7;
   box-shadow: 0 16px 40px rgb(0 0 0 / 60%);
   --focus: #ffffff;
+  animation: fade-in .12s ease-out;
 }
 .menu-item {
   display: flex;
@@ -927,6 +976,7 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   color: #f5f5f7;
   font-size: 13px;
   box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+  animation: fade-in .2s ease-out;
 }
 
 /* Visuals editor: grows out of its button. */
@@ -1093,8 +1143,10 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :host, :host([data-eased]) { --tint: 0s; }
   *, *::before, *::after {
-    transition-duration: 0.01ms !important;
+    /* None, not very short: a short one on every element passes a colour on one level a frame. */
+    transition-property: none !important;
     animation-duration: 0.01ms !important;
     transition-delay: 0s !important;
     animation-delay: 0s !important;

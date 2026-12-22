@@ -10,6 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 function readContentSources() {
   return [
     "content/hero-cover.js",
+    "content/page-ease.js",
     "content.js",
   ]
     .map((file) => fs.readFileSync(path.join(ROOT, file), "utf8"))
@@ -959,6 +960,7 @@ test("ScxSettings export matches content + popup usage", () => {
       "findCustomPreset",
       "isCustomThemeId",
       "isSavedCustomThemeId",
+      "loadDocumentFont",
       "resolveCustomPalette",
       "sanitizeCustomPresets",
       "BOOLEAN_SETTING_KEYS",

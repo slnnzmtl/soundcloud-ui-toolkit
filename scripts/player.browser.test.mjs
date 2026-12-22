@@ -503,7 +503,7 @@ test("Escape closes the editor first, then the player, restoring focus, scroll a
   await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
   assert.equal(await inPlayer(page, (root) => root.querySelector(".editor").hidden), false);
   await page.keyboard.press("Escape");
-  assert.equal(await inPlayer(page, (root) => root.querySelector(".editor").hidden), true);
+  await until(page, (root) => root.querySelector(".editor").hidden);
   assert.ok(await page.evaluate(() => Boolean(document.getElementById("scx-player-host"))));
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
@@ -536,12 +536,12 @@ test("a click outside the Visuals panel closes it, and clicks inside keep it ope
   assert.equal(await open(), true, "a click inside keeps it open");
   const height = await page.evaluate(() => window.innerHeight);
   await page.mouse.click(24, height / 2);
-  assert.equal(await open(), false, "a click outside closes it");
+  await until(page, (root) => root.querySelector(".editor").hidden); // a click outside closes it
   // Its own button still toggles it, without closing and reopening.
   await page.mouse.click(...(await centre('[aria-controls="scx-visuals"]')));
   assert.equal(await open(), true);
   await page.mouse.click(...(await centre('[aria-controls="scx-visuals"]')));
-  assert.equal(await open(), false);
+  await until(page, (root) => root.querySelector(".editor").hidden);
   noErrors(errors);
 });
 
@@ -627,8 +627,9 @@ test("Colors switches the background and motion between the cover and the theme,
   const { page, errors } = await setup(t, { settings: { enabled: true, theme: "midnight", playerBackground: "glow", playerMotion: "contours" } });
   await openPlayer(page, 0);
   await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  // Read once the colours have finished easing.
   const look = async () => ({
-    ...(await inPlayer(page, (root, host) => {
+    ...(await until(page, (root) => !root.querySelector(".player.tinting")), await inPlayer(page, (root, host) => {
       const light = root.querySelector(".light.on").style;
       return {
         glow: light.getPropertyValue("--c"),
@@ -2635,7 +2636,7 @@ test("the queue works from the keyboard and Escape closes the menu first", async
   await page.keyboard.press("ArrowUp");
   assert.equal(await inPlayer(page, (root) => root.activeElement.textContent), "Remove from Next up");
   await page.keyboard.press("Escape");
-  assert.equal(await inPlayer(page, (root) => root.querySelector(".menu").hidden), true);
+  await until(page, (root) => root.querySelector(".menu").hidden);
   assert.equal(await inPlayer(page, (root) => root.activeElement.classList.contains("queue-more")), true);
   assert.equal(await playerOpen(page), true);
   // Removing the focused row keeps focus in the list.
@@ -3893,5 +3894,450 @@ test("the cover's buttons arrive together, fade out at full size, and play gives
   await page.mouse.up();
   await page.waitForTimeout(300);
   assert.ok((await look()).press > 1);
+  noErrors(errors);
+});
+
+// ---------------------------------------------------------------------------
+// Easing a settings change (content/page-ease.js, visuals.js)
+
+/** Saves settings the way the popup or another tab does, and lets the page hear of it. */
+const change = (page, patch) =>
+  page.evaluate(
+    (p) => window.__stub.externalSet("sync", { scxSettings: { ...window.__stub.stores.sync.scxSettings, ...p } }),
+    patch
+  );
+
+/** Counts page fades, and notes what each one's old picture showed. */
+const countFades = (page) =>
+  page.evaluate(() => {
+    window.__fades = [];
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = (paint) => {
+      const frame = document.querySelector("iframe")?.contentDocument;
+      const fade = { kind: document.documentElement.dataset.scxEasing, theme: document.documentElement.className, frame: frame?.documentElement.className };
+      const running = start(paint);
+      running.finished.then(() => (fade.done = true));
+      window.__fades.push(fade);
+      return running;
+    };
+  });
+
+const fades = (page) => page.evaluate(() => window.__fades);
+const calmPage = (page) => page.waitForFunction(() => !document.documentElement.hasAttribute("data-scx-easing") && !document.activeViewTransition);
+
+/** Stops the running page fade halfway and returns the colour at a point. */
+async function halfway(page, x, y) {
+  await page.waitForFunction(() => document.getAnimations().some((a) => a.effect?.pseudoElement?.startsWith("::view-transition")));
+  await page.evaluate(() => {
+    for (const a of document.getAnimations().filter((one) => one.effect?.pseudoElement?.startsWith("::view-transition"))) {
+      a.pause();
+      a.currentTime = 120;
+    }
+  });
+  const color = await pixel(page, x, y);
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.playState === "paused" && a.play()));
+  return color;
+}
+
+async function pixel(page, x, y) {
+  const shot = (await page.screenshot({ clip: { x, y, width: 1, height: 1 } })).toString("base64");
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  }, shot);
+}
+
+const between = (value, a, b) => value > Math.min(a, b) + 3 && value < Math.max(a, b) - 3;
+
+const BASE = { enabled: true, theme: "midnight", fullWidth: false, enlargedQueue: false };
+const PALETTE = { background: "#101820", surface: "#182430", text: "#f0f4f8", accent: "#ff8800" };
+
+test("a theme change fades the whole page, with its frames, from the old look to the new", async (t) => {
+  const { page, errors } = await setup(t, { settings: BASE });
+  await page.evaluate(() => {
+    const frame = Object.assign(document.createElement("iframe"), { src: "/framed-page" });
+    frame.style.cssText = "position:fixed;left:300px;top:200px;width:300px;height:200px";
+    document.body.append(frame);
+  });
+  await page.waitForFunction(() => document.querySelector("iframe").contentDocument?.documentElement.classList.contains("scx-theme-midnight"));
+  await page.waitForTimeout(3400); // the frame's own first paints are over
+  await countFades(page);
+  const before = await pixel(page, 700, 300);
+  await change(page, { theme: "custom", customPalette: { background: "#f4f0e8", surface: "#ffffff", text: "#101010", accent: "#c03000" } });
+  const mid = await halfway(page, 700, 300);
+  await calmPage(page);
+  const after = await pixel(page, 700, 300);
+  assert.notDeepEqual(before, after);
+  assert.ok(between(mid[0], before[0], after[0]), `${mid} between ${before} and ${after}`);
+  const [fade, ...more] = await fades(page);
+  assert.equal(more.length, 0);
+  assert.equal(fade.kind, "fade");
+  assert.match(fade.theme, /scx-theme-midnight/);
+  assert.match(fade.frame, /scx-theme-midnight/, "the old picture has the frame's old look");
+  assert.doesNotMatch(await page.evaluate(() => document.querySelector("iframe").contentDocument.documentElement.className), /midnight/);
+  noErrors(errors);
+});
+
+test("Enlarged layout and queue glide by name, and the names are gone afterwards", async (t) => {
+  const { page, errors } = await setup(t, { settings: BASE });
+  await load(page, 0);
+  await page.evaluate(() => {
+    const block = (className, css) => {
+      const node = Object.assign(document.createElement("div"), { className });
+      node.style.cssText = css;
+      document.body.append(node);
+    };
+    block("l-main", "position:absolute;left:100px;top:100px;width:500px;height:3000px");
+    block("l-sidebar-right", "position:absolute;left:620px;top:100px;width:200px;height:300px");
+    block("l-main", "position:absolute;left:0;top:4000px;width:500px;height:100px");
+    document.querySelector(".playControls__queue").style.visibility = "visible";
+  });
+  await page.evaluate(() => {
+    window.__names = [];
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = (paint) => {
+      window.__names.push([...document.querySelectorAll("[style*=view-transition-name]")].map((n) => n.style.viewTransitionName).sort());
+      return start(paint);
+    };
+  });
+  await change(page, { fullWidth: true });
+  await page.waitForFunction(() => window.__names.length === 1);
+  await calmPage(page);
+  await change(page, { enlargedQueue: true });
+  await page.waitForFunction(() => window.__names.length === 2);
+  await calmPage(page);
+  assert.deepEqual(await page.evaluate(() => window.__names), [["scx-bar", "scx-main", "scx-side"], ["scx-queue"]]);
+  // Under an open dialog nothing is named: a named block would be drawn over it.
+  await page.evaluate(() => document.getElementById("fixture-modal").classList.add("showing"));
+  await change(page, { fullWidth: false });
+  await page.waitForFunction(() => window.__names.length === 3);
+  await calmPage(page);
+  assert.deepEqual((await page.evaluate(() => window.__names))[2], []);
+  assert.equal(await page.locator("[style*=view-transition-name]").count(), 0);
+  noErrors(errors);
+});
+
+test("quick changes end on the last one, with playback, scroll and focus as they were", async (t) => {
+  const { page, errors } = await setup(t, { settings: BASE });
+  await load(page, 0);
+  await page.evaluate(() => {
+    window.scrollTo(0, 500);
+    document.querySelector(".playControls__play").focus();
+  });
+  await countFades(page);
+  for (const patch of [{ theme: "blood" }, { fullWidth: true }, { radius: "none" }, { theme: "tide" }, { fullWidth: false }]) {
+    await change(page, patch);
+    await page.waitForTimeout(70);
+  }
+  await page.waitForFunction(() => window.__fades.length === 5);
+  await calmPage(page);
+  const end = await page.evaluate(() => ({
+    classes: document.documentElement.className,
+    scroll: window.scrollY,
+    focus: document.activeElement.classList.contains("playControls__play"),
+    playing: document.activeElement.classList.contains("playing"),
+  }));
+  assert.match(end.classes, /scx-theme-tide/);
+  assert.doesNotMatch(end.classes, /scx-full-width|blood/);
+  assert.deepEqual([end.scroll, end.focus, end.playing], [500, true, true]);
+  noErrors(errors);
+});
+
+test("loading, navigating, a colour drag and what the page can't show never fade it", async (t) => {
+  const settings = { ...BASE, theme: "custom", customPalette: PALETTE };
+  const { page, errors } = await setup(t, { settings });
+  await countFades(page);
+  await page.evaluate(() => history.pushState({}, "", "/other-page"));
+  const accent = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--scx-accent").trim().toLowerCase());
+  for (const color of ["#00ff88", "#0088ff"]) {
+    await page.evaluate((s) => window.__stub.send({ type: "scx-settings-live", settings: s }), { ...settings, customPalette: { ...PALETTE, accent: color } });
+    assert.equal(await accent(), color, "the page follows the drag at once");
+  }
+  // The popup saves the drag a moment later.
+  await change(page, { customPalette: { ...PALETTE, accent: "#0088ff" } });
+  // A second window hears of a drag only through what is saved.
+  await change(page, { customPalette: { ...PALETTE, accent: "#8800ff" } });
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--scx-accent").trim().toLowerCase() === "#8800ff");
+  await change(page, { playerMotion: "scope" });
+  await page.waitForTimeout(300);
+  assert.deepEqual(await fades(page), []);
+  await change(page, { enabled: false });
+  await page.waitForFunction(() => window.__fades.length === 1);
+  await calmPage(page);
+  await change(page, { theme: "blood", fullWidth: true });
+  await page.waitForTimeout(200);
+  assert.equal((await fades(page)).length, 1, "with the toolkit off nothing else shows");
+  noErrors(errors);
+});
+
+test("with reduced motion a change is instant", async (t) => {
+  const { page, errors } = await setup(t, { settings: BASE, reducedMotion: "reduce" });
+  await countFades(page);
+  await change(page, { theme: "blood" });
+  await page.waitForFunction(() => document.documentElement.classList.contains("scx-theme-blood"));
+  assert.deepEqual(await fades(page), []);
+  noErrors(errors);
+});
+
+/** Samples colours in the player on every frame until told time is up. */
+const watchColors = (page, ms) =>
+  inPlayer(
+    page,
+    async (root, host, time) => {
+      const at = (sel) => getComputedStyle(root.querySelector(sel));
+      const seen = [];
+      const start = performance.now();
+      while (performance.now() - start < time) {
+        await new Promise(requestAnimationFrame);
+        seen.push({
+          at: Math.round(performance.now() - start),
+          ink: at(".title").color,
+          ground: at(".base").backgroundColor,
+          button: at(".btn.next, .btn:not(.play)").color,
+        });
+      }
+      return seen;
+    },
+    ms
+  );
+
+const red = (color) => Number(color.match(/[\d.]+/)[0]) * (color.startsWith("color(") ? 255 : 1);
+
+test("a theme change in the open player eases ground and text together, without a page fade", async (t) => {
+  const settings = { ...BASE, playerColors: "theme", playerBackground: "clear", playerMotion: "none" };
+  const { page, errors } = await setup(t, { settings });
+  await countFades(page);
+  await openPlayer(page, 0);
+  const [first] = await watchColors(page, 30);
+  assert.deepEqual([first.ink, first.ground], ["rgb(245, 247, 251)", "rgb(11, 13, 18)"], "the first colours are there from the start");
+  await page.waitForTimeout(600);
+  for (const [name, patch] of [
+    ["pale theme", { theme: "custom", customPalette: { background: "#f4f0e8", surface: "#ffffff", text: "#101010", accent: "#c03000" } }],
+    ["cover colours", { playerColors: "cover" }],
+    ["theme colours", { playerColors: "theme" }],
+  ]) {
+    const watching = watchColors(page, 900);
+    await change(page, patch);
+    const seen = await watching;
+    const [from, to] = [seen[0], seen.at(-1)];
+    const share = (key, one) => (red(one[key]) - red(from[key])) / (red(to[key]) - red(from[key]));
+    const moving = seen.filter((one) => share("ink", one) > 0.05 && share("ink", one) < 0.95);
+    assert.ok(moving.length >= 3, `${name}: ${moving.length} frames in between`);
+    for (const one of moving) {
+      assert.ok(Math.abs(share("ink", one) - share("ground", one)) < 0.12, `${name}: ground keeps up with the text ${JSON.stringify(one)}`);
+      assert.ok(Math.abs(share("ink", one) - share("button", one)) < 0.12, `${name}: buttons keep up ${JSON.stringify(one)}`);
+    }
+  }
+  assert.deepEqual(await fades(page), []);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".player").classList.contains("tinting")), false);
+  noErrors(errors);
+});
+
+test("the motion's colours ease too, and end on the latest theme", async (t) => {
+  const settings = { ...BASE, playerColors: "theme", playerBackground: "glow", playerMotion: "contours" };
+  const { page, errors } = await setup(t, { settings });
+  await openPlayer(page, 0);
+  await page.waitForTimeout(300);
+  const color = async () => (await debug(page)).session.visuals.motionColor;
+  const before = await color();
+  await change(page, { theme: "blood" });
+  await page.waitForTimeout(120);
+  await change(page, { theme: "frost" });
+  const seen = new Set();
+  for (let i = 0; i < 12; i += 1) {
+    seen.add(JSON.stringify(await color()));
+    await page.waitForTimeout(50);
+  }
+  const end = JSON.stringify(await color());
+  assert.ok(seen.size > 3, [...seen].join(" "));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await openPlayer(page, 0);
+  assert.equal(end, JSON.stringify(await color()), "as if opened with that theme");
+  assert.notEqual(end, JSON.stringify(before));
+  noErrors(errors);
+});
+
+test("a colour drag shows in the open player at once, and so does any change with reduced motion", async (t) => {
+  const settings = { ...BASE, theme: "custom", customPalette: PALETTE, playerColors: "theme", playerBackground: "clear", playerMotion: "none" };
+  const { page, errors } = await setup(t, { settings });
+  await openPlayer(page, 0);
+  await page.waitForTimeout(300);
+  const ink = () => inPlayer(page, (root) => getComputedStyle(root.querySelector(".title")).color);
+  await page.evaluate((s) => window.__stub.send({ type: "scx-settings-live", settings: s }), { ...settings, customPalette: { ...PALETTE, text: "#aabbcc" } });
+  assert.equal(await ink(), "rgb(170, 187, 204)");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(async (s) => {
+    window.__stub.externalSet("sync", { scxSettings: s });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }, { ...settings, theme: "midnight" });
+  assert.equal(await ink(), "rgb(245, 247, 251)");
+  noErrors(errors);
+});
+
+test("the Visuals panel, the track menu and messages fade out, out of reach at once, and can come back midway", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page);
+  const state = (sel) =>
+    inPlayer(page, (root, _h, s) => {
+      const node = root.querySelector(s);
+      return { hidden: node.hidden, inert: node.inert, opacity: Number(getComputedStyle(node).opacity) };
+    }, sel);
+  const toggle = () => inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
+  await toggle();
+  await page.waitForTimeout(450);
+  await toggle();
+  await page.waitForTimeout(60);
+  const leaving = await state(".editor");
+  assert.ok(!leaving.hidden && leaving.inert && leaving.opacity > 0 && leaving.opacity < 1, JSON.stringify(leaving));
+  assert.equal(await inPlayer(page, (root) => root.activeElement.getAttribute("aria-controls")), "scx-visuals");
+  await toggle();
+  await page.waitForTimeout(400);
+  assert.deepEqual(await state(".editor"), { hidden: false, inert: false, opacity: 1 }, "reopened midway, it stays");
+  await toggle();
+  await until(page, (root) => root.querySelector(".editor").hidden && !root.querySelector(".editor").getAnimations().length);
+
+  await inPlayer(page, (root) => root.querySelector(".queue-more").click());
+  await page.waitForTimeout(250);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(50);
+  const menu = await state(".menu");
+  assert.ok(!menu.hidden && menu.inert && menu.opacity < 1, JSON.stringify(menu));
+  await inPlayer(page, (root) => [...root.querySelectorAll(".queue-more")][1].click());
+  await page.waitForTimeout(300);
+  assert.deepEqual(await state(".menu"), { hidden: false, inert: false, opacity: 1 }, "opened for another row midway, it stays");
+  await page.keyboard.press("Escape");
+  await until(page, (root) => root.querySelector(".menu").hidden);
+  noErrors(errors);
+});
+
+test("a clock given another place fades over while the title glides, and leaves nothing behind", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "bar" } });
+  await openPlayer(page, 1);
+  await page.waitForTimeout(1000);
+  const titleTop = () => inPlayer(page, (root) => root.querySelector(".title").getBoundingClientRect().top);
+  const before = await titleTop();
+  await change(page, { playerClockPosition: "title" });
+  await until(page, (root) => root.querySelector(".clock-copy"));
+  const start = await titleTop();
+  assert.equal(await clockWhere(page), "meta");
+  await until(page, (root) => !root.querySelector(".clock-copy"));
+  await page.waitForTimeout(500);
+  const end = await titleTop();
+  assert.ok(Math.abs(end - before) > 10, "the title makes room");
+  assert.ok(Math.abs(start - end) > 2, `it is on its way: ${before} ${start} ${end}`);
+  // Quick changes settle on the last one.
+  for (const playerClockPosition of ["bar", "title", "idle", "title"]) {
+    await change(page, { playerClockPosition });
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(700);
+  assert.equal(await clockWhere(page), "meta");
+  assert.equal(await titleTop(), end);
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".clock-copy").length), 0);
+  noErrors(errors);
+});
+
+test("opening, closing and swapping queue and lyrics quickly never leaves a panel stuck or makes the stage jump", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 1);
+  await page.waitForTimeout(1000);
+  const run = await inPlayer(page, async (root) => {
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const press = (name) => root.querySelector(`.${name}-toggle`).click();
+    const art = root.querySelector(".art-wrap");
+    let watching = true;
+    let jump = 0;
+    let last = art.getBoundingClientRect().top;
+    let lastAt = performance.now();
+    (async () => {
+      while (watching) {
+        await new Promise(requestAnimationFrame);
+        const now = art.getBoundingClientRect().top;
+        const at = performance.now();
+        // px a frame of 16 ms; a slow frame may cover more ground
+        jump = Math.max(jump, Math.abs(now - last) / Math.max(1, (at - lastAt) / 16));
+        last = now;
+        lastAt = at;
+      }
+    })();
+    for (const [name, ms] of [["queue", 90], ["queue", 60], ["queue", 120], ["lyrics", 80], ["queue", 50], ["lyrics", 70], ["lyrics", 90], ["queue", 60], ["queue", 1000]]) {
+      press(name);
+      await wait(ms);
+    }
+    watching = false;
+    const zone = (sel) => {
+      const node = root.querySelector(sel);
+      return { hidden: node.hidden, leaving: node.classList.contains("leaving"), inert: Boolean(node.inert), style: node.getAttribute("style") || "" };
+    };
+    return { jump, queue: zone(".queue-zone"), lyrics: zone(".lyrics-zone"), player: root.querySelector(".player").className, resting: art.getBoundingClientRect().top };
+  });
+  const away = { hidden: true, leaving: false, inert: false, style: "" };
+  assert.deepEqual([run.queue, run.lyrics], [away, away], JSON.stringify(run));
+  assert.doesNotMatch(run.player, /queue-on|lyrics-on/);
+  t.diagnostic(`largest step ${run.jump}px a frame`);
+  assert.ok(run.jump < 90, `largest step ${run.jump}px`);
+  noErrors(errors);
+});
+
+const pickInPanel = (page, name, value) =>
+  inPlayer(page, (root, _h, [n, v]) => root.querySelector(`input[name="${n}"][value="${v}"]`).click(), [name, value]);
+
+test("after a colour drag, or just opening the popup, switching Colors still eases", async (t) => {
+  const settings = { ...BASE, theme: "custom", customPalette: PALETTE, playerColors: "cover", playerBackground: "clear", playerMotion: "none" };
+  const { page, errors } = await setup(t, { settings });
+  await openPlayer(page, 0);
+  await openVisuals(page);
+  await page.waitForTimeout(500);
+  const eases = async (value) => {
+    const watching = watchColors(page, 700);
+    await pickInPanel(page, "scx-colors", value);
+    return new Set((await watching).map((one) => one.ground)).size;
+  };
+  const live = (palette) => page.evaluate((s) => window.__stub.send({ type: "scx-settings-live", settings: s }), { ...settings, customPalette: palette });
+  await live(PALETTE); // the popup says this when it opens
+  assert.ok((await eases("theme")) > 3, "after the popup opened");
+  await live({ ...PALETTE, background: "#402000" });
+  await change(page, { customPalette: { ...PALETTE, background: "#402000" } });
+  await page.waitForTimeout(700);
+  assert.ok((await eases("cover")) > 3, "after a drag");
+  noErrors(errors);
+});
+
+test("another background chosen while the colours ease doesn't leave the motion between two colours", async (t) => {
+  const settings = { ...BASE, theme: "frost", playerColors: "cover", playerBackground: "glow", playerMotion: "contours" };
+  const { page, errors } = await setup(t, { settings });
+  await openPlayer(page, 0);
+  await openVisuals(page);
+  await until(page, (root) => root.querySelector(".editor").style.getPropertyValue("--c"));
+  await page.waitForTimeout(300);
+  const color = async () => JSON.stringify((await debug(page)).session.visuals.motionColor);
+  await pickInPanel(page, "scx-colors", "theme");
+  await page.waitForTimeout(700);
+  const wanted = await color();
+  await pickInPanel(page, "scx-colors", "cover");
+  await page.waitForTimeout(700);
+  assert.notEqual(await color(), wanted);
+  await pickInPanel(page, "scx-colors", "theme");
+  await page.waitForTimeout(250);
+  await pickInPanel(page, "scx-bg", "horizon");
+  await page.waitForTimeout(700);
+  assert.equal(await color(), wanted);
+  noErrors(errors);
+});
+
+test("with reduced motion the panel and the clock change at once", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "bar" }, reducedMotion: "reduce" });
+  await openPlayer(page, 1);
+  await openVisuals(page);
+  await openVisuals(page);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".editor").hidden), true);
+  await pickInPanel(page, "scx-playerClockPosition", "title");
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".clock-copy").length), 0);
+  assert.equal(await clockWhere(page), "meta");
   noErrors(errors);
 });
