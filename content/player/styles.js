@@ -357,13 +357,14 @@
   opacity: 0;
   background: color-mix(in srgb, var(--paper) 74%, transparent);
 }
-.art-wrap:hover .cover, .cover:has(:focus-visible) { opacity: 1; transition-duration: .18s; }
+.art .cover { transition: opacity .35s ease; }
+.art-wrap:hover .cover, .cover:has(:focus-visible) { opacity: 1; transition-duration: .25s; }
 @media (hover: none) { .cover { opacity: 1; } }
-/* The buttons grow in one after another. */
-.cover .btn { scale: .7; transition: background-color .15s ease, opacity .15s ease, transform .15s ease, scale .3s var(--enter); }
-.art-wrap:hover .cover .btn, .cover:has(:focus-visible) .btn { scale: 1; }
-.cover .btn:nth-child(2) { transition-delay: 0s, 0s, 0s, .03s; }
-.cover .btn:nth-child(3) { transition-delay: 0s, 0s, 0s, .06s; }
+/* The buttons grow in together. Leaving, they only fade: their size goes back once out of sight. */
+/* A layer of its own, always: made only for the animation, it is dropped at the end, and Chrome
+   redraws the icon on another part of the pixel grid, which shows as a jump. */
+.cover .btn { will-change: transform; scale: .8; transition: background-color .15s ease, opacity .15s ease, transform .15s ease, scale 0s .35s; }
+.art-wrap:hover .cover .btn, .cover:has(:focus-visible) .btn { scale: 1; transition: background-color .15s ease, opacity .15s ease, transform .15s ease, scale .45s var(--enter); }
 @media (hover: none) { .cover .btn { scale: 1; } }
 /* A ring leaves the heart as a track is liked (view.js). */
 .btn.like::after { content: ""; position: absolute; inset: 4px; border: 2px solid currentColor; border-radius: 50%; opacity: 0; pointer-events: none; }
@@ -530,6 +531,9 @@ button, .btn {
 }
 .btn.play svg { width: 26px; height: 26px; }
 .btn.play:hover:not(:disabled) { background: var(--ink); transform: scale(1.04); }
+/* A press shows at once, also over the hover above; letting go eases back. */
+.btn.play:active:not(:disabled) { transform: scale(.92); }
+.btn:active:not(:disabled), .art-wrap:hover .cover .btn:active:not(:disabled) { transition-duration: .06s; }
 .btn.like[aria-pressed="true"] { color: var(--accent); }
 .btn.lyrics-toggle { margin-left: auto; }
 .btn.queue-toggle { margin-left: 8px; }
