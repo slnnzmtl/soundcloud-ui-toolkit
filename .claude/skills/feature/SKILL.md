@@ -1,7 +1,6 @@
 ---
 name: feature
 description: New behaviour or a roadmap item, from agreed criteria and design to merged PR.
-disable-model-invocation: true
 argument-hint: the feature, or its name in ROADMAP.md
 ---
 
