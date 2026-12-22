@@ -988,7 +988,7 @@ test("ScxSettings export matches content + popup usage", () => {
       "THEME_GROUPS",
       "THEMES",
       "applyCustomThemeVariables",
-      "averageRgbFromCoverPixels",
+      "coverColorFromPixels",
       "applyDocumentFont",
       "applyDocumentHero",
       "applyDocumentRadius",
@@ -1707,7 +1707,7 @@ test("themes.css tints waveform and progress bar via hero waveform classes", () 
   );
 });
 
-test("averageRgbFromCoverPixels prefers saturated pixels over neutrals", () => {
+test("coverColorFromPixels prefers saturated pixels over neutrals", () => {
   const { ScxSettings } = loadScxSettings();
   const size = 4;
   const data = new Uint8ClampedArray(size * size * 4);
@@ -1720,7 +1720,7 @@ test("averageRgbFromCoverPixels prefers saturated pixels over neutrals", () => {
   data[0] = 40;
   data[1] = 80;
   data[2] = 200;
-  const rgb = ScxSettings.averageRgbFromCoverPixels({
+  const rgb = ScxSettings.coverColorFromPixels({
     data,
     width: size,
     height: size,
@@ -1729,6 +1729,44 @@ test("averageRgbFromCoverPixels prefers saturated pixels over neutrals", () => {
   assert.equal(rgb.r, 40);
   assert.equal(rgb.g, 80);
   assert.equal(rgb.b, 200);
+});
+
+/** A cover made of [r, g, b, pixel count] blocks. */
+function coverOf(...blocks) {
+  const pixels = blocks.flatMap(([r, g, b, count]) => Array.from({ length: count }, () => [r, g, b, 255]));
+  return { data: new Uint8ClampedArray(pixels.flat()), width: pixels.length, height: 1 };
+}
+
+test("coverColorFromPixels takes the strongest colour family, not a mix of them all", () => {
+  const { coverColorFromPixels } = loadScxSettings().ScxSettings;
+  const near = (cover, want) => {
+    const { r, g, b } = coverColorFromPixels(cover);
+    want.forEach((value, i) => assert.ok(Math.abs([r, g, b][i] - value) <= 3, `${[r, g, b]} for ${want}`));
+  };
+  // Blue sky over yellow sand; their mean is grey.
+  near(coverOf([60, 140, 220, 300], [210, 180, 90, 276]), [60, 140, 220]);
+  // Shades of one family count together against a single larger block of another.
+  near(coverOf([200, 30, 30, 200], [200, 60, 30, 200], [30, 160, 60, 176]), [200, 45, 30]);
+  // Red sits on both ends of the hue circle.
+  near(coverOf([220, 20, 30, 150], [220, 30, 20, 150], [40, 90, 200, 200]), [220, 25, 25]);
+  // A small strong colour on a neutral ground is the cover's colour.
+  near(coverOf([240, 240, 240, 500], [220, 20, 60, 76]), [220, 20, 60]);
+});
+
+test("coverColorFromPixels leaves a grey cover grey, whatever specks it has", () => {
+  const { coverColorFromPixels } = loadScxSettings().ScxSettings;
+  const spread = ({ r, g, b }) => Math.max(r, g, b) - Math.min(r, g, b);
+  assert.deepEqual({ ...coverColorFromPixels(coverOf([90, 90, 90, 576])) }, { r: 90, g: 90, b: 90 });
+  assert.ok(spread(coverColorFromPixels(coverOf([90, 90, 90, 566], [230, 20, 20, 10]))) < 18);
+  assert.deepEqual({ ...coverColorFromPixels(coverOf([0, 0, 0, 576])) }, { r: 0, g: 0, b: 0 });
+  assert.equal(coverColorFromPixels({ data: new Uint8ClampedArray(64) }), null, "fully transparent");
+  assert.equal(coverColorFromPixels(null), null);
+});
+
+test("the background worker works out cover colours with the same code", () => {
+  const body = (file) =>
+    fs.readFileSync(path.join(ROOT, file), "utf8").match(/^( *)function coverColorFromPixels[\s\S]*?\n\1}\n/m)[0].replace(/^ +/gm, "");
+  assert.equal(body("background.js"), body("shared/settings/apply.js"));
 });
 
 test("sanitizeHeroBackgroundStyle accepts cover", () => {

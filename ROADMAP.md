@@ -40,7 +40,7 @@ Other gaps:
 |---|---|---|---|
 | **1.6.2** | Correctness | Publish 1.6.1 to the store first. Then: theme contrast fixes with a regression test, lyric whitespace between timed parts, live fullscreen volume (plus wheel), safer queue Clear, neutral-cover glow fix | None |
 | **1.6.3** | Player feel | Seek hover-time tooltip and Shift fine-seek, lyrics timing offset (session-only), "keep controls visible" toggle, audio-reactive / ambient status line | None |
-| **1.7** | Share and polish | Preset export/import codes, "update preset", dominant-hue cover colour, LRC import, sleep timer and stop-after-track (merged), one new layout (Lyrics-first) | None; no new data or permissions |
+| **1.7** | Share and polish | Preset export/import codes, "update preset", dominant-hue cover colour (merged), LRC import, sleep timer and stop-after-track (merged), one new layout (Lyrics-first) | None; no new data or permissions |
 | **1.8** | Mini player | Document Picture-in-Picture with Minimal and Artwork layouts; lyrics layout if cheap | One-day spike on PiP from the content script |
 | **1.9** | Your data, locally | Opt-in local store, resume for long tracks, timestamp bookmarks with notes, "bookmark now" shortcut, per-track lyrics offset, delete-all | Privacy policy and store disclosure rewrite |
 | **2.0** | Mix Mode | Auto-offer on long tracks, cue list in the player, tracklist parsed from the description, search links for unknown IDs, wanted list, real waveform | Spike: can track description and waveform be fetched reliably |
@@ -67,7 +67,7 @@ Fix notes:
 - Clear: show the track count on the button and ask for confirmation when undo
   is unavailable.
 - Cover colour: 1.6.2 only stops neutral covers turning red (stay grey or use
-  the theme accent). Picking the dominant hue instead of the mean is 1.7. A
+  the theme accent). Picking the dominant hue instead of the mean came with 1.7. A
   five-colour palette is not planned; nothing would consume it.
 
 ### Open spikes

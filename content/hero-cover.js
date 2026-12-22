@@ -1,7 +1,7 @@
 (function () {
   const {
     HERO_COVER_CSS_VAR,
-    averageRgbFromCoverPixels,
+    coverColorFromPixels,
   } = ScxSettings;
 
   const FRAME_PAINT_DELAYS_MS = [0, 50, 150, 400, 800, 1600, 3200];
@@ -244,7 +244,7 @@
         COVER_SAMPLE_SIZE,
         COVER_SAMPLE_SIZE
       );
-      return averageRgbFromCoverPixels(imageData);
+      return coverColorFromPixels(imageData);
     } catch {
       return null;
     }

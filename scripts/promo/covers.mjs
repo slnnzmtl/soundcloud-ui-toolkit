@@ -1,4 +1,4 @@
-// Draws the invented covers and works out the average colour of each one with
+// Draws the invented covers and works out the colour of each one with
 // the extension's own function, the way the background worker would.
 // Output: dist/promo/covers.json
 import path from "node:path";
@@ -121,7 +121,7 @@ async function averageColor(source) {
   canvas.width = canvas.height = 24;
   const context = canvas.getContext("2d");
   context.drawImage(image, 0, 0, 24, 24);
-  const rgb = window.ScxSettings.averageRgbFromCoverPixels(context.getImageData(0, 0, 24, 24));
+  const rgb = window.ScxSettings.coverColorFromPixels(context.getImageData(0, 0, 24, 24));
   return Array.isArray(rgb) ? rgb : [rgb.r, rgb.g, rgb.b];
 }
 
