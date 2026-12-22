@@ -956,6 +956,8 @@ test("ScxSettings export matches content + popup usage", () => {
       "MAX_CUSTOM_PRESETS",
       "CUSTOM_PRESET_LABEL_MAX_LENGTH",
       "createCustomPreset",
+      "presetToCode",
+      "presetFromCode",
       "findCatalogTheme",
       "findCustomPreset",
       "isCustomThemeId",
@@ -1767,6 +1769,36 @@ test("the background worker works out cover colours with the same code", () => {
   const body = (file) =>
     fs.readFileSync(path.join(ROOT, file), "utf8").match(/^( *)function coverColorFromPixels[\s\S]*?\n\1}\n/m)[0].replace(/^ +/gm, "");
   assert.equal(body("background.js"), body("shared/settings/apply.js"));
+});
+
+const SHARED = { background: "#101820", surface: "#1b2733", text: "#f3efe6", accent: "#ff7a59" };
+
+test("a preset code brings back the same colours and name", () => {
+  const { presetToCode, presetFromCode } = loadScxSettings().ScxSettings;
+  // Written out in full: codes people already shared have to keep working.
+  const code = "SCX1-1018201b2733f3efe6ff7a59-7b44-Night drive";
+  assert.equal(presetToCode({ id: "c_1", label: "Night drive", palette: SHARED }), code);
+  const read = (text) => JSON.parse(JSON.stringify(presetFromCode(text)));
+  assert.deepEqual(read(code), { label: "Night drive", palette: SHARED });
+  assert.deepEqual(read(`  ${code}\n`), { label: "Night drive", palette: SHARED });
+  assert.deepEqual(read(code.toUpperCase().replace("NIGHT DRIVE", "Night drive")), { label: "Night drive", palette: SHARED });
+  const odd = "A-b — ночь 🌙 <b>";
+  assert.equal(read(presetToCode({ label: odd, palette: SHARED })).label, odd);
+  assert.equal(read(code.replace("Night drive", "x".repeat(99))).label.length, 32);
+  assert.equal(read(code.replace("Night drive", "")).label, "");
+  assert.equal(read(code.replace("-Night drive", "")).label, "");
+});
+
+test("a broken preset code reads as nothing", () => {
+  const { presetToCode, presetFromCode } = loadScxSettings().ScxSettings;
+  const code = presetToCode({ label: "Night drive", palette: SHARED });
+  const broken = [
+    "", null, undefined, "hello", "#101820", code.slice(0, 20), code.slice(5), `x${code}`,
+    code.replace("SCX1", "SCX2"), code.replace("1b2733", "1b2734"), code.replace("1b2733", "1b273g"), code.replace("1018", ""),
+  ];
+  for (const text of broken) {
+    assert.equal(presetFromCode(text), null, String(text));
+  }
 });
 
 test("sanitizeHeroBackgroundStyle accepts cover", () => {

@@ -3615,6 +3615,111 @@ test("popup editing a saved preset's colors leaves the preset alone", async (t) 
   noErrors(errors);
 });
 
+const editAccent = async (page, value) => {
+  await page.fill("#custom-hex-accent", value);
+  await page.press("#custom-hex-accent", "Enter");
+  await page.waitForFunction((v) => window.__stub.stores.sync.scxSettings.customPalette?.accent === v, value);
+};
+
+test("popup Update preset saves changed colors to the preset they came from", async (t) => {
+  const customPresets = savedPresets(6);
+  const { page, errors } = await popup(t, { settings: { enabled: true, theme: customPresets[1].id, customPresets } });
+  assert.equal(await page.isVisible("#preset-update"), false);
+  await editAccent(page, "#ff0000");
+  assert.equal(await page.isVisible("#preset-update"), true);
+  assert.match(await page.getAttribute("#preset-update", "title"), /Custom 2/);
+  assert.equal(await page.isDisabled("#custom-save"), true, "no room for a seventh");
+  await page.click("#preset-update");
+  await page.waitForFunction((id) => window.__stub.stores.sync.scxSettings.theme === id, customPresets[1].id);
+  const saved = (await synced(page)).customPresets;
+  assert.deepEqual(saved, customPresets.map((p, i) => (i === 1 ? { ...p, palette: { ...p.palette, accent: "#ff0000" } } : p)));
+  assert.equal(await page.isChecked(`#theme-${customPresets[1].id}`), true);
+  assert.equal(await page.inputValue("#preset-name"), "Custom 2");
+  noErrors(errors);
+});
+
+test("popup offers Update preset again after it was closed, but only for those colors", async (t) => {
+  const customPresets = savedPresets(2);
+  const first = await popup(t, { settings: { enabled: true, theme: customPresets[1].id, customPresets } });
+  await editAccent(first.page, "#ff0000");
+  const { sync, session } = await first.page.evaluate(() => window.__stub.stores);
+  const reopen = (settings) =>
+    popup(t, { settings, init: `Object.assign(window.__stub.stores.session, ${JSON.stringify(session)});` });
+  const again = await reopen(sync.scxSettings);
+  assert.equal(await again.page.isVisible("#preset-update"), true);
+  await again.page.click("#preset-update");
+  await again.page.waitForFunction(() => window.__stub.stores.sync.scxSettings.customPresets[1].palette.accent === "#ff0000");
+  // Custom colors that came from elsewhere, such as another computer.
+  const other = await reopen({ ...sync.scxSettings, customPalette: { ...savedPalette, accent: "#00ff00" } });
+  assert.equal(await other.page.isVisible("#preset-update"), false);
+  assert.equal(await other.page.textContent("#custom-save"), "Save preset");
+  noErrors([...first.errors, ...again.errors, ...other.errors]);
+});
+
+test("popup copies a preset as a code and adds it from one", async (t) => {
+  const customPresets = [{ id: "c_a", label: "Night drive", palette: savedPalette }];
+  const from = await popup(t, { settings: { enabled: true, theme: "c_a", customPresets } });
+  await from.page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => void (window.__copied = text) } });
+  });
+  await from.page.click("#preset-copy");
+  await from.page.waitForFunction(() => document.getElementById("preset-copy").textContent === "Copied");
+  const code = await from.page.evaluate(() => window.__copied);
+  assert.match(code, /^SCX1-[0-9a-f]{24}-[0-9a-f]{4}-Night drive$/);
+  const head = await from.page.$eval(".theme-head", (el) => [el.scrollWidth, el.clientWidth]);
+  assert.ok(head[0] <= head[1], `the heading row holds its buttons ${head}`);
+
+  const { page, errors } = await popup(t, { settings: { enabled: true, theme: "matrix" } });
+  await page.click("#code-toggle");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "code-input");
+  assert.equal(await page.isDisabled("#code-add"), true);
+  await page.fill("#code-input", code);
+  await page.press("#code-input", "Enter");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.customPresets?.length === 1);
+  const { theme, customPresets: added } = await synced(page);
+  assert.equal(added[0].label, "Night drive");
+  assert.deepEqual(added[0].palette, savedPalette);
+  assert.equal(theme, added[0].id);
+  assert.equal(await page.isVisible("#preset-code"), false);
+  assert.equal(await page.inputValue("#preset-name"), "Night drive");
+
+  // The same one again changes nothing.
+  const before = await synced(page);
+  await page.click("#code-toggle");
+  await page.fill("#code-input", code);
+  await page.click("#code-add");
+  await page.waitForFunction(() => /already have/.test(document.getElementById("code-label").textContent));
+  assert.deepEqual(await synced(page), before);
+  noErrors([...errors, ...from.errors]);
+});
+
+test("popup says why a preset code can't be added, and changes nothing", async (t) => {
+  const { page, errors } = await popup(t, { settings: { enabled: true, theme: "matrix", customPresets: savedPresets(5) } });
+  const before = await synced(page);
+  await page.click("#code-toggle");
+  await page.fill("#code-input", "SCX1-1018201b27-Night dr");
+  await page.click("#code-add");
+  assert.match(await page.textContent("#code-label"), /isn't a full preset code/);
+  assert.equal(await page.inputValue("#code-input"), "SCX1-1018201b27-Night dr");
+  await page.press("#code-input", "End");
+  await page.type("#code-input", "x");
+  assert.equal(await page.textContent("#code-label"), "Preset code", "typing clears the message");
+  assert.deepEqual(await synced(page), before);
+  await page.press("#code-input", "Escape");
+  assert.equal(await page.isVisible("#preset-code"), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "code-toggle");
+
+  const full = await popup(t, { settings: { enabled: true, theme: "matrix", customPresets: savedPresets(6) } });
+  await full.page.click("#code-toggle");
+  assert.match(await full.page.textContent("#code-label"), /You have 6 presets/);
+  await full.page.fill("#code-input", "SCX1-anything");
+  assert.match(await full.page.textContent("#code-label"), /You have 6 presets/);
+  assert.equal(await full.page.isDisabled("#code-add"), true);
+  await full.page.click("label:has(#theme-tide)");
+  assert.equal(await full.page.isVisible("#preset-code"), false, "picking a theme closes the field");
+  noErrors([...errors, ...full.errors]);
+});
+
 test("popup fits 800×600 at its fullest: six presets, custom colors, idle opening on", async (t) => {
   const { page, errors } = await popup(t, {
     settings: {

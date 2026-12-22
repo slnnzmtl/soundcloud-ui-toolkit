@@ -37,6 +37,9 @@ it was pinned, and that window’s size, place and state), so the tab can be put
 back even if its page was reloaded or the extension was updated meanwhile. It
 holds no address, title or content of any tab; an entry is removed when its
 tab goes back, and all of them when the browser starts.
+While you change the colours of a saved preset, `chrome.storage.session` (memory
+only, gone when the browser closes) holds that preset's id and the new colours
+(`scxPresetEdit`), so the popup can still offer to update it when reopened.
 These values do not sync and are not personal data.
 
 Standalone player: its on/off switch, whether its queue or its lyrics are shown, and visual

@@ -52,6 +52,8 @@
     '"Lucida Sans Unicode","Lucida Sans","Garuda","Verdana","Tahoma",sans-serif';
   const FONT_IDS = Object.freeze(FONTS.map((font) => font.id));
   const CUSTOM_PRESET_ID_RE = /^c_[a-z0-9]+$/;
+  /** Order of the colours in a preset code; codes already shared rely on it. */
+  const PRESET_CODE_KEYS = ["background", "surface", "text", "accent"];
   const SCX_DERIVED_VAR_NAMES = Object.freeze([
     "--scx-background",
     "--scx-surface",
@@ -575,13 +577,55 @@
     return out;
   }
 
-  function createCustomPreset(palette, existingPresets) {
+  /** Name for a preset: one line, trimmed, at most the length the field takes. */
+  function cleanPresetLabel(value) {
+    return String(value || "")
+      .replace(/[\p{Cc}\s]+/gu, " ")
+      .trim()
+      .slice(0, CUSTOM_PRESET_LABEL_MAX_LENGTH)
+      .trim();
+  }
+
+  /** Four hex digits that catch a mistyped or missing colour (FNV-1a, folded). */
+  function presetColorsCheck(colors) {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < colors.length; i += 1) {
+      hash = Math.imul(hash ^ colors.charCodeAt(i), 0x01000193);
+    }
+    return ((hash >>> 16) ^ (hash & 0xffff)).toString(16).padStart(4, "0");
+  }
+
+  /**
+   * A preset as text to share: SCX1-<background, surface, text, accent>-<check>-<name>.
+   * It holds nothing but the colours and the name.
+   */
+  function presetToCode(preset) {
+    const palette = sanitizeCustomPalette(preset.palette);
+    const colors = PRESET_CODE_KEYS.map((key) => palette[key].slice(1)).join("");
+    return `SCX1-${colors}-${presetColorsCheck(colors)}-${cleanPresetLabel(preset.label)}`;
+  }
+
+  /** @returns {{ label: string, palette: object } | null} null for anything but a whole, unchanged code */
+  function presetFromCode(text) {
+    const match = String(text || "").trim().match(/^SCX1-([0-9a-f]{24})-([0-9a-f]{4})(?:-([\s\S]*))?$/i);
+    const colors = match && match[1].toLowerCase();
+    if (!match || presetColorsCheck(colors) !== match[2].toLowerCase()) {
+      return null;
+    }
+    const palette = {};
+    PRESET_CODE_KEYS.forEach((key, i) => {
+      palette[key] = `#${colors.slice(i * 6, i * 6 + 6)}`;
+    });
+    return { label: cleanPresetLabel(match[3]), palette };
+  }
+
+  function createCustomPreset(palette, existingPresets, label) {
     const presets = sanitizeCustomPresets(existingPresets);
     const usedLabels = new Set(presets.map((preset) => preset.label));
     const id = generateCustomPresetId();
     return {
       id,
-      label: nextCustomPresetLabel(usedLabels),
+      label: cleanPresetLabel(label) || nextCustomPresetLabel(usedLabels),
       palette: sanitizeCustomPalette(palette),
     };
   }
@@ -1239,6 +1283,8 @@
     isCustomThemeId,
     isSavedCustomThemeId,
     createCustomPreset,
+    presetToCode,
+    presetFromCode,
     resolveCustomPalette,
     sanitizeRadius,
     sanitizeFont,

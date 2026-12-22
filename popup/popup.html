@@ -127,20 +127,52 @@
                   spellcheck="false"
                   aria-label="Preset name"
                 />
+                <button type="button" class="btn btn--small" id="preset-copy" aria-live="polite">Copy code</button>
                 <button type="button" class="btn btn--small" id="preset-delete">Delete</button>
               </div>
               <div id="custom-actions" class="theme-head__actions" hidden>
                 <button type="button" class="btn btn--small" id="custom-reset">Reset colors</button>
                 <button type="button" class="btn btn--small" id="custom-save">Save preset</button>
+                <button type="button" class="btn btn--small" id="preset-update" hidden>Update preset</button>
               </div>
             </div>
-            <div
-              id="theme-list"
-              class="theme-list"
-              role="radiogroup"
-              aria-labelledby="appearance-heading"
-            ></div>
+            <div class="theme-grid">
+              <div
+                id="theme-list"
+                class="theme-list"
+                role="radiogroup"
+                aria-labelledby="appearance-heading"
+              ></div>
+              <button
+                type="button"
+                id="code-toggle"
+                class="swatch swatch--code"
+                title="Add a preset from a code"
+                aria-label="Add a preset from a code"
+                aria-expanded="false"
+                aria-controls="preset-code"
+              >
+                <span class="swatch__tile">
+                  <svg class="swatch__pencil" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke-linecap="round" /></svg>
+                </span>
+              </button>
+            </div>
             <div id="custom-theme-panel" class="custom-theme" hidden></div>
+            <form id="preset-code" class="preset-code" hidden>
+              <label id="code-label" class="custom-theme__label" for="code-input" aria-live="polite">Preset code</label>
+              <div class="preset-code__row">
+                <input
+                  id="code-input"
+                  class="preset-code__input"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="SCX1-…"
+                />
+                <button type="submit" class="btn btn--small" id="code-add">Add</button>
+                <button type="button" class="btn btn--small" id="code-cancel">Cancel</button>
+              </div>
+            </form>
           </section>
 
           <div class="type-row">
