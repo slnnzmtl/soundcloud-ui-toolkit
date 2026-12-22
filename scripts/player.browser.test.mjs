@@ -3844,3 +3844,39 @@ test("with the clock above the title, the column moves down to centre on the cov
   assert.equal((await look()).shift, "none");
   noErrors(errors);
 });
+
+test("the cover's buttons arrive together, fade out at full size, and play gives under a press", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  const look = () =>
+    inPlayer(page, (root) => ({
+      opacity: Number(getComputedStyle(root.querySelector(".cover")).opacity),
+      scales: [...root.querySelectorAll(".cover .btn")].map((btn) => Number(getComputedStyle(btn).scale)),
+      press: new DOMMatrix(getComputedStyle(root.querySelector(".btn.play")).transform).a,
+    }));
+  const timing = () =>
+    inPlayer(page, (root) => new Set([...root.querySelectorAll(".cover .btn")].map((btn) => getComputedStyle(btn).transitionDelay)).size);
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(500);
+  assert.equal((await look()).opacity, 0);
+  assert.equal(await timing(), 1, "one delay for all: no stagger");
+  assert.ok(
+    await inPlayer(page, (root) => [...root.querySelectorAll(".cover .btn")].every((btn) => getComputedStyle(btn).willChange === "transform")),
+    "layers that stay: nothing is redrawn as an animation ends"
+  );
+  const box = await page.locator(".btn.play").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(700);
+  let now = await look();
+  assert.equal(now.opacity, 1);
+  assert.ok(now.scales.every((scale) => scale === 1), JSON.stringify(now));
+  assert.ok(now.press > 1, "hover lifts it");
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  now = await look();
+  assert.ok(now.press < 0.95, `pressed: ${now.press}`);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  assert.ok((await look()).press > 1);
+  noErrors(errors);
+});
