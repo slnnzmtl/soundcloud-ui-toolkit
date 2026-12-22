@@ -29,6 +29,59 @@ html.scx-enabled div.MuiCardContent-root .MuiListItem-gutters > div {
   initial-value: transparent;
 }
 
+/* The standalone player's colours (content/player/styles.js). Registered here,
+ * because a shadow tree can't: only a registered colour can ease. */
+@property --scx-now-ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --scx-now-muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --scx-now-faint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --scx-now-paper {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --scx-now-focus {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --scx-now-scrim {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --scx-now-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --scx-now-surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --scx-now-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --scx-now-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
 html.scx-enabled.scx-hero-bg-accent,
 html.scx-enabled.scx-hero-bg-text,
 html.scx-enabled.scx-hero-bg-cover,
@@ -816,4 +869,53 @@ html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume:focus-visib
   html.scx-enabled:where(.scx-enhanced-bar).scx-player .scx-bar-volume__knob {
     transition: none;
   }
+}
+
+/* Easing a settings change — html[data-scx-easing] while it runs
+ * (content/page-ease.js). Not tied to .scx-enabled: switching off eases too. */
+html[data-scx-easing]::view-transition-old(*),
+html[data-scx-easing]::view-transition-new(*) {
+  animation-duration: 0.3s;
+  animation-timing-function: ease;
+}
+
+html[data-scx-easing]::view-transition-group(*) {
+  animation-duration: 0.35s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Blocks that hold text keep their size and are uncovered or cut off, where
+ * scaling would stretch the letters. Artwork may scale. */
+html[data-scx-easing]::view-transition-image-pair(scx-header),
+html[data-scx-easing]::view-transition-image-pair(scx-header-left),
+html[data-scx-easing]::view-transition-image-pair(scx-header-middle),
+html[data-scx-easing]::view-transition-image-pair(scx-header-right),
+html[data-scx-easing]::view-transition-image-pair(scx-hero),
+html[data-scx-easing]::view-transition-image-pair(scx-main),
+html[data-scx-easing]::view-transition-image-pair(scx-side),
+html[data-scx-easing]::view-transition-image-pair(scx-bar),
+html[data-scx-easing]::view-transition-image-pair(scx-queue) {
+  overflow: clip;
+}
+
+html[data-scx-easing]::view-transition-old(scx-header),
+html[data-scx-easing]::view-transition-old(scx-header-left),
+html[data-scx-easing]::view-transition-old(scx-header-middle),
+html[data-scx-easing]::view-transition-old(scx-header-right),
+html[data-scx-easing]::view-transition-old(scx-hero),
+html[data-scx-easing]::view-transition-old(scx-main),
+html[data-scx-easing]::view-transition-old(scx-side),
+html[data-scx-easing]::view-transition-old(scx-bar),
+html[data-scx-easing]::view-transition-old(scx-queue),
+html[data-scx-easing]::view-transition-new(scx-header),
+html[data-scx-easing]::view-transition-new(scx-header-left),
+html[data-scx-easing]::view-transition-new(scx-header-middle),
+html[data-scx-easing]::view-transition-new(scx-header-right),
+html[data-scx-easing]::view-transition-new(scx-hero),
+html[data-scx-easing]::view-transition-new(scx-main),
+html[data-scx-easing]::view-transition-new(scx-side),
+html[data-scx-easing]::view-transition-new(scx-bar),
+html[data-scx-easing]::view-transition-new(scx-queue) {
+  inline-size: auto;
+  block-size: auto;
 }

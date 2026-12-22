@@ -25,6 +25,8 @@
   const REST_SEC = 0.9;
   const MOTION_OUT_MS = 250;
   const MOTION_IN_MS = 500;
+  /** A little longer than --tint in styles.js. */
+  const TINT_MS = 450;
   /**
    * Drift's pools of light: three wide ones far away, three smaller ones nearer.
    * Size in vmax; x and y are [centre, reach] in % of the window; seconds are one
@@ -267,11 +269,12 @@
     }
 
     function themeColors() {
+      // Where the colours are going, not where their easing is now.
       const style = view.getComputedStyle(env.player);
-      const bg = parseCssColor(style.getPropertyValue("--p-bg")) || { r: 17, g: 17, b: 17 };
-      const text = parseCssColor(style.getPropertyValue("--p-text")) || { r: 242, g: 242, b: 242 };
+      const bg = parseCssColor(style.getPropertyValue("--to-bg")) || { r: 17, g: 17, b: 17 };
+      const text = parseCssColor(style.getPropertyValue("--to-text")) || { r: 242, g: 242, b: 242 };
       return {
-        accent: parseCssColor(style.getPropertyValue("--p-accent")) || accentRgb(),
+        accent: parseCssColor(style.getPropertyValue("--to-accent")) || accentRgb(),
         bg,
         text,
         light: luminance(bg) > luminance(text),
@@ -483,7 +486,6 @@
       if (themed) {
         env.host.setAttribute("data-ink", "theme");
       }
-      env.layers.style.setProperty("--scrim", themed ? "var(--p-bg)" : "#000");
       // Dimming 0–100% → overlay 0–0.82.
       scrim.style.setProperty("--dim", String(Math.round(state.dim * 0.82) / 100));
       let reference = null;
@@ -588,8 +590,71 @@
       frames.forEach((next, i) => driftAnimations[i].effect.setKeyframes(next));
     }
 
+    let driftPaint = []; // the colours the pools have now
+
     function recolorDrift() {
-      driftColors().forEach((rgb, i) => pools[i].style.setProperty("--c", triplet(rgb)));
+      paintDrift(driftColors());
+    }
+
+    function paintDrift(next) {
+      driftPaint = next;
+      next.forEach((rgb, i) => pools[i].style.setProperty("--c", triplet(rgb)));
+    }
+
+    // The motion's colours are drawn by script, so script eases them, in step
+    // with --tint in styles.js.
+    let tinting = 0; // timer: the colours are on their way
+    let tintFrame = 0;
+
+    /** The colours about to be applied replace others: let them ease. */
+    function tint() {
+      endTint();
+      if (state.reduced || !state.visible || !painted || still) {
+        return;
+      }
+      env.player.classList.add("tinting");
+      tinting = view.setTimeout(endTint, TINT_MS);
+    }
+
+    function endTint() {
+      view.clearTimeout(tinting);
+      view.cancelAnimationFrame(tintFrame);
+      tinting = 0;
+      tintFrame = 0;
+      env.player.classList.remove("tinting");
+    }
+
+    /** Hidden or reduced midway: the colours are simply there. */
+    function settleTint() {
+      if (tinting && (state.reduced || !state.visible)) {
+        endTint();
+        recolorDrift();
+        recolorFrames();
+      }
+    }
+
+    function easeMotionColors() {
+      const drift = { from: driftPaint, to: driftColors() };
+      const painter = winamp;
+      const lines = painter ? { from: winampPaint, to: winampColors() } : null;
+      const start = view.performance.now();
+      const step = () => {
+        const t = Math.min(1, (view.performance.now() - start) / (TINT_MS - 50));
+        const at = t * t * (3 - 2 * t);
+        paintDrift(drift.to.map((rgb, i) => mix(drift.from[i] || rgb, rgb, at)));
+        if (painter && painter === winamp) {
+          const { from, to } = lines;
+          paintFrames({
+            main: mix(from.main, to.main, at),
+            second: mix(from.second, to.second, at),
+            near: mix(from.near, to.near, at),
+            pale: at < 0.5 ? from.pale : to.pale,
+          });
+        }
+        tintFrame = t < 1 ? view.requestAnimationFrame(step) : 0;
+      };
+      view.cancelAnimationFrame(tintFrame);
+      step();
     }
 
     /** Freezes the pools; the returned function lets go of them. */
@@ -739,11 +804,15 @@
 
     function recolorFrames() {
       if (winamp) {
-        winampPaint = winampColors();
-        winamp.recolor(winampPaint);
-        if (!frames.raf) {
-          winamp.draw(0);
-        }
+        paintFrames(winampColors());
+      }
+    }
+
+    function paintFrames(colors) {
+      winampPaint = colors;
+      winamp.recolor(colors);
+      if (!frames.raf) {
+        winamp.draw(0);
       }
     }
 
@@ -811,6 +880,8 @@
     }
 
     let paintedTheme = "";
+    let painted = false;
+    let still = false;
 
     function themeKey() {
       return state.colors === "theme" ? JSON.stringify(themeColors()) : "";
@@ -819,6 +890,7 @@
     /** The toolkit theme may have changed: repaint if its colours are in use. */
     function refreshTheme() {
       if (themeKey() !== paintedTheme) {
+        tint();
         applyBackground(false);
       }
     }
@@ -845,8 +917,27 @@
         imageSlot.classList.remove("on");
       }
       applyContrast();
-      recolorDrift();
-      recolorFrames();
+      if (tinting) {
+        easeMotionColors();
+      } else {
+        recolorDrift();
+        recolorFrames();
+      }
+    }
+
+    /** The first colours just appear: settle them before letting later ones ease. */
+    function letEase() {
+      if (!painted) {
+        void view.getComputedStyle(env.host).color;
+        painted = true;
+        setStill(still);
+      }
+    }
+
+    /** While a colour is dragged the player follows it as it goes, without easing. */
+    function setStill(next) {
+      still = next;
+      env.host.toggleAttribute("data-eased", painted && !still);
     }
 
     function applyMotionLevels() {
@@ -885,11 +976,15 @@
       if (state.intensity !== prevIntensity) {
         applyMotionAmount();
       }
+      if (state.colors !== prevColors) {
+        tint();
+      }
       if (effectiveBackground() !== prevBackground || state.colors !== prevColors) {
         applyBackground(false);
       } else {
         applyContrast();
       }
+      letEase();
     }
 
     function setColor(rgb) {
@@ -898,6 +993,7 @@
         paintLight(false);
       }
       applyContrast();
+      view.cancelAnimationFrame(tintFrame);
       recolorDrift();
       recolorFrames();
     }
@@ -932,11 +1028,13 @@
 
     function setVisible(visible) {
       state.visible = Boolean(visible);
+      settleTint();
       syncRunning();
     }
 
     function setReduced(reduced) {
       state.reduced = Boolean(reduced);
+      settleTint();
       syncRunning();
     }
 
@@ -976,6 +1074,7 @@
         return;
       }
       state.disposed = true;
+      endTint();
       stopDrift()();
       stopFrames();
       stopWinamp()();
@@ -1007,6 +1106,7 @@
       setSettings,
       setColor,
       refreshTheme,
+      setStill,
       setArt,
       setImage,
       setPlaying,

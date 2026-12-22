@@ -113,6 +113,64 @@
     return { leave, travel, end, isLeaving: () => Boolean(leaving) };
   }
 
+  /**
+   * How a small panel over the player leaves: out of reach at once, then it
+   * fades. Its entrance is a CSS animation, which plays when it is shown.
+   * @param {HTMLElement} node hidden while it is away
+   * @param {Keyframe} away what it fades to
+   * @param {() => void} [onGone]
+   */
+  function vanishing(node, away, onGone) {
+    let leaving = null;
+
+    function gone() {
+      const anim = leaving;
+      leaving = null;
+      node.hidden = true;
+      node.inert = false;
+      if (anim) {
+        anim.cancel();
+      }
+      if (onGone) {
+        onGone();
+      }
+    }
+
+    return {
+      hide(animate) {
+        if (node.hidden || leaving) {
+          return;
+        }
+        if (!animate) {
+          gone();
+          return;
+        }
+        node.inert = true;
+        leaving = node.animate(away, { duration: 180, easing: "ease-in", fill: "forwards" });
+        leaving.onfinish = gone;
+      },
+      /** @param {boolean} [anew] enters from the start, for a panel that opens elsewhere */
+      show(anew) {
+        node.inert = false;
+        node.hidden = false;
+        if (!leaving) {
+          return;
+        }
+        const anim = leaving;
+        leaving = null;
+        if (anew) {
+          anim.cancel();
+          node.hidden = true;
+          void node.offsetWidth; // hidden for a moment, so the entrance replays
+          node.hidden = false;
+          return;
+        }
+        anim.onfinish = () => anim.cancel();
+        anim.reverse(); // back from where it had got to
+      },
+    };
+  }
+
   const EMPTY = Object.freeze({ ready: false, total: 0, base: 0, first: 0, rows: [] });
 
   /**
@@ -218,6 +276,7 @@
     ]);
     const node = el(doc, "div", { className: "queue-zone", hidden: true }, [panel]);
     const menu = el(doc, "div", { className: "menu", role: "menu", hidden: true });
+    const menuFade = NS.vanishing(menu, { opacity: 0, transform: "translateY(-6px) scale(.97)" });
 
     // --- Rows ------------------------------------------------------------------
 
@@ -1162,7 +1221,7 @@
       like.text.textContent = item.row.liked ? "Unlike" : "Like";
       like.button.classList.toggle("on", item.row.liked);
       menu.setAttribute("aria-label", `Actions for ${item.row.title}`);
-      menu.hidden = false;
+      menuFade.show(true);
 
       const box = player.getBoundingClientRect();
       const { offsetWidth: w, offsetHeight: h } = menu;
@@ -1196,7 +1255,7 @@
         menuOpener.focus({ preventScroll: true });
       }
       menuOpener = null;
-      menu.hidden = true;
+      menuFade.hide(!player.classList.contains("reduced"));
       options.onMenuChange();
       return true;
     }
@@ -1320,6 +1379,7 @@
   }
 
   NS.panelMotion = panelMotion;
+  NS.vanishing = vanishing;
   NS.createQueuePanel = createQueuePanel;
   NS.locateActive = locateActive;
 })(typeof globalThis !== "undefined" ? globalThis : self);

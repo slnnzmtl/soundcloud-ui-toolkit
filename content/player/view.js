@@ -430,6 +430,10 @@
     );
     artist.id = "scx-player-artist";
     root.append(style, player);
+    const editorFade = NS.vanishing(editor.node, { opacity: 0, transform: "translateY(-10px) scale(.95)" });
+    const noticeFade = NS.vanishing(notice, { opacity: 0 }, () => {
+      notice.textContent = "";
+    });
 
     // --- Queue -----------------------------------------------------------------
     const queue = NS.createQueuePanel({
@@ -1344,12 +1348,14 @@
       if (clock && Object.keys(next).every((key) => next[key] === clock[key])) {
         return; // an echo of our own save, or another setting changed
       }
+      const first = !clock;
       clock = { ...next };
       const on = clock.playerClock;
       const inTitle = on && clock.playerClockPosition === "title";
+      const home = inTitle ? meta : top;
+      const arrive = !first && moves() && (clockBtn.hidden === on || (on && clockBtn.parentNode !== home)) ? leaveClock() : null;
       clockBtn.hidden = !on;
       clockBtn.classList.toggle("in-title", inTitle);
-      const home = inTitle ? meta : top;
       if (clockBtn.parentNode !== home) {
         home.insertBefore(clockBtn, inTitle ? meta.firstChild : top.lastChild);
       }
@@ -1357,6 +1363,60 @@
       player.classList.toggle("clock-idle", on && clock.playerClockPosition === "idle");
       renderClockEditor();
       renderClock();
+      if (arrive) {
+        arrive();
+      }
+    }
+
+    let clockAnimations = [];
+
+    /**
+     * The clock is about to move, come or go. A copy of it fades out where it
+     * stood; the returned function, called once it has moved, fades the clock
+     * in and lets what it pushed aside glide to its new place.
+     */
+    function leaveClock() {
+      const blocks = [artWrap, ...meta.children].filter((node) => node !== clockBtn);
+      const topOf = (node) => node.getBoundingClientRect().top;
+      const before = blocks.map(topOf);
+      const box = clockBtn.getBoundingClientRect();
+      if (box.width > 0) {
+        fadeClockCopy(box);
+      }
+      for (const anim of clockAnimations) {
+        anim.cancel();
+      }
+      return () => {
+        clockAnimations = [];
+        blocks.forEach((node, i) => {
+          const shift = (before[i] - topOf(node)) / NS.zoomOf(node);
+          if (Math.abs(shift) >= 1 && node.getClientRects().length) {
+            clockAnimations.push(node.animate([{ translate: `0 ${shift}px` }, { translate: "none" }], GLIDE));
+          }
+        });
+        clockAnimations.push(clockBtn.animate([{ opacity: 0 }, {}], { duration: 250, delay: 120, fill: "backwards" }));
+      };
+    }
+
+    function fadeClockCopy(box) {
+      const zoom = NS.zoomOf(clockBtn);
+      const frame = player.getBoundingClientRect();
+      const copy = clockBtn.cloneNode(true);
+      copy.className = "clock-copy";
+      copy.inert = true;
+      copy.setAttribute("aria-hidden", "true");
+      for (const [from, to] of [[clockBtn, copy], [clockBtn.lastChild, copy.lastChild]]) {
+        const look = view.getComputedStyle(from);
+        for (const key of ["fontSize", "fontWeight", "letterSpacing", "lineHeight", "padding", "gap"]) {
+          to.style[key] = look[key];
+        }
+      }
+      copy.style.zoom = String(zoom);
+      copy.style.left = `${(box.left - frame.left) / zoom}px`;
+      copy.style.top = `${(box.top - frame.top) / zoom}px`;
+      player.insertBefore(copy, editor.node);
+      const opacity = view.getComputedStyle(clockBtn).opacity;
+      copy.animate({ opacity: [opacity, 0] }, { duration: 180, easing: "ease-in", fill: "forwards" }).onfinish = () => copy.remove();
     }
 
     /** Choosing Idle shows the large clock for a moment, open panel or not. */
@@ -1400,7 +1460,11 @@
       editorOpen = Boolean(open);
       audioHintWas = null;
       renderAudioHint();
-      editor.node.hidden = !editorOpen;
+      if (editorOpen) {
+        editorFade.show();
+      } else {
+        editorFade.hide(moves());
+      }
       visualsBtn.setAttribute("aria-expanded", String(editorOpen));
       wakeCursor();
       if (editorOpen) {
@@ -1876,12 +1940,11 @@
     // Notices
 
     function showNotice(text, ms) {
+      noticeFade.show();
       notice.textContent = text;
-      notice.hidden = false;
       clearLater(noticeTimer);
       noticeTimer = later(() => {
-        notice.hidden = true;
-        notice.textContent = "";
+        noticeFade.hide(moves());
       }, ms || 4500);
     }
 

@@ -1802,6 +1802,7 @@
       const api = {
         onSnapshot,
         applySettings,
+        setStill: visuals.setStill,
         close,
         showControls: () => ui.noteKeyboard(),
         /** Enters fullscreen quietly; needs a click or key press behind it. */
@@ -1899,8 +1900,16 @@
       disable();
     }
 
+    /** While a theme colour is dragged, the open player follows without easing. */
+    function setStill(next) {
+      if (session) {
+        session.setStill(next);
+      }
+    }
+
     return {
       sync,
+      setStill,
       open: openPlayer,
       close: () => session && session.close("api"),
       destroy,
