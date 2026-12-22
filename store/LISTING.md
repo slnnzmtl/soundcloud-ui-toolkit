@@ -192,6 +192,7 @@ The player and control panel shots use invented tracks and generated artwork.
 
 The dashboard takes the video as a YouTube link: upload the file there first, then paste its URL under “Promo video”.
 The tracks, artwork, lyrics and music are all invented for these assets. The page is SoundCloud’s own markup and styles, saved and filled with those tracks, with the extension’s code running on it.
+To make them again after a UI change, see [`scripts/promo/README.md`](../scripts/promo/README.md).
 
 Screenshots may show enlarged layout/queue; optional color presets are controlled from the popup and default to native SoundCloud colors.
 

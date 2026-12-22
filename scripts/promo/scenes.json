@@ -1,0 +1,14 @@
+{
+  "fps": 60,
+  "end": 46.4,
+  "scenes": {
+    "page": { "from": 0, "to": 7 },
+    "panel": { "from": 7, "to": 14 },
+    "contours": { "from": 14, "to": 20 },
+    "visuals": { "from": 20, "to": 26.4 },
+    "lyrics": { "from": 26, "to": 34.4 },
+    "queue": { "from": 34, "to": 40 },
+    "clock": { "from": 40, "to": 42.4 },
+    "outro": { "from": 42, "to": 47 }
+  }
+}
