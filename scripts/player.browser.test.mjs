@@ -4059,6 +4059,9 @@ test("loading, navigating, a colour drag and what the page can't show never fade
   }
   // The popup saves the drag a moment later.
   await change(page, { customPalette: { ...PALETTE, accent: "#0088ff" } });
+  // A second window hears of a drag only through what is saved.
+  await change(page, { customPalette: { ...PALETTE, accent: "#8800ff" } });
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--scx-accent").trim().toLowerCase() === "#8800ff");
   await change(page, { playerMotion: "scope" });
   await page.waitForTimeout(300);
   assert.deepEqual(await fades(page), []);
@@ -4278,5 +4281,63 @@ test("opening, closing and swapping queue and lyrics quickly never leaves a pane
   assert.doesNotMatch(run.player, /queue-on|lyrics-on/);
   t.diagnostic(`largest step ${run.jump}px a frame`);
   assert.ok(run.jump < 90, `largest step ${run.jump}px`);
+  noErrors(errors);
+});
+
+const pickInPanel = (page, name, value) =>
+  inPlayer(page, (root, _h, [n, v]) => root.querySelector(`input[name="${n}"][value="${v}"]`).click(), [name, value]);
+
+test("after a colour drag, or just opening the popup, switching Colors still eases", async (t) => {
+  const settings = { ...BASE, theme: "custom", customPalette: PALETTE, playerColors: "cover", playerBackground: "clear", playerMotion: "none" };
+  const { page, errors } = await setup(t, { settings });
+  await openPlayer(page, 0);
+  await openVisuals(page);
+  await page.waitForTimeout(500);
+  const eases = async (value) => {
+    const watching = watchColors(page, 700);
+    await pickInPanel(page, "scx-colors", value);
+    return new Set((await watching).map((one) => one.ground)).size;
+  };
+  const live = (palette) => page.evaluate((s) => window.__stub.send({ type: "scx-settings-live", settings: s }), { ...settings, customPalette: palette });
+  await live(PALETTE); // the popup says this when it opens
+  assert.ok((await eases("theme")) > 3, "after the popup opened");
+  await live({ ...PALETTE, background: "#402000" });
+  await change(page, { customPalette: { ...PALETTE, background: "#402000" } });
+  await page.waitForTimeout(700);
+  assert.ok((await eases("cover")) > 3, "after a drag");
+  noErrors(errors);
+});
+
+test("another background chosen while the colours ease doesn't leave the motion between two colours", async (t) => {
+  const settings = { ...BASE, theme: "frost", playerColors: "cover", playerBackground: "glow", playerMotion: "contours" };
+  const { page, errors } = await setup(t, { settings });
+  await openPlayer(page, 0);
+  await openVisuals(page);
+  await until(page, (root) => root.querySelector(".editor").style.getPropertyValue("--c"));
+  await page.waitForTimeout(300);
+  const color = async () => JSON.stringify((await debug(page)).session.visuals.motionColor);
+  await pickInPanel(page, "scx-colors", "theme");
+  await page.waitForTimeout(700);
+  const wanted = await color();
+  await pickInPanel(page, "scx-colors", "cover");
+  await page.waitForTimeout(700);
+  assert.notEqual(await color(), wanted);
+  await pickInPanel(page, "scx-colors", "theme");
+  await page.waitForTimeout(250);
+  await pickInPanel(page, "scx-bg", "horizon");
+  await page.waitForTimeout(700);
+  assert.equal(await color(), wanted);
+  noErrors(errors);
+});
+
+test("with reduced motion the panel and the clock change at once", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerClock: true, playerClockPosition: "bar" }, reducedMotion: "reduce" });
+  await openPlayer(page, 1);
+  await openVisuals(page);
+  await openVisuals(page);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".editor").hidden), true);
+  await pickInPanel(page, "scx-playerClockPosition", "title");
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".clock-copy").length), 0);
+  assert.equal(await clockWhere(page), "meta");
   noErrors(errors);
 });

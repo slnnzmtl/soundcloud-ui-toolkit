@@ -39,8 +39,8 @@
   const FRAME_WAIT_MS = 1000;
   /** A new font's files may hold its fade back this long. */
   const FONT_WAIT_MS = 500;
-  /** For this long after a colour drag, its saved copies still count as the drag. */
-  const DRAG_ECHO_MS = 1000;
+  /** This long after the last step of a colour drag, the open player eases again. */
+  const DRAG_REST_MS = 500;
   /** Every setting that shows on the page itself. */
   const LOOK_KEYS = [
     "fullWidth",
@@ -58,9 +58,10 @@
   let latestSettings = null;
   let paintingRoot = false;
   let framePaintTimer = 0; // in a frame: its own paint, in case the page's never comes
-  let fontPending = 0; // counts font waits, so that only the last one paints
+  let fontTurns = 0;
+  let fontPending = 0; // the font wait that may still paint, 0 for none
   let easeLateFont = false; // the font was changed here, not found on page load
-  let lastDrag = -Infinity;
+  let stillTimer = 0;
 
   function readStyleText() {
     return (
@@ -324,8 +325,20 @@
     return JSON.stringify([LOOK_KEYS.map((key) => settings[key]), palette]);
   }
 
+  /** While a colour is dragged, the open player follows it without easing. */
+  function holdPlayer(dragged) {
+    const player = globalThis.__scxPlayer;
+    clearTimeout(stillTimer);
+    if (player && player.controller) {
+      player.controller.setStill(dragged);
+      if (dragged) {
+        stillTimer = setTimeout(() => player.controller.setStill(false), DRAG_REST_MS);
+      }
+    }
+  }
+
   /** A setting was changed while this page was open: ease to it. */
-  function changeSettings(settings, live) {
+  function changeSettings(settings) {
     const before = latestSettings;
     setLatest(settings);
     if (window !== window.top) {
@@ -336,26 +349,20 @@
       }, FRAME_WAIT_MS);
       return;
     }
-    const { theme, customPalette } = latestSettings;
-    const recolours =
-      theme === "custom" &&
-      isCustomThemeId(before.theme) &&
-      lookOf({ ...before, theme, customPalette }) === lookOf(latestSettings);
-    const now = performance.now();
-    const dragged = recolours && (live || now - lastDrag < DRAG_ECHO_MS);
-    if (dragged && live) {
-      lastDrag = now;
-    }
-    const player = globalThis.__scxPlayer;
-    if (player && player.controller) {
-      player.controller.setStill(dragged);
-    }
     if (lookOf(before) === lookOf(latestSettings)) {
       if (!changeWaiting()) {
         paintLatest();
       }
       return;
     }
+    // Only the custom colours differ: a drag. Another window hears of one only
+    // through what the popup saves on the way, so any such change counts.
+    const { theme, customPalette } = latestSettings;
+    const dragged =
+      theme === "custom" &&
+      isCustomThemeId(before.theme) &&
+      lookOf({ ...before, theme, customPalette }) === lookOf(latestSettings);
+    holdPlayer(dragged);
     // Over the open player the page can't be seen, and the player eases itself.
     if (dragged || playerOpen()) {
       paintLatest();
@@ -368,13 +375,13 @@
     };
     easeLateFont = true;
     const ease = () => globalThis.__scxPageEase.easePage(paintLatest, moves);
-    const font = loadDocumentFont(latestSettings);
+    const font = globalThis.__scxPageEase.isCalm() ? null : loadDocumentFont(latestSettings);
     if (!font) {
       fontPending = 0;
       ease();
       return;
     }
-    const turn = (fontPending = now);
+    const turn = (fontPending = ++fontTurns);
     Promise.race([font, new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS))]).then(() => {
       if (turn === fontPending) {
         fontPending = 0;
@@ -539,7 +546,7 @@
 
   onSettingsChanged((settings) => {
     writePageCache(settings);
-    changeSettings(settings, false);
+    changeSettings(settings);
   });
 
   chrome.runtime.onMessage.addListener((message) => {
@@ -548,7 +555,7 @@
     }
     const settings = mergeWithDefaults(message.settings);
     writePageCache(settings);
-    changeSettings(settings, true);
+    changeSettings(settings);
   });
 
   window.addEventListener("message", (event) => {

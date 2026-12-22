@@ -142,6 +142,8 @@
   global.__scxPageEase = Object.freeze({
     easePage,
     easePageNext,
+    /** Whether changes are instant now: reduced motion, a hidden tab or an old browser. */
+    isCalm: calm,
     /** A change is asked for, and the page still shows the old state. */
     isWaiting: () => waiting > 0,
   });

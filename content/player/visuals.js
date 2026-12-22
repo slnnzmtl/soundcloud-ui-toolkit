@@ -613,7 +613,7 @@
         return;
       }
       env.player.classList.add("tinting");
-      tinting = view.setTimeout(endTint, TINT_MS);
+      tinting = view.setTimeout(finishTint, TINT_MS);
     }
 
     function endTint() {
@@ -627,10 +627,14 @@
     /** Hidden or reduced midway: the colours are simply there. */
     function settleTint() {
       if (tinting && (state.reduced || !state.visible)) {
-        endTint();
-        recolorDrift();
-        recolorFrames();
+        finishTint();
       }
+    }
+
+    function finishTint() {
+      endTint();
+      recolorDrift();
+      recolorFrames();
     }
 
     function easeMotionColors() {
@@ -654,6 +658,9 @@
         tintFrame = t < 1 ? view.requestAnimationFrame(step) : 0;
       };
       view.cancelAnimationFrame(tintFrame);
+      // Also reached midway, by a new background or cover: the way starts anew.
+      view.clearTimeout(tinting);
+      tinting = view.setTimeout(finishTint, TINT_MS);
       step();
     }
 
@@ -937,7 +944,7 @@
     /** While a colour is dragged the player follows it as it goes, without easing. */
     function setStill(next) {
       still = next;
-      env.host.toggleAttribute("data-eased", painted && !still);
+      env.host.toggleAttribute("data-eased", painted && !still && state.visible);
     }
 
     function applyMotionLevels() {
@@ -1028,6 +1035,7 @@
 
     function setVisible(visible) {
       state.visible = Boolean(visible);
+      setStill(still); // a hidden tab doesn't save its easing for later
       settleTint();
       syncRunning();
     }
