@@ -43,9 +43,7 @@ Standalone player: its on/off switch, whether its queue or its lyrics are shown,
 choices (background, motion, speed, intensity and dimming) are stored with the other preferences in
 `chrome.storage.sync`, as is whether it opens on its own when you are idle (and after how
 many minutes). Idle time is measured in the SoundCloud tab, from whether you moved the
-mouse or pressed a key, and, with the optional `idle` permission granted when you turn the
-switch on, by asking Chrome whether the computer had any input at all in that time (Chrome
-answers only active, idle or locked); nothing about that input is kept or sent anywhere. If you choose your own background
+mouse or pressed a key, and from whether its window has the focus; nothing about that is kept or sent anywhere. If you choose your own background
 image in the player's Visuals panel,
 the extension stores a resized JPEG copy (`scxPlayerImage`: image data,
 width, height, format) in `chrome.storage.local` on this device only. The file
@@ -96,7 +94,6 @@ asks for reduced motion, or with the player closed, the sound is not read.
 | `webNavigation`            | Detect when that iframe is created or navigated |
 | `https://soundcloud.com/*` | Apply CSS only on SoundCloud |
 | `https://*.sndcdn.com/*` (optional) | Only if granted for Cover matching: read artwork colours for the hero and the standalone player |
-| `idle` (optional)          | Only if "Open the player when idle" is turned on: ask Chrome whether the computer had any input in the chosen time (active, idle or locked), so the player does not open while you work elsewhere, and closes if you turn out to be there just after it opened |
 
 ## Sharing and sale of data
 

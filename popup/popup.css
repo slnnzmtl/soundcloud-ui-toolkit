@@ -572,26 +572,6 @@ a:focus-visible {
   cursor: pointer;
 }
 
-/* Shown while the optional idle permission is missing. */
-.idle-permission {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--cp-muted);
-}
-
-.idle-permission[hidden] {
-  display: none;
-}
-
-.idle-permission__text {
-  flex: 1;
-  min-width: 0;
-}
-
 .field__select :is(option, optgroup) {
   font-family: system-ui, sans-serif;
 }

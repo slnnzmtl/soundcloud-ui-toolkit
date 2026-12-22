@@ -20,7 +20,7 @@ Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
 ## What’s new in 1.6.5
 
 - Clock in the player: 12 or 24-hour, in the top bar, above the title, or large while the controls are faded
-- Open the player when idle (optional): opens fullscreen on its own after 15 sec to 30 min without input while music plays, not while you work in another window; closes at once if you are still there; works with or without the bar button; the tab moves back on close
+- Open the player when idle (optional): opens fullscreen on its own after 1 to 30 min without input while music plays, only when the SoundCloud window has the focus; closes at once if you are still there; works with or without the bar button; the tab moves back on close
 - The player opens straight in fullscreen with no browser bars; Esc closes it
 - Choose your own background image in the player’s Visuals panel
 - Contours is the motion the player starts with, lit by frequency; it starts empty and clears on pause
@@ -144,7 +144,6 @@ Use these answers in the dashboard Privacy tab.
 | `scripting` | Injects layout/theme CSS/JS into SoundCloud’s same-origin player iframe (`/n/*`) when that frame is created after the parent page loads (SPA navigation). |
 | `webNavigation` | Detects committed/completed navigations and history updates for SoundCloud frames so the player iframe can receive layout and theme styles. |
 | Host: `https://soundcloud.com/*` | Content scripts and injection run only on SoundCloud. |
-| `idle` (optional) | Asked for, without a prompt, when the user turns on "Open the player when idle". Before opening on its own, the player asks whether the computer had any input in the chosen time (active, idle or locked only), so it never opens while the user works in another window or on another desktop; for 5 seconds after opening it asks again, to close if someone is there. Nothing is stored or sent. |
 
 ### Remote code / user data
 
@@ -199,7 +198,7 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Visuals panel background image: choose, replace, remove; picking My image with none saved opens the file chooser
 - [ ] Open the player when idle: opens after the delay only while playing; the tab moves to a bar-less fullscreen window and back to its place (index, pin, group) on close; a window's only tab moves too and returns to a new window of the same size and place
 - [ ] Clicking the launcher opens the player straight in fullscreen with no browser bars and without a visible jump (black until the bars are gone); Esc or leaving fullscreen closes the player, never leaving it in the tab; no fullscreen button; if the browser refuses fullscreen the player fills the tab and a double-click on the background enters it
-- [ ] Open the player when idle, where it must stay closed although the computer is idle: SoundCloud behind another tab; its window minimized; its window completely covered by another; its window on a desktop not in view; on a single screen, its window in sight with another window in front of it (also another program's). Where it opens: its window in front; with a second screen attached, also from a window in sight without the focus
+- [ ] Open the player when idle, where it must stay closed: SoundCloud behind another tab; its window minimized, covered or on a desktop not in view; its window in sight, also on a second screen, while another window or program has the focus; the screen locked. Where it opens: its window focused, also after a click in the address bar; switching back to it after a while starts the whole delay over
 - [ ] Just after the player opened on its own: moving the mouse, a click or a key within 5 seconds closes it (Space does not pause) and it stays closed for the chosen time; left alone it stays; after 5 seconds the first key only shows the controls, the next one acts
 - [ ] Clock: turn it on in the Visuals panel; 12 and 24-hour, each position (top bar, above the title, large while the controls are faded), size; a click on the clock switches the format
 - [ ] With the player opened on its own, reload the page (Cmd/Ctrl+R) in its window: the tab goes back to its original window. Reload the extension instead: the same, with the player still showing in the tab

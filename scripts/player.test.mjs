@@ -710,29 +710,28 @@ test("a tab that can't move into its window, though the window is there, still g
   ]);
 });
 
-test("the worker says whether the tab's window is in front, or behind the browser's own front window", async () => {
-  const { context } = loadTabControl();
-  const own = { id: 7, focused: false, state: "normal", left: 0, top: 100, width: 1150, height: 1100 };
-  const tab = { id: 5, windowId: 7 };
-  const layer = async (...others) => {
-    context.chrome.windows.getAll = async () => [...others];
-    return { ...(await context.windowLayer(tab)) };
+test("the worker says whether the asking tab's window has the focus", async () => {
+  const { context, heard } = loadTabControl();
+  const ask = (sender) =>
+    new Promise((resolve) => heard.message[0]({ type: "scx-window-focus" }, sender, (answer) => resolve({ ...answer })));
+  const sender = { id: context.chrome.runtime.id, tab: { id: 5, windowId: 7 } };
+  const asked = [];
+  let win = { id: 7, focused: true };
+  context.chrome.windows.get = async (id) => {
+    asked.push(id);
+    if (!win) {
+      throw new Error("No window");
+    }
+    return win;
   };
-  // Its own window has the focus.
-  assert.deepEqual(await layer({ ...own, focused: true }), { front: true, behind: false });
-  // Another window of the browser is in front and lies over part of it.
-  const over = { id: 8, focused: true, state: "normal", left: 1100, top: 40, width: 600, height: 1200 };
-  assert.deepEqual(await layer(own, over), { front: false, behind: true });
-  // In front, but beside it (or on another screen): nothing lies over it.
-  assert.deepEqual(await layer(own, { ...over, left: 1150 }), { front: false, behind: false });
-  assert.deepEqual(await layer(own, { ...over, left: 2000 }), { front: false, behind: false });
-  // Another program is in front: the browser has no window with the focus.
-  assert.deepEqual(await layer(own, { ...over, focused: false }), { front: false, behind: false });
-  // Windows that can't be read never keep the player closed for good.
-  context.chrome.windows.getAll = async () => {
-    throw new Error("No windows");
-  };
-  assert.deepEqual({ ...(await context.windowLayer(tab)) }, { front: true, behind: false });
+  assert.deepEqual(await ask(sender), { ok: true, focused: true });
+  win = { id: 7, focused: false };
+  assert.deepEqual(await ask(sender), { ok: true, focused: false });
+  win = null;
+  assert.deepEqual(await ask(sender), { ok: false });
+  assert.deepEqual(asked, [7, 7, 7]);
+  // Not from a tab.
+  assert.deepEqual(await ask({ id: sender.id }), { ok: false });
 });
 
 // --- A tab left in the player's window with no page to ask for it -----------
@@ -971,7 +970,7 @@ test("opening when idle is off by default, and its delay is one of the listed mi
   assert.equal(bad.playerAutoOpen, false);
   assert.equal(bad.playerAutoOpenDelay, 5);
   assert.equal(S.mergeWithDefaults({ playerAutoOpenDelay: "10" }).playerAutoOpenDelay, 5);
-  assert.equal(S.mergeWithDefaults({ playerAutoOpenDelay: 0.25 }).playerAutoOpenDelay, 0.25, "15 seconds");
+  assert.equal(S.mergeWithDefaults({ playerAutoOpenDelay: 0.25 }).playerAutoOpenDelay, 5, "no 15 seconds");
   const kept = S.mergeWithDefaults({ playerAutoOpen: true, playerAutoOpenDelay: 15 });
   assert.equal(kept.playerAutoOpen, true);
   assert.equal(kept.playerAutoOpenDelay, 15);

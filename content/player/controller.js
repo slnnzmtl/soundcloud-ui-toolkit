@@ -410,11 +410,11 @@
     // of its own with no browser bars (or fullscreens the window, for its only
     // tab), and puts everything back when the player closes.
     const PLAYER_WINDOW_MESSAGE = "scx-player-window";
-    /** Whether the whole computer has been idle: { ok, state: "active" | "idle" | "locked" }. */
-    const IDLE_STATE_MESSAGE = "scx-idle-state";
-    const IDLE_REASK_MS = 30000;
-    let idleAsking = false;
-    let idleAskAfter = 0;
+    /** Whether this tab's window is the focused one: { ok, focused }. */
+    const WINDOW_FOCUS_MESSAGE = "scx-window-focus";
+    const FOCUS_REASK_MS = 30000;
+    let focusAsking = false;
+    let focusAskAfter = 0;
     /** How to put the window back: { state, left, top, width, height } from the background script. */
     let windowRestore = null;
 
@@ -470,8 +470,8 @@
 
     function checkIdle() {
       // The extension was reloaded or updated: Chrome leaves this copy running
-      // in the tab, cut off from the extension, so it can't ask whether anyone
-      // is busy elsewhere. It never opens on its own again; the tab's next load
+      // in the tab, cut off from the extension, so it can't move the tab to a
+      // fullscreen window. It never opens on its own again; the tab's next load
       // brings the current copy.
       if (orphaned()) {
         view.clearInterval(idleTimer);
@@ -484,70 +484,53 @@
         markActive();
         return;
       }
-      // The player opens only where it can be seen: the tab must be the one its
-      // window shows, and some of that window must be in sight on a screen.
-      // Chrome calls the page hidden otherwise (behind another tab, minimized,
-      // completely covered, or on a desktop that is not in view), and time
-      // spent hidden never counts.
+      // The rule: SoundCloud is what the person used last, and they stopped. So
+      // the tab must be in sight (Chrome calls it hidden behind another tab, or
+      // when its window is minimized, completely covered or on a desktop that
+      // is not in view) and its window must have the focus. Time spent without
+      // either never counts.
       if (doc.visibilityState !== "visible") {
         markActive();
         return;
       }
-      // Input in this tab starts over.
       const delayMs = latest.playerAutoOpenDelay * minuteMs();
       const now = view.performance.now();
-      if (now - lastActivity < delayMs || idleAsking || now < idleAskAfter) {
+      // The window's focus counts, not the page's: a click in the address bar or
+      // a side panel takes only the latter. Just the extension can tell. It is
+      // asked before opening, and now and then while the page has no focus, not
+      // on every tick, so its worker can sleep.
+      if (doc.hasFocus() && now - lastActivity < delayMs) {
         return;
       }
-      // Chrome knows whether the computer had any input in that time, in any
-      // window or on any screen: open only once it had none.
-      idleAsking = true;
-      askBackground({ type: IDLE_STATE_MESSAGE, seconds: Math.round(delayMs / 1000) }).then((answer) => {
-        idleAsking = false;
-        if (
-          !idleWatching ||
-          session ||
-          destroyed ||
-          doc.visibilityState !== "visible" ||
-          view.performance.now() - lastActivity < delayMs
-        ) {
+      if (focusAsking || now < focusAskAfter) {
+        return;
+      }
+      focusAsking = true;
+      focusAskAfter = now + Math.min(FOCUS_REASK_MS, delayMs / 4);
+      askBackground({ type: WINDOW_FOCUS_MESSAGE }).then((answer) => {
+        focusAsking = false;
+        if (!idleWatching || session || destroyed || doc.visibilityState !== "visible") {
           return;
         }
-        if (answer && answer.ok) {
-          if (answer.state !== "idle") {
-            // In use somewhere (or locked): ask again later rather than every
-            // tick, so the extension's worker can sleep while someone works.
-            idleAskAfter = view.performance.now() + Math.min(IDLE_REASK_MS, delayMs / 4);
-            return;
-          }
-          // In sight, but not the window in front. On a single screen whatever
-          // is in front lies over it or beside it, and the player would open
-          // behind that or take the screen from it: it waits for its window to
-          // come to the front. With several screens a window without the focus
-          // may have a screen to itself, so it opens, unless the browser knows
-          // its own front window lies over this one.
-          if (answer.front === false && (answer.behind || !(view.screen && view.screen.isExtended))) {
-            idleAskAfter = view.performance.now() + Math.min(IDLE_REASK_MS, delayMs / 4);
-            return;
-          }
-        } else if (typeof doc.hasFocus === "function" && !doc.hasFocus()) {
-          // Chrome can't say (no idle permission): only the tab's own quiet
-          // counts, and a window in sight without the focus can't tell whether
-          // someone is busy in another window or on another screen, so it waits.
+        if (!answer || !answer.ok || !answer.focused) {
           markActive();
-          return;
-        }
-        markActive();
-        // Before the player's own listeners, so it hears each key first.
-        watchArrival();
-        openPlayer();
-        if (session) {
-          const watch = arrival;
-          fullscreenWindow().then(() => startGrace(watch));
-        } else {
-          endArrival();
+        } else if (view.performance.now() - lastActivity >= delayMs) {
+          autoOpen();
         }
       });
+    }
+
+    function autoOpen() {
+      markActive();
+      // Before the player's own listeners, so it hears each key first.
+      watchArrival();
+      openPlayer();
+      if (session) {
+        const watch = arrival;
+        fullscreenWindow().then(() => startGrace(watch));
+      } else {
+        endArrival();
+      }
     }
 
     // Nobody's input says whether they are away or only reading. So input just
@@ -555,9 +538,8 @@
     // closes and gives the screen back. (The idle time then starts over, so it
     // stays closed for at least the chosen delay.) Once it has been up for
     // longer, the first key only shows the controls: it was pressed to wake the
-    // screen, or meant for the program that had the keyboard before.
+    // screen.
     const ARRIVAL_GRACE_MS = 5000;
-    const ARRIVAL_POLL_MS = 1000;
     /** A nudged desk moves the mouse a little; a hand moves it further. */
     const ARRIVAL_MOVE_PX = 8;
     /** Keys that follow each other faster than this are one burst of typing. */
@@ -595,27 +577,6 @@
       }
       const graceMs = NS.autoOpenGraceMs >= 0 ? NS.autoOpenGraceMs : ARRIVAL_GRACE_MS;
       watch.until = view.performance.now() + graceMs;
-      // Input on another screen or in another program never reaches this page,
-      // but Chrome knows of it. The computer had none for longer than this
-      // before the player opened, so any in the span is new.
-      const poll = () => {
-        if (watch !== arrival || watch.burst || !session || view.performance.now() >= watch.until) {
-          return;
-        }
-        askBackground({ type: IDLE_STATE_MESSAGE, seconds: 15 }).then((answer) => {
-          if (watch !== arrival || watch.burst || !session) {
-            return;
-          }
-          if (answer && answer.ok && answer.state === "active") {
-            endArrival();
-            markActive();
-            session.close("someone-here");
-            return;
-          }
-          watch.timer = view.setTimeout(poll, ARRIVAL_POLL_MS);
-        });
-      };
-      watch.timer = view.setTimeout(poll, ARRIVAL_POLL_MS);
     }
 
     /** Swallows what is left of a press or a burst of typing, then stops watching. */
@@ -697,6 +658,9 @@
       }
       doc[method]("pointermove", onPointerMove, ACTIVITY_OPTIONS);
       doc[method]("visibilitychange", markActive);
+      // Coming back to the window (or leaving it) is the person's doing.
+      view[method]("focus", markActive);
+      view[method]("blur", markActive);
       view.clearInterval(idleTimer);
       idleTimer = 0;
       if (want) {

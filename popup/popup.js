@@ -655,72 +655,6 @@
     });
   }
 
-  const IDLE_PERMISSION = { permissions: ["idle"] };
-  const IDLE_PERMISSION_ASK = "Allow it to notice when you are busy in other windows.";
-  let idleRequestInFlight = false;
-
-  /**
-   * Lets the player see whether the computer as a whole is idle, so it never
-   * opens while someone works in another window or on another desktop. It
-   * needs a click behind it; Chrome shows no prompt for it. Without it the
-   * player opens only while its own window has the focus. (With it, a single
-   * screen still needs that window in front; several screens do not.)
-   */
-  function requestIdlePermission() {
-    const row = document.getElementById("player-idle-permission");
-    const text = document.getElementById("player-idle-permission-text");
-    if (!chrome.permissions || typeof chrome.permissions.request !== "function") {
-      return;
-    }
-    // Chrome's own reason, so a refusal can be told from a bug.
-    const refused = (reason) => {
-      text.textContent = `Chrome did not allow it${reason ? `: ${reason}` : "."}`;
-      row.hidden = !idlePermissionWanted(currentSettings);
-    };
-    try {
-      idleRequestInFlight = true;
-      chrome.permissions.request(IDLE_PERMISSION, (granted) => {
-        const error = chrome.runtime.lastError;
-        idleRequestInFlight = false;
-        if (granted) {
-          row.hidden = true;
-        } else {
-          refused(error && error.message);
-        }
-      });
-    } catch (error) {
-      idleRequestInFlight = false;
-      refused(error.message);
-    }
-  }
-
-  function idlePermissionWanted(settings) {
-    return Boolean(settings && settings.playerAutoOpen);
-  }
-
-  /** The Allow row shows while idle opening is on and the permission is missing. */
-  function syncIdlePermission(settings) {
-    const row = document.getElementById("player-idle-permission");
-    if (!row) {
-      return;
-    }
-    if (!idlePermissionWanted(settings) || !chrome.permissions || typeof chrome.permissions.contains !== "function") {
-      row.hidden = true;
-      return;
-    }
-    chrome.permissions.contains(IDLE_PERMISSION, (granted) => {
-      void chrome.runtime.lastError;
-      // A request is on its way: its answer decides, not this older look.
-      if (idleRequestInFlight) {
-        return;
-      }
-      if (row.hidden !== Boolean(granted)) {
-        document.getElementById("player-idle-permission-text").textContent = IDLE_PERMISSION_ASK;
-      }
-      row.hidden = Boolean(granted);
-    });
-  }
-
   function bindCoverPermissionPrompt() {
     const allowBtn = document.getElementById("cover-permission-allow");
     const cancelBtn = document.getElementById("cover-permission-cancel");
@@ -1002,13 +936,12 @@
       for (const minutes of ScxSettings.PLAYER_AUTO_OPEN_DELAYS) {
         const option = document.createElement("option");
         option.value = String(minutes);
-        option.textContent = minutes < 1 ? `${Math.round(minutes * 60)} sec` : `${minutes} min`;
+        option.textContent = `${minutes} min`;
         select.appendChild(option);
       }
     }
     select.value = String(settings.playerAutoOpenDelay);
     select.hidden = !settings.playerAutoOpen;
-    syncIdlePermission(settings);
   }
 
   function syncAllControls(settings) {
@@ -1048,9 +981,6 @@
           LivePreview.paint(currentSettings);
           LivePreview.hit(key);
           syncAutoOpenDelay(currentSettings);
-        }
-        if (key === "playerAutoOpen" && enabled) {
-          requestIdlePermission();
         }
         setSettings({ [key]: enabled });
       });
@@ -1169,7 +1099,6 @@
 
   bindControls();
   bindCoverPermissionPrompt();
-  document.getElementById("player-idle-permission-allow").addEventListener("click", requestIdlePermission);
   onNativeSchemeChanged();
   Promise.all([getSettings(), loadNativeScheme()]).then(([settings]) => {
     rememberInitialHeroStyles(settings);
