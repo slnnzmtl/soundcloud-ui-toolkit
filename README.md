@@ -140,13 +140,22 @@ highlighting. Lyrics and the queue take each other's
 place; the choice is remembered and starts off. While lyrics are on, the track's
 title, artist and length are sent to LRCLIB (see PRIVACY.md).
 
+**Sleep timer** (moon icon, at the top right) pauses the music after 15, 30, 45 or
+60 minutes, or at the end of the playing track. The button shows the time left;
+its menu also turns the timer off. The timer goes on with the player closed and
+in a background tab, and is cleared when the page is reloaded or the player is
+switched off. End of this track stops a moment before the track is over, so the
+next one isn't heard; skip to another track and it waits for the end of that one.
+In a tab opened before the extension was installed or updated, that moment is
+about a second.
+
 | Key | In the player |
 | --- | ------------- |
 | Space | Play / pause (on a focused button, activates that button) |
 | ← / → on the seek bar | Seek 5 s (with Shift: 1 s; PageUp / PageDown: 30 s; Home / End) — committed on key release |
-| ↑ / ↓ in the queue | Move between tracks (Home / End: first / last); in the menu, between actions |
+| ↑ / ↓ in the queue | Move between tracks (Home / End: first / last); in an open menu, between its items |
 | Alt + ↑ / ↓ in the queue | Move the focused track up or down |
-| Escape | Cancel a drag, close the track menu, then the Visuals panel, then the player. In fullscreen the browser takes Escape itself: it leaves fullscreen, which closes the player |
+| Escape | Cancel a drag, close the track or sleep timer menu, then the Visuals panel, then the player. In fullscreen the browser takes Escape itself: it leaves fullscreen, which closes the player |
 | Tab | Moves between player controls only |
 
 **Visuals** (sliders icon): colors (Cover or Theme), background (Glow,
@@ -219,7 +228,8 @@ queue, hero and player-button settings, and outlines the part a change affects.
 
 Standalone player code lives in `content/player/`: `adapter.js` (player bar)
 and `queue.js` (Next up) are the only modules with SoundCloud selectors;
-`lyrics.js` (LRC parsing and the lyrics request, answered by `background.js`);
+`lyrics.js` (LRC parsing and the lyrics request, answered by `background.js`); `sleep.js` and
+`sleep-view.js` (sleep timer and its menu);
 `view.js`, `queue-view.js`, `lyrics-view.js` + `styles.js` (closed shadow root),
 `visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
 world and hangs a silent analyser off SoundCloud's own Web Audio source while a

@@ -14,6 +14,8 @@ const PLAYER_FRAME_JS = [
   "content/player/queue-view.js",
   "content/player/lyrics.js",
   "content/player/lyrics-view.js",
+  "content/player/sleep.js",
+  "content/player/sleep-view.js",
   "content/player/image-file.js",
   "content/player/view.js",
   "content/player/winamp.js",

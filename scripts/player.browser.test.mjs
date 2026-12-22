@@ -1227,6 +1227,8 @@ test("double injection leaves one launcher and one working player", async (t) =>
       "content/player/styles.js",
       "content/player/queue.js",
       "content/player/queue-view.js",
+      "content/player/sleep.js",
+      "content/player/sleep-view.js",
       "content/player/view.js",
       "content/player/winamp.js",
       "content/player/visuals.js",
@@ -1240,7 +1242,7 @@ test("double injection leaves one launcher and one working player", async (t) =>
     window.__scxPlayer.sync(window.ScxSettings.mergeWithDefaults(window.__stub.stores.sync.scxSettings));
     return list.length;
   });
-  assert.equal(files, 8);
+  assert.equal(files, 10);
   await page.waitForTimeout(300);
   assert.equal(await page.locator("[data-scx-player-launcher]").count(), 1);
   await clickLauncher(page);
@@ -4340,4 +4342,139 @@ test("with reduced motion the panel and the clock change at once", async (t) => 
   assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".clock-copy").length), 0);
   assert.equal(await clockWhere(page), "meta");
   noErrors(errors);
+});
+
+// ---------------------------------------------------------------------------
+// Sleep timer
+
+const sleepLabel = (page) => inPlayer(page, (root) => root.querySelector(".btn.sleep").getAttribute("aria-label"));
+const sleepMenu = (page) =>
+  inPlayer(page, (root) => {
+    const menu = root.querySelector(".sleep-menu");
+    return menu.hidden || menu.inert
+      ? null
+      : [...menu.querySelectorAll(".menu-item:not([hidden])")].map((n) => (n.getAttribute("aria-checked") === "true" ? ">" : "") + n.textContent);
+  });
+async function pickSleep(page, label) {
+  await clickToggle(page, ".btn.sleep");
+  await page.locator(".sleep-menu .menu-item", { hasText: label }).click();
+}
+
+test("the sleep timer is set, shown and turned off from its menu, also by keyboard", async (t) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const { page, errors } = await setup(t, { viewport });
+    await openPlayer(page, 0);
+    assert.equal(await sleepLabel(page), "Sleep timer");
+    await clickToggle(page, ".btn.sleep");
+    const choices = ["15 minutes", "30 minutes", "45 minutes", "60 minutes", "End of this track"];
+    assert.deepEqual(await sleepMenu(page), choices);
+    const [button, menu] = await inPlayer(page, (root) =>
+      [".btn.sleep", ".sleep-menu"].map((s) => root.querySelector(s).getBoundingClientRect().toJSON())
+    );
+    assert.ok(menu.top >= button.bottom && menu.top - button.bottom <= 10, "right below its button");
+    assert.ok(menu.left >= 0 && menu.right <= viewport.width && menu.bottom <= viewport.height, "inside the window");
+    // Open, it keeps the controls: past the 3 s after which they fade.
+    await page.mouse.move(5, 500);
+    await page.waitForTimeout(3300);
+    assert.equal(await inPlayer(page, (root) => root.querySelector(".player").classList.contains("idle")), false);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    assert.equal(await sleepMenu(page), null);
+    assert.equal(await text(page, ".sleep-left"), "30 min");
+    assert.equal(await sleepLabel(page), "Sleep timer, 30 min left");
+    // Escape closes the menu, not the player, and focus goes back to the button.
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await sleepMenu(page), choices.map((c) => (c === "30 minutes" ? ">" + c : c)).concat("Turn off timer"));
+    await page.keyboard.press("Escape");
+    assert.equal(await sleepMenu(page), null);
+    assert.equal(await inPlayer(page, (root) => root.activeElement.classList.contains("sleep")), true);
+    await pickSleep(page, "Turn off timer");
+    assert.equal(await sleepLabel(page), "Sleep timer");
+    assert.equal(await inPlayer(page, (root) => root.querySelector(".sleep-left").hidden), true);
+    assert.equal((await counts(page)).toggle, 0);
+    noErrors(errors);
+  }
+});
+
+test("the sleep timer goes on with the player closed and pauses the music once", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => (window.__scxPlayer.sleepMinuteMs = 200));
+  await openPlayer(page, 0);
+  await pickSleep(page, "15 minutes"); // 3 s
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await clickLauncher(page);
+  await page.waitForFunction(() => document.getElementById("scx-player-host"));
+  assert.match(await sleepLabel(page), /left$/, "reopened, the player still shows it");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.sim.playing);
+  assert.equal((await counts(page)).toggle, 1);
+  // Pressing play again is the listener's choice.
+  await page.evaluate(() => window.sim.toggle());
+  await page.waitForTimeout(1500);
+  assert.equal((await sim(page)).playing, true);
+  noErrors(errors);
+});
+
+test("an open player says that the sleep timer ended; switching the player off clears the timer", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => (window.__scxPlayer.sleepMinuteMs = 40));
+  await openPlayer(page, 0);
+  await pickSleep(page, "15 minutes");
+  await until(page, (root) => root.querySelector(".notice").textContent === "Sleep timer ended. Music paused.");
+  assert.equal(await sleepLabel(page), "Sleep timer");
+  assert.equal((await sim(page)).playing, false);
+  await page.evaluate(() => window.sim.toggle());
+  await pickSleep(page, "15 minutes");
+  await page.evaluate(() => window.__scxPlayer.sync({ ...window.ScxSettings.DEFAULTS, enabled: false }));
+  await page.waitForTimeout(1200);
+  assert.equal((await sim(page)).playing, true);
+  noErrors(errors);
+});
+
+test("end of this track pauses before the next one, by the audio's position or by the bar alone", async (t) => {
+  for (const audio of [true, false]) {
+    const { page, errors } = await setup(t);
+    await openPlayer(page, 1); // 134 s
+    if (audio) {
+      await page.evaluate(() => {
+        // As audio-tap.js answers: a position between the bar's whole seconds.
+        const start = performance.now();
+        const at = () => window.sim.elapsed + Math.min(0.9, (performance.now() - (window.__tick ?? start)) / 1000);
+        document.addEventListener("scx-audio-end", () =>
+          document.dispatchEvent(new CustomEvent("scx-audio-left", { detail: { at: at(), left: 134 - at() } }))
+        );
+      });
+    }
+    await page.evaluate(() => window.sim.advance(130));
+    await pickSleep(page, "End of this track");
+    assert.equal(await text(page, ".sleep-left"), "This track");
+    await page.evaluate(() => {
+      window.__tick = performance.now();
+      window.__beat = setInterval(() => {
+        window.__tick = performance.now();
+        window.sim.advance(1);
+      }, 1000);
+    });
+    await page.waitForFunction(() => !window.sim.playing, null, { timeout: 8000 });
+    await page.waitForTimeout(1500);
+    const now = await sim(page);
+    assert.deepEqual([now.index, now.playing], [1, false]);
+    assert.equal(now.elapsed, 133, "in the track's last second");
+    noErrors(errors);
+  }
+});
+
+test("a large clock in the top bar keeps clear of a running sleep timer in a narrow window", async (t) => {
+  const settings = { enabled: true, playerEnabled: true, playerClock: true, playerClockPosition: "bar", playerClockScale: 150, playerClockSeconds: true, playerClockFormat: "12" };
+  for (const width of [360, 390, 560, 700]) {
+    const { page, errors } = await setup(t, { viewport: { width, height: 844 }, settings });
+    await openPlayer(page, 0);
+    await pickSleep(page, "End of this track");
+    const [close, clock, sleep] = await inPlayer(page, (root) =>
+      ['[aria-label="Close standalone player"]', ".top > .clock", ".btn.sleep"].map((s) => root.querySelector(s).getBoundingClientRect().toJSON())
+    );
+    assert.ok(clock.left >= close.right && clock.right <= sleep.left, `${width}: ${close.right} | ${clock.left}-${clock.right} | ${sleep.left}`);
+    noErrors(errors);
+  }
 });

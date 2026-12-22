@@ -546,6 +546,9 @@ button, .btn {
 .btn svg { width: 22px; height: 22px; }
 .btn.sm { width: 38px; height: 38px; }
 .btn.sm svg { width: 19px; height: 19px; }
+.btn.sleep { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: auto; min-width: 38px; padding: 0 9px; border-radius: 19px; }
+.btn.sleep.on svg { color: var(--accent); }
+.sleep-left { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .btn:hover:not(:disabled) { background: rgb(255 255 255 / 10%); }
 :host([data-ink="theme"]) .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--p-text) 10%, transparent); }
 .btn:active:not(:disabled) { transform: scale(.94); }
@@ -920,6 +923,11 @@ button, .btn {
 .menu-item:focus-visible { outline-offset: -2px; }
 .menu-item:disabled { opacity: .4; cursor: default; }
 .menu-item.on { color: var(--accent); }
+/* Below its button, at the right edge whatever the button's width. */
+.sleep-menu { top: 58px; right: 18px; }
+.sleep-menu .menu-item { justify-content: space-between; }
+.sleep-menu .menu-item:not([aria-checked="true"]) svg { visibility: hidden; }
+.menu-title { margin: 0; padding: 8px 12px 6px; font-size: 12px; font-weight: 600; color: rgb(255 255 255 / 66%); }
 .menu-rule { height: 1px; margin: 5px 6px; background: rgb(255 255 255 / 14%); }
 
 input[type="range"] {
@@ -1128,10 +1136,14 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 
 @media (max-height: 640px) {
   .top { min-height: 52px; padding: 8px 14px; }
+  .sleep-menu { top: 52px; right: 14px; }
   .stage { padding-bottom: 24px; }
 }
 @media (max-width: 560px) {
   .top { padding: 8px 10px; min-height: 52px; }
+  .sleep-menu { top: 52px; right: 10px; }
+  /* A running sleep timer needs the room beside it: the clock moves up to the close button. */
+  .top:has(.sleep.on) > .clock { left: 52px; translate: 0 -50%; padding: 0; }
   .stage { padding: 0 20px 24px; }
   .queue-zone, .lyrics-zone { padding: 20px 20px 12px; }
   .lyrics { --gap: 20px; }
