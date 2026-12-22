@@ -203,54 +203,76 @@ function notifyCoverHostGranted() {
   });
 }
 
-function averageRgbFromCoverPixels(imageData) {
+/** The same function as in shared/settings/apply.js, which this worker does not load; a test keeps them equal. */
+function coverColorFromPixels(imageData) {
   if (!imageData || !imageData.data || !imageData.data.length) {
     return null;
   }
   const { data } = imageData;
-  let rSum = 0;
-  let gSum = 0;
-  let bSum = 0;
-  let count = 0;
-  let rAll = 0;
-  let gAll = 0;
-  let bAll = 0;
-  let countAll = 0;
+  const HUE_STEP = 10;
+  const STEPS = 360 / HUE_STEP;
+  const HUE_REACH = 30;
+  /** Below this share of coloured pixels the cover counts as grey. */
+  const MIN_SHARE = 0.03;
+  const all = { r: 0, g: 0, b: 0, weight: 0 };
+  const colored = [];
+  const amounts = new Array(STEPS).fill(0);
+  const add = (sum, r, g, b, weight) => {
+    sum.r += r * weight;
+    sum.g += g * weight;
+    sum.b += b * weight;
+    sum.weight += weight;
+  };
+
   for (let i = 0; i < data.length; i += 4) {
-    const alpha = data[i + 3];
-    if (alpha < 16) {
+    if (data[i + 3] < 16) {
       continue;
     }
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
-    rAll += r;
-    gAll += g;
-    bAll += b;
-    countAll += 1;
+    add(all, r, g, b, 1);
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
-    if (max < 24 || min > 232 || max - min < 18) {
+    const spread = max - min;
+    if (max < 24 || min > 232 || spread < 18) {
       continue;
     }
-    rSum += r;
-    gSum += g;
-    bSum += b;
-    count += 1;
+    const sextant =
+      max === r ? ((g - b) / spread + 6) % 6 : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4;
+    const hue = sextant * 60;
+    colored.push({ r, g, b, hue, spread });
+    amounts[Math.floor(hue / HUE_STEP) % STEPS] += spread;
   }
-  const pick =
-    count > 0
-      ? { r: rSum / count, g: gSum / count, b: bSum / count }
-      : countAll > 0
-        ? { r: rAll / countAll, g: gAll / countAll, b: bAll / countAll }
-        : null;
-  if (!pick) {
+  if (!all.weight) {
     return null;
   }
+
+  let sum = all;
+  if (colored.length >= all.weight * MIN_SHARE) {
+    // Neighbours count too, or a hue on the edge of a step would lose to a weaker one.
+    const near = (step, away) => amounts[(step + away) % STEPS] + amounts[(step - away + STEPS) % STEPS];
+    let best = 0;
+    let bestAmount = -1;
+    for (let step = 0; step < STEPS; step += 1) {
+      const amount = amounts[step] + 0.75 * near(step, 1) + 0.35 * near(step, 2);
+      if (amount > bestAmount) {
+        best = step;
+        bestAmount = amount;
+      }
+    }
+    const center = (best + 0.5) * HUE_STEP;
+    sum = { r: 0, g: 0, b: 0, weight: 0 };
+    for (const { r, g, b, hue, spread } of colored) {
+      if (Math.abs(((hue - center + 540) % 360) - 180) <= HUE_REACH) {
+        add(sum, r, g, b, spread);
+      }
+    }
+  }
   return {
-    r: Math.round(pick.r),
-    g: Math.round(pick.g),
-    b: Math.round(pick.b),
+    r: Math.round(sum.r / sum.weight),
+    g: Math.round(sum.g / sum.weight),
+    b: Math.round(sum.b / sum.weight),
   };
 }
 
@@ -264,7 +286,7 @@ function sampleCoverBuffer(buffer, contentType) {
       return null;
     }
     ctx.drawImage(bitmap, 0, 0, COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE);
-    const rgb = averageRgbFromCoverPixels(
+    const rgb = coverColorFromPixels(
       ctx.getImageData(0, 0, COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE)
     );
     bitmap.close();

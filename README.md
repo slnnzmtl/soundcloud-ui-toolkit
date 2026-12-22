@@ -179,7 +179,8 @@ in, and the panel says which of the two is running. Speed sets
 the pace of a motion, Intensity how bright it is and how far it moves, and one
 motion fades into the next. "Keep controls visible" stops the controls from
 fading while a track plays; it is remembered. Motion pauses while playback is paused, while the tab is hidden and when
-the system asks for reduced motion. Cover colors are
+the system asks for reduced motion. The cover color
+is the strongest color of the artwork (black-and-white covers stay grey). Cover colors are
 sampled from artwork on `i1.sndcdn.com`, which allows cross-origin reads, so
 no extra permission is requested; if a cover cannot be read the player falls
 back to a neutral glow. The player never shows a permission prompt.

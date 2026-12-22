@@ -1162,7 +1162,7 @@
         try {
           ctx.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
           ctx.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-          return S.averageRgbFromCoverPixels(ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE));
+          return S.coverColorFromPixels(ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE));
         } catch {
           // Tainted: discard the surface so it is never reused.
           sampleCanvas.width = 0;
