@@ -591,6 +591,9 @@ button, .btn {
   padding: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
+  /* lyrics-view.js places the scroll. The browser's own correction, as the last
+     current line shrinks above, would leave a glide short of its line. */
+  overflow-anchor: none;
   scrollbar-width: none;
   list-style: none;
   --end: 0px;
