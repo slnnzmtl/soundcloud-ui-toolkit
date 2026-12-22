@@ -11,3 +11,5 @@ node_modules/
 *.log
 THEME.md
 store
+# Factory worktrees (.claude/factory/start.sh)
+.claude/worktrees/
