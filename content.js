@@ -10,6 +10,8 @@
     applyDocumentRadius,
     applyDocumentHero,
     paintDocumentFont,
+    loadDocumentFont,
+    resolveCustomPalette,
     applyCustomThemeVariables,
     clearCustomThemeVariables,
     desiredHeroClasses,
@@ -33,8 +35,32 @@
     "themes.css",
   ];
   const FRAME_PAINT_DELAYS_MS = [0, 50, 150, 400, 800, 1600, 3200];
+  /** A frame leaves a change to the page around it, which eases both as one; by then it paints itself. */
+  const FRAME_WAIT_MS = 1000;
+  /** A new font's files may hold its fade back this long. */
+  const FONT_WAIT_MS = 500;
+  /** For this long after a colour drag, its saved copies still count as the drag. */
+  const DRAG_ECHO_MS = 1000;
+  /** Every setting that shows on the page itself. */
+  const LOOK_KEYS = [
+    "fullWidth",
+    "enlargedQueue",
+    "hideArtistTools",
+    "hideAvatarPlaceholder",
+    "heroBackgroundStyle",
+    "heroWaveformStyle",
+    "theme",
+    "radius",
+    "font",
+    "enhancedPlayerBar",
+    "playerEnabled",
+  ];
   let latestSettings = null;
   let paintingRoot = false;
+  let framePaintTimer = 0; // in a frame: its own paint, in case the page's never comes
+  let fontPending = 0; // counts font waits, so that only the last one paints
+  let easeLateFont = false; // the font was changed here, not found on page load
+  let lastDrag = -Infinity;
 
   function readStyleText() {
     return (
@@ -174,6 +200,13 @@
           paintSameOriginFrames(next);
         }
       },
+      ease: (apply) => {
+        if (easeLateFont && root === document.documentElement && !playerOpen()) {
+          globalThis.__scxPageEase.easePageNext(apply);
+        } else {
+          apply();
+        }
+      },
     });
   }
 
@@ -217,7 +250,8 @@
     }
     for (const delay of FRAME_PAINT_DELAYS_MS) {
       setTimeout(() => {
-        if (!latestSettings) {
+        // A change about to ease paints the frames itself, with the page.
+        if (!latestSettings || changeWaiting()) {
           return;
         }
         paintSameOriginFrames(latestSettings);
@@ -267,9 +301,94 @@
     }
   }
 
-  function applySettings(settings) {
+  function playerOpen() {
+    const player = globalThis.__scxPlayer;
+    return Boolean(player && player.controller && player.controller.isOpen());
+  }
+
+  function changeWaiting() {
+    return fontPending > 0 || globalThis.__scxPageEase.isWaiting();
+  }
+
+  function setLatest(settings) {
     latestSettings = mergeWithDefaults(settings);
     globalThis.__scxLatestSettings = latestSettings;
+  }
+
+  /** What the settings make the page look like; equal means nothing to see. */
+  function lookOf(settings) {
+    if (!settings.enabled) {
+      return "off";
+    }
+    const palette = isCustomThemeId(settings.theme) ? resolveCustomPalette(settings) : null;
+    return JSON.stringify([LOOK_KEYS.map((key) => settings[key]), palette]);
+  }
+
+  /** A setting was changed while this page was open: ease to it. */
+  function changeSettings(settings, live) {
+    const before = latestSettings;
+    setLatest(settings);
+    if (window !== window.top) {
+      clearTimeout(framePaintTimer);
+      framePaintTimer = setTimeout(() => {
+        framePaintTimer = 0;
+        paintLatest();
+      }, FRAME_WAIT_MS);
+      return;
+    }
+    const { theme, customPalette } = latestSettings;
+    const recolours =
+      theme === "custom" &&
+      isCustomThemeId(before.theme) &&
+      lookOf({ ...before, theme, customPalette }) === lookOf(latestSettings);
+    const now = performance.now();
+    const dragged = recolours && (live || now - lastDrag < DRAG_ECHO_MS);
+    if (dragged && live) {
+      lastDrag = now;
+    }
+    const player = globalThis.__scxPlayer;
+    if (player && player.controller) {
+      player.controller.setStill(dragged);
+    }
+    if (lookOf(before) === lookOf(latestSettings)) {
+      if (!changeWaiting()) {
+        paintLatest();
+      }
+      return;
+    }
+    // Over the open player the page can't be seen, and the player eases itself.
+    if (dragged || playerOpen()) {
+      paintLatest();
+      return;
+    }
+    const stays = before.enabled && latestSettings.enabled;
+    const moves = {
+      layout: stays && before.fullWidth !== latestSettings.fullWidth,
+      queue: stays && before.enlargedQueue !== latestSettings.enlargedQueue,
+    };
+    easeLateFont = true;
+    const ease = () => globalThis.__scxPageEase.easePage(paintLatest, moves);
+    const font = loadDocumentFont(latestSettings);
+    if (!font) {
+      fontPending = 0;
+      ease();
+      return;
+    }
+    const turn = (fontPending = now);
+    Promise.race([font, new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS))]).then(() => {
+      if (turn === fontPending) {
+        fontPending = 0;
+        ease();
+      }
+    });
+  }
+
+  function applySettings(settings) {
+    setLatest(settings);
+    paintLatest();
+  }
+
+  function paintLatest() {
     paintRoot(document.documentElement, latestSettings);
     if (window !== window.top) {
       return;
@@ -420,7 +539,7 @@
 
   onSettingsChanged((settings) => {
     writePageCache(settings);
-    applySettings(settings);
+    changeSettings(settings, false);
   });
 
   chrome.runtime.onMessage.addListener((message) => {
@@ -429,7 +548,7 @@
     }
     const settings = mergeWithDefaults(message.settings);
     writePageCache(settings);
-    applySettings(settings);
+    changeSettings(settings, true);
   });
 
   window.addEventListener("message", (event) => {
@@ -446,16 +565,16 @@
     } else {
       inheritStyleFromParent();
     }
-    latestSettings = mergeWithDefaults(data.settings);
-    globalThis.__scxLatestSettings = latestSettings;
-    paintRoot(document.documentElement, latestSettings);
+    clearTimeout(framePaintTimer);
+    framePaintTimer = 0;
+    applySettings(data.settings);
   });
 
   if (window !== window.top) {
     for (const delay of FRAME_PAINT_DELAYS_MS) {
       setTimeout(() => {
         inheritStyleFromParent();
-        if (latestSettings) {
+        if (latestSettings && !framePaintTimer) {
           paintRoot(document.documentElement, latestSettings);
         }
       }, delay);

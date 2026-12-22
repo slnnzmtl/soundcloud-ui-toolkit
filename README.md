@@ -89,6 +89,17 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Standalone player    | On      | Adds the standalone player button to the bottom bar (off removes it and closes an open player, unless Open the player when idle is on: that works with or without the button) |
 | Open the player when idle | Off | Opens the standalone player after the chosen time (1, 2, 5, 10, 15 or 30 min; 5 min by default) with no mouse or keyboard input, while music plays. It opens only when SoundCloud is what you used last: its tab must be the one its window shows, and that window must have the focus (a click in the address bar or side panel counts too). It stays closed behind another tab, from a window that is minimized, covered or on another desktop, and while another window or program has the focus, also when SoundCloud is in sight beside it or on a second screen. Input is noticed in the SoundCloud tab only, so moving the mouse over another window without clicking there does not count. If you turn out to be there after all (the mouse, a click or a key on the player in the first 5 seconds), it closes at once and does not open on its own again for at least the chosen time. Later, the first key only shows the controls (Esc still closes). A page can't go fullscreen without a click, so the extension moves the SoundCloud tab into a fullscreen window of its own with no tab strip or toolbar (the tab is moved, not reloaded, so the music keeps playing) and moves it back to its place when the player closes (also if the page is reloaded in that window, or the extension is updated while the player is up: the extension keeps a note of where the tab came from, on this device, until it is back). A window's only tab moves too; it comes back to a new window of the same size and place |
 
+### How changes appear
+
+Changing a setting eases the page instead of switching it at once. Colors, fonts
+and rounding fade over about 0.3 seconds. With **Enlarged layout** the main blocks
+also glide to their new place, and with **Enlarged queue** the open panel grows or
+shrinks. Clicks on the page don't register during that moment. Dragging a custom
+color shows at once. In the open standalone player, the background, text, accents and
+moving visuals change color together, and panels, menus and messages fade out as
+well as in. With the system's reduced motion setting on, or in a hidden tab, every
+change is instant.
+
 ### Standalone player
 
 Open it from the button at the right of SoundCloud’s bottom bar. It shows the

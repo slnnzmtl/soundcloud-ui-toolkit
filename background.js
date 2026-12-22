@@ -7,6 +7,7 @@ const PLAYER_FRAME_JS = [
   "shared/settings/apply.js",
   "shared/settings.js",
   "content/hero-cover.js",
+  "content/page-ease.js",
   "content/player/adapter.js",
   "content/player/styles.js",
   "content/player/queue.js",

@@ -133,6 +133,8 @@ export const CHROME_STUB = `(() => {
   S.stub = stub;
   /** Simulate a write from another tab / the popup. */
   S.externalSet = (areaName, obj) => stub.storage[areaName].set(obj);
+  /** Simulate a message from the popup or the worker. */
+  S.send = (message) => { for (const fn of [...messageListeners]) fn(clone(message)); };
   S.externalRemove = (areaName, key) => stub.storage[areaName].remove(key);
   Object.defineProperty(window, "chrome", { value: stub, configurable: true, writable: true });
   window.__scxPlayer = window.__scxPlayer || {};
