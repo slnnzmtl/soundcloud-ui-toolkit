@@ -1145,7 +1145,8 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
   :host, :host([data-eased]) { --tint: 0s; }
   *, *::before, *::after {
-    transition-duration: 0.01ms !important;
+    /* None, not very short: a short one on every element passes a colour on one level a frame. */
+    transition-property: none !important;
     animation-duration: 0.01ms !important;
     transition-delay: 0s !important;
     animation-delay: 0s !important;

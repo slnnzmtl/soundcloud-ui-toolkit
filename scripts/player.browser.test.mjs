@@ -536,12 +536,12 @@ test("a click outside the Visuals panel closes it, and clicks inside keep it ope
   assert.equal(await open(), true, "a click inside keeps it open");
   const height = await page.evaluate(() => window.innerHeight);
   await page.mouse.click(24, height / 2);
-  assert.equal(await open(), false, "a click outside closes it");
+  await until(page, (root) => root.querySelector(".editor").hidden); // a click outside closes it
   // Its own button still toggles it, without closing and reopening.
   await page.mouse.click(...(await centre('[aria-controls="scx-visuals"]')));
   assert.equal(await open(), true);
   await page.mouse.click(...(await centre('[aria-controls="scx-visuals"]')));
-  assert.equal(await open(), false);
+  await until(page, (root) => root.querySelector(".editor").hidden);
   noErrors(errors);
 });
 
