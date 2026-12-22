@@ -29,11 +29,14 @@
   const WRITE_COALESCE_MS = 400;
   const MISSING_TRACK_CLOSE_MS = 4000;
   const STALE_ART_MS = 700;
+  const SLEEP_NOTICE_MS = 10000;
   const SEEK_CONFIRM_MS = 2500;
   const QUEUE_READY_MS = 3000;
   /** Longer than queue-view.js holds a removal back for Undo. */
   const QUEUE_UNDO_MARGIN_S = 9;
   const PROMPT_CHECK_DELAYS_MS = [150, 700, 1600];
+  /** How far the audio's position may sit from the bar's and still be believed. */
+  const AUDIO_CLOCK_SLACK_SEC = 1.5;
   const SAMPLE_SIZE = 24;
   const COLOR_CACHE_LIMIT = 24;
   const IMAGE_MAX_DECODED_PIXELS = 2048 * 2048 * 1.1;
@@ -354,6 +357,7 @@
         adapter.subscribe((snap, prev) => {
           syncLauncherState(snap);
           syncBarVolumeState(snap);
+          sleep.onSnapshot(snap);
           if (session) {
             session.onSnapshot(snap, prev);
           }
@@ -372,6 +376,37 @@
         adapter.destroy();
       }
       adapter = null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Sleep timer: outlives the player, so it can be set and the player closed
+
+    const sleep = NS.createSleepTimer({
+      setTimeout: (fn, ms) => view.setTimeout(fn, ms),
+      clearTimeout: (id) => view.clearTimeout(id),
+      // The time of day: it goes on while the computer sleeps.
+      now: () => Date.now(),
+      read: () => (adapter ? adapter.readSnapshot() : null),
+      trackLeft: () =>
+        adapter && NS.sleepUtil.trackLeft(adapter.readSnapshot(), askAudio("scx-audio-end", "scx-audio-left")),
+      hidden: () => doc.visibilityState === "hidden",
+      pause: () => adapter && adapter.dispatch("pause"),
+      onChange: (state) => session && session.renderSleep(state),
+      onDone: (paused) => session && session.sleepDone(paused),
+      /** Tests shorten a minute through __scxPlayer.sleepMinuteMs. */
+      minuteMs: () => NS.sleepMinuteMs,
+    });
+
+    /** One question to audio-tap.js in the page, answered at once or not at all. */
+    function askAudio(question, reply) {
+      let detail = null;
+      const onReply = (event) => {
+        detail = event.detail;
+      };
+      doc.addEventListener(reply, onReply);
+      doc.dispatchEvent(new CustomEvent(question));
+      doc.removeEventListener(reply, onReply);
+      return detail;
     }
 
     // -------------------------------------------------------------------------
@@ -783,6 +818,7 @@
           pendingPatch.playerLyrics = open;
           flushWrites();
         },
+        onSleepPick: (choice) => (choice === "off" ? sleep.cancel() : sleep.start(choice)),
         onKeepControls: (keep) => {
           pendingPatch.playerKeepControls = keep;
           flushWrites();
@@ -887,8 +923,6 @@
       /** The track the shown lyrics belong to. */
       let lyricsTrack = null;
       let lyricsFrame = 0;
-      /** How far the audio's position may sit from the bar's and still be believed. */
-      const LYRICS_CLOCK_SLACK_SEC = 1.5;
       let lastSnap = initialSnap;
 
       function setLyrics(open, animate = true) {
@@ -939,14 +973,8 @@
 
       /** The playing audio's own position (audio-tap.js), or null when the page gives none. */
       function audioClock() {
-        let seconds = null;
-        const onTime = (event) => {
-          seconds = typeof event.detail === "number" && Number.isFinite(event.detail) ? event.detail : null;
-        };
-        doc.addEventListener("scx-audio-time", onTime);
-        doc.dispatchEvent(new CustomEvent("scx-audio-clock"));
-        doc.removeEventListener("scx-audio-time", onTime);
-        return seconds;
+        const seconds = askAudio("scx-audio-clock", "scx-audio-time");
+        return Number.isFinite(seconds) ? seconds : null;
       }
 
       function lyricsPosition() {
@@ -959,7 +987,7 @@
         const fromBar = NS.util.estimateElapsed(lastSnap, view.performance.now()) || 0;
         if (lastSnap.playbackState === "playing") {
           const exact = audioClock();
-          if (exact !== null && Math.abs(exact - fromBar) <= LYRICS_CLOCK_SLACK_SEC) {
+          if (exact !== null && Math.abs(exact - fromBar) <= AUDIO_CLOCK_SLACK_SEC) {
             return exact;
           }
         }
@@ -1589,7 +1617,7 @@
 
       function handleEscape(event) {
         event.preventDefault();
-        if (ui.closeQueueMenu()) {
+        if (ui.closeMenus()) {
           return;
         }
         if (ui.isEditorOpen()) {
@@ -1804,6 +1832,8 @@
         applySettings,
         setStill: visuals.setStill,
         close,
+        renderSleep: ui.renderSleep,
+        sleepDone: (paused) => ui.showNotice(paused ? "Sleep timer ended. Music paused." : "Sleep timer ended.", SLEEP_NOTICE_MS),
         showControls: () => ui.noteKeyboard(),
         /** Enters fullscreen quietly; needs a click or key press behind it. */
         enterFullscreen: () => {
@@ -1848,6 +1878,7 @@
       setQueue(latest.playerQueue === true, false);
       ui.setKeepControls(latest.playerKeepControls === true);
       ui.setClock(pickClock(latest));
+      ui.renderSleep(sleep.state());
       setLyrics(latest.playerLyrics === true && latest.playerQueue !== true, false);
       ui.focusInitial();
       return api;
@@ -1882,6 +1913,7 @@
 
     function disable() {
       endArrival();
+      sleep.cancel();
       if (session) {
         session.close("disabled");
         session = null;

@@ -275,7 +275,7 @@
       live,
     ]);
     const node = el(doc, "div", { className: "queue-zone", hidden: true }, [panel]);
-    const menu = el(doc, "div", { className: "menu", role: "menu", hidden: true });
+    const menu = el(doc, "div", { className: "menu track-menu", role: "menu", hidden: true });
     const menuFade = NS.vanishing(menu, { opacity: 0, transform: "translateY(-6px) scale(.97)" });
 
     // --- Rows ------------------------------------------------------------------

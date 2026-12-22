@@ -1227,6 +1227,8 @@ test("double injection leaves one launcher and one working player", async (t) =>
       "content/player/styles.js",
       "content/player/queue.js",
       "content/player/queue-view.js",
+      "content/player/sleep.js",
+      "content/player/sleep-view.js",
       "content/player/view.js",
       "content/player/winamp.js",
       "content/player/visuals.js",
@@ -1240,7 +1242,7 @@ test("double injection leaves one launcher and one working player", async (t) =>
     window.__scxPlayer.sync(window.ScxSettings.mergeWithDefaults(window.__stub.stores.sync.scxSettings));
     return list.length;
   });
-  assert.equal(files, 8);
+  assert.equal(files, 10);
   await page.waitForTimeout(300);
   assert.equal(await page.locator("[data-scx-player-launcher]").count(), 1);
   await clickLauncher(page);
@@ -1877,7 +1879,7 @@ async function openRowMenu(page, title) {
   const row = page.locator(".queue-row", { hasText: title });
   await row.hover();
   await row.locator(".queue-more").click();
-  await until(page, (root) => !root.querySelector(".menu").hidden);
+  await until(page, (root) => !root.querySelector(".track-menu").hidden);
 }
 
 test("the queue toggle shows Next up, remembers the choice and restores SoundCloud's panel", async (t) => {
@@ -2211,27 +2213,27 @@ test("the context menu likes, adds, removes and clears through SoundCloud", asyn
   await openQueue(page, 4);
   await openRowMenu(page, "Queued track 2");
   const items = await inPlayer(page, (root) =>
-    [...root.querySelectorAll(".menu-item")].map((button) => button.textContent)
+    [...root.querySelectorAll(".track-menu .menu-item")].map((button) => button.textContent)
   );
   assert.deepEqual(items, ["Play next", "Like", "Repost", "Share", "Add to Next up", "Add to Playlist", "Station", "Remove from Next up"]);
   const fits = await inPlayer(page, (root) => {
-    const box = root.querySelector(".menu").getBoundingClientRect();
+    const box = root.querySelector(".track-menu").getBoundingClientRect();
     return box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth;
   });
   assert.equal(fits, true);
-  await page.locator(".menu-item", { hasText: "Like" }).click();
+  await page.locator(".track-menu .menu-item", { hasText: "Like" }).click();
   await until(page, (root) => root.querySelectorAll(".queue-row.liked").length === 1);
 
   await openRowMenu(page, "Queued track 2");
-  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".menu-item")[1].textContent), "Unlike");
-  await page.locator(".menu-item", { hasText: "Add to Next up" }).click();
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".track-menu .menu-item")[1].textContent), "Unlike");
+  await page.locator(".track-menu .menu-item", { hasText: "Add to Next up" }).click();
   await until(page, (root) => root.querySelector(".queue-count").textContent === "4 tracks");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "scx-player-host", "focus came back");
   assert.equal(await page.evaluate(() => document.querySelectorAll(".dropdownMenu").length), 0);
 
   // Right-click opens the same menu.
   await page.locator(".queue-row", { hasText: "Queued track 3" }).click({ button: "right" });
-  await page.locator(".menu-item", { hasText: "Remove" }).click();
+  await page.locator(".track-menu .menu-item", { hasText: "Remove" }).click();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.ok(!(await queueRows(page)).some((row) => row.title === "Queued track 3"), "gone at once");
   assert.equal(await inPlayer(page, (root) => root.querySelector(".queue-count").textContent), "3 tracks");
@@ -2256,7 +2258,7 @@ const undoText = (page) =>
 
 async function menuAction(page, title, label) {
   await openRowMenu(page, title);
-  await page.locator(".menu-item", { hasText: label }).click();
+  await page.locator(".track-menu .menu-item", { hasText: label }).click();
 }
 
 test("removing and clearing can be undone, and reach SoundCloud only afterwards", async (t) => {
@@ -2465,9 +2467,9 @@ test("a row's menu stays open when SoundCloud recreates the row", async (t) => {
   });
   await queueAtRest(page);
   await page.waitForTimeout(300);
-  assert.equal(await inPlayer(page, (root) => root.querySelector(".menu").hidden), false);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".track-menu").hidden), false);
   const before = await nativeOrder(page);
-  await page.locator(".menu-item", { hasText: "Play next" }).click();
+  await page.locator(".track-menu .menu-item", { hasText: "Play next" }).click();
   await page.waitForFunction(() => window.sim.queueLog.length === 1);
   assert.notDeepEqual(await nativeOrder(page), before, "the menu still acts on the track");
   noErrors(errors);
@@ -2488,7 +2490,7 @@ test("Play next moves a track up and back again", async (t) => {
   assert.deepEqual(await nativeOrder(page), original);
   assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:4", "2:5", "3:6", "4:7"]);
   await openRowMenu(page, "Queued track 4");
-  assert.equal(await page.locator(".menu-item", { hasText: "Play next" }).isDisabled(), true, "it is next already");
+  assert.equal(await page.locator(".track-menu .menu-item", { hasText: "Play next" }).isDisabled(), true, "it is next already");
   noErrors(errors);
 });
 
@@ -2609,7 +2611,7 @@ test("menu actions that need SoundCloud's own UI hand the page back", async (t) 
     await page.evaluate(() => (window.sim.repostPopup = true));
     await openQueue(page, 4);
     await openRowMenu(page, "Queued track 2");
-    await page.locator(".menu-item", { hasText: label }).click();
+    await page.locator(".track-menu .menu-item", { hasText: label }).click();
     await page.waitForFunction(() => !document.getElementById("scx-player-host"), null, { timeout: 4000 });
     assert.deepEqual(await queueLog(page), [`${logged}:Queued track 2`]);
     assert.equal(await nativeQueueOpen(page), nativeOpen, label);
@@ -2636,7 +2638,7 @@ test("the queue works from the keyboard and Escape closes the menu first", async
   await page.keyboard.press("ArrowUp");
   assert.equal(await inPlayer(page, (root) => root.activeElement.textContent), "Remove from Next up");
   await page.keyboard.press("Escape");
-  await until(page, (root) => root.querySelector(".menu").hidden);
+  await until(page, (root) => root.querySelector(".track-menu").hidden);
   assert.equal(await inPlayer(page, (root) => root.activeElement.classList.contains("queue-more")), true);
   assert.equal(await playerOpen(page), true);
   // Removing the focused row keeps focus in the list.
@@ -4190,8 +4192,15 @@ test("the Visuals panel, the track menu and messages fade out, out of reach at o
   const toggle = () => inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
   await toggle();
   await page.waitForTimeout(450);
+  /** Resolves at the first frame drawn of a fade, or once it is over. */
+  const fading = (sel) =>
+    page.waitForFunction((s) => {
+      const node = document.getElementById("scx-player-host").shadowRoot.querySelector(s);
+      return node.hidden || Number(getComputedStyle(node).opacity) < 1;
+    }, sel);
   await toggle();
-  await page.waitForTimeout(60);
+  assert.equal((await state(".editor")).inert, true);
+  await fading(".editor");
   const leaving = await state(".editor");
   assert.ok(!leaving.hidden && leaving.inert && leaving.opacity > 0 && leaving.opacity < 1, JSON.stringify(leaving));
   assert.equal(await inPlayer(page, (root) => root.activeElement.getAttribute("aria-controls")), "scx-visuals");
@@ -4204,14 +4213,14 @@ test("the Visuals panel, the track menu and messages fade out, out of reach at o
   await inPlayer(page, (root) => root.querySelector(".queue-more").click());
   await page.waitForTimeout(250);
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(50);
-  const menu = await state(".menu");
+  await fading(".track-menu");
+  const menu = await state(".track-menu");
   assert.ok(!menu.hidden && menu.inert && menu.opacity < 1, JSON.stringify(menu));
   await inPlayer(page, (root) => [...root.querySelectorAll(".queue-more")][1].click());
   await page.waitForTimeout(300);
-  assert.deepEqual(await state(".menu"), { hidden: false, inert: false, opacity: 1 }, "opened for another row midway, it stays");
+  assert.deepEqual(await state(".track-menu"), { hidden: false, inert: false, opacity: 1 }, "opened for another row midway, it stays");
   await page.keyboard.press("Escape");
-  await until(page, (root) => root.querySelector(".menu").hidden);
+  await until(page, (root) => root.querySelector(".track-menu").hidden);
   noErrors(errors);
 });
 
@@ -4339,5 +4348,155 @@ test("with reduced motion the panel and the clock change at once", async (t) => 
   await pickInPanel(page, "scx-playerClockPosition", "title");
   assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".clock-copy").length), 0);
   assert.equal(await clockWhere(page), "meta");
+  noErrors(errors);
+});
+
+// ---------------------------------------------------------------------------
+// Sleep timer
+
+const sleepLabel = (page) => inPlayer(page, (root) => root.querySelector(".btn.sleep").getAttribute("aria-label"));
+const sleepMenu = (page) =>
+  inPlayer(page, (root) => {
+    const menu = root.querySelector(".sleep-menu");
+    return menu.hidden || menu.inert
+      ? null
+      : [...menu.querySelectorAll(".menu-item:not([hidden])")].map((n) => (n.getAttribute("aria-checked") === "true" ? ">" : "") + n.textContent);
+  });
+async function pickSleep(page, label) {
+  await clickToggle(page, ".btn.sleep");
+  await page.locator(".sleep-menu .menu-item", { hasText: label }).click();
+}
+
+test("the sleep timer is set, shown and turned off from its menu, also by keyboard", async (t) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const { page, errors } = await setup(t, { viewport });
+    await openPlayer(page, 0);
+    assert.equal(await sleepLabel(page), "Sleep timer");
+    await clickToggle(page, ".btn.sleep");
+    const choices = ["15 minutes", "30 minutes", "45 minutes", "60 minutes", "End of this track"];
+    assert.deepEqual(await sleepMenu(page), choices);
+    const [button, menu] = await inPlayer(page, (root) =>
+      [".btn.sleep", ".sleep-menu"].map((s) => root.querySelector(s).getBoundingClientRect().toJSON())
+    );
+    assert.ok(menu.top >= button.bottom && menu.top - button.bottom <= 10, "right below its button");
+    assert.ok(menu.left >= 0 && menu.right <= viewport.width && menu.bottom <= viewport.height, "inside the window");
+    // Open, it keeps the controls: past the 3 s after which they fade.
+    await page.mouse.move(5, 500);
+    await page.waitForTimeout(3300);
+    const faded = (root) => ["idle", "still"].filter((name) => root.querySelector(".player").classList.contains(name));
+    assert.deepEqual(await inPlayer(page, faded), [], "controls and cursor stay");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    assert.equal(await sleepMenu(page), null);
+    assert.equal(await text(page, ".sleep-left"), "30 min");
+    assert.equal(await sleepLabel(page), "Sleep timer, 30 min left");
+    // Escape closes the menu, not the player, and focus goes back to the button.
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await sleepMenu(page), choices.map((c) => (c === "30 minutes" ? ">" + c : c)).concat("Turn off timer"));
+    await page.keyboard.press("Escape");
+    assert.equal(await sleepMenu(page), null);
+    assert.equal(await inPlayer(page, (root) => root.activeElement.classList.contains("sleep")), true);
+    await pickSleep(page, "Turn off timer");
+    assert.equal(await sleepLabel(page), "Sleep timer");
+    assert.equal(await inPlayer(page, (root) => root.querySelector(".sleep-left").hidden), true);
+    assert.equal((await counts(page)).toggle, 0);
+    noErrors(errors);
+  }
+});
+
+test("the sleep timer goes on with the player closed and pauses the music once", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => (window.__scxPlayer.sleepMinuteMs = 200));
+  await openPlayer(page, 0);
+  await pickSleep(page, "15 minutes"); // 3 s
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await clickLauncher(page);
+  await page.waitForFunction(() => document.getElementById("scx-player-host"));
+  assert.match(await sleepLabel(page), /left$/, "reopened, the player still shows it");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.sim.playing);
+  assert.equal((await counts(page)).toggle, 1);
+  // Pressing play again is the listener's choice.
+  await page.evaluate(() => window.sim.toggle());
+  await page.waitForTimeout(1500);
+  assert.equal((await sim(page)).playing, true);
+  noErrors(errors);
+});
+
+test("an open player says that the sleep timer ended; switching the player off clears the timer", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => (window.__scxPlayer.sleepMinuteMs = 40));
+  await openPlayer(page, 0);
+  await pickSleep(page, "15 minutes");
+  await until(page, (root) => root.querySelector(".notice").textContent === "Sleep timer ended. Music paused.");
+  assert.equal(await sleepLabel(page), "Sleep timer");
+  assert.equal((await sim(page)).playing, false);
+  await page.evaluate(() => window.sim.toggle());
+  await pickSleep(page, "15 minutes");
+  await page.evaluate(() => window.__scxPlayer.sync({ ...window.ScxSettings.DEFAULTS, enabled: false }));
+  await page.waitForTimeout(1200);
+  assert.equal((await sim(page)).playing, true);
+  noErrors(errors);
+});
+
+test("end of this track pauses before the next one, by the audio's position or by the bar alone", async (t) => {
+  for (const audio of [true, false]) {
+    const { page, errors } = await setup(t);
+    await openPlayer(page, 1); // 134 s
+    if (audio) {
+      await page.evaluate(() => {
+        // As audio-tap.js answers: a position between the bar's whole seconds.
+        const start = performance.now();
+        const at = () => window.sim.elapsed + Math.min(0.9, (performance.now() - (window.__tick ?? start)) / 1000);
+        document.addEventListener("scx-audio-end", () =>
+          document.dispatchEvent(new CustomEvent("scx-audio-left", { detail: { at: at(), left: 134 - at() } }))
+        );
+      });
+    }
+    await page.evaluate(() => window.sim.advance(130));
+    await pickSleep(page, "End of this track");
+    assert.equal(await text(page, ".sleep-left"), "This track");
+    await page.evaluate(() => {
+      window.__tick = performance.now();
+      window.__beat = setInterval(() => {
+        window.__tick = performance.now();
+        window.sim.advance(1);
+      }, 1000);
+    });
+    await page.waitForFunction(() => !window.sim.playing, null, { timeout: 8000 });
+    await page.waitForTimeout(1500);
+    const now = await sim(page);
+    assert.deepEqual([now.index, now.playing], [1, false]);
+    assert.equal(now.elapsed, 133, "in the track's last second");
+    noErrors(errors);
+  }
+});
+
+test("a large clock in the top bar keeps clear of a running sleep timer in a narrow window", async (t) => {
+  const settings = { enabled: true, playerEnabled: true, playerClock: true, playerClockPosition: "bar", playerClockScale: 150, playerClockSeconds: true, playerClockFormat: "12" };
+  for (const width of [360, 390, 560, 700]) {
+    const { page, errors } = await setup(t, { viewport: { width, height: 844 }, settings });
+    await openPlayer(page, 0);
+    await pickSleep(page, "End of this track");
+    const [close, clock, sleep] = await inPlayer(page, (root) =>
+      ['[aria-label="Close standalone player"]', ".top > .clock", ".btn.sleep"].map((s) => root.querySelector(s).getBoundingClientRect().toJSON())
+    );
+    assert.ok(clock.left >= close.right && clock.right <= sleep.left, `${width}: ${close.right} | ${clock.left}-${clock.right} | ${sleep.left}`);
+    noErrors(errors);
+  }
+});
+
+test("in a very short window the whole sleep timer menu can be reached", async (t) => {
+  const { page, errors } = await setup(t, { viewport: { width: 800, height: 260 } });
+  await openPlayer(page, 0);
+  await pickSleep(page, "15 minutes");
+  await clickToggle(page, ".btn.sleep");
+  await page.keyboard.press("End");
+  const [menu, off] = await inPlayer(page, (root) =>
+    [root.querySelector(".sleep-menu"), root.activeElement].map((n) => n.getBoundingClientRect().toJSON())
+  );
+  assert.ok(menu.bottom <= 260, `menu ends at ${menu.bottom}`);
+  assert.ok(off.top >= menu.top && off.bottom <= menu.bottom, "the last item scrolls into view");
   noErrors(errors);
 });

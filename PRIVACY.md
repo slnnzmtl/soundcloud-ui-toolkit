@@ -77,6 +77,10 @@ follow the beat. Contours is the motion the player starts with. This happens on 
 recorded, stored, changed or transmitted. With the Still or Drift motion, while playback is paused, while your system
 asks for reduced motion, or with the player closed, the sound is not read.
 
+The sleep timer is off until you set it. It runs in the page, is not stored and ends
+with the page. For "End of this track" the extension reads the playing track's
+position and length in that tab, not its sound.
+
 ## Data we do not collect
 
 - No analytics or telemetry

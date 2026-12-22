@@ -77,6 +77,7 @@
   /** Original line icons (24×24). Each entry: [d, fill?] */
   const ICONS = Object.freeze({
     collapse: [["M6 9.5l6 6 6-6"]],
+    sleep: [["M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z"]],
     visuals: [["M4 7h9M17 7h3M4 17h3M11 17h9"], ["M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z"]],
     play: [["M8.5 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L10.02 4.75A1 1 0 0 0 8.5 5.6z", true]],
     pause: [["M7 5.5A1.5 1.5 0 0 1 8.5 4h1A1.5 1.5 0 0 1 11 5.5v13A1.5 1.5 0 0 1 9.5 20h-1A1.5 1.5 0 0 1 7 18.5zM13 5.5A1.5 1.5 0 0 1 14.5 4h1A1.5 1.5 0 0 1 17 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-1a1.5 1.5 0 0 1-1.5-1.5z", true]],
@@ -291,9 +292,10 @@
       "aria-expanded": "false",
       "aria-controls": "scx-visuals",
     });
+    const topTools = el(doc, "div", { className: "top-group chrome" }, [visualsBtn]);
     const top = el(doc, "header", { className: "top" }, [
       el(doc, "div", { className: "top-group chrome" }, [closeBtn]),
-      el(doc, "div", { className: "top-group chrome" }, [visualsBtn]),
+      topTools,
     ]);
 
     // --- Clock -------------------------------------------------------------------
@@ -434,6 +436,20 @@
     const noticeFade = NS.vanishing(notice, { opacity: 0 }, () => {
       notice.textContent = "";
     });
+
+    // --- Sleep timer -----------------------------------------------------------
+    const sleep = NS.createSleepControl({
+      document: doc,
+      player,
+      root,
+      onPick: options.onSleepPick,
+      onMenuChange: () => {
+        wakeCursor();
+        scheduleIdle();
+      },
+    });
+    topTools.insertBefore(sleep.button, visualsBtn);
+    player.insertBefore(sleep.menu, notice);
 
     // --- Queue -----------------------------------------------------------------
     const queue = NS.createQueuePanel({
@@ -1752,6 +1768,7 @@
         pointerOverChrome ||
         editorOpen ||
         queue.isBusy() ||
+        sleep.isOpen() ||
         Boolean(scrub) ||
         volumePreview != null
       );
@@ -1802,7 +1819,7 @@
         const left = IDLE_MS - (view.performance.now() - cursorMovedAt);
         if (left > 20) {
           hideCursorLater(left);
-        } else if (!editorOpen && !queue.isBusy()) {
+        } else if (!editorOpen && !queue.isBusy() && !sleep.isOpen()) {
           player.classList.add("still");
         }
       }, wait);
@@ -2010,7 +2027,8 @@
       renderQueue: queue.render,
       showQueueUnavailable: queue.showUnavailable,
       settleQueue: queue.settle,
-      closeQueueMenu: () => queue.cancelDrag() || queue.closeMenu(true),
+      renderSleep: sleep.render,
+      closeMenus: () => queue.cancelDrag() || queue.closeMenu(true) || sleep.close(true),
       showNotice,
       focusInitial,
       restoreFocus,

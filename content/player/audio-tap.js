@@ -15,6 +15,10 @@
  * `scx-audio-clock` is answered with `scx-audio-time`, whose detail is the
  * playing element's position in seconds. It reads one number and attaches
  * nothing; the lyrics use it because the player bar only shows whole seconds.
+ *
+ * `scx-audio-end` is answered the same way with `scx-audio-left`: { at, left },
+ * the position and the seconds left to the end. The sleep timer uses it to stop
+ * before the next track is heard.
  */
 (function () {
   if (window !== window.top || !window.AudioContext) {
@@ -102,6 +106,18 @@
       const source = playingSource();
       if (source) {
         document.dispatchEvent(new CustomEvent("scx-audio-time", { detail: source.element.currentTime }));
+      }
+    } catch {
+      /* no answer: the asker falls back to the player bar */
+    }
+  });
+
+  document.addEventListener("scx-audio-end", () => {
+    try {
+      const source = playingSource();
+      if (source) {
+        const at = source.element.currentTime;
+        document.dispatchEvent(new CustomEvent("scx-audio-left", { detail: { at, left: source.element.duration - at } }));
       }
     } catch {
       /* no answer: the asker falls back to the player bar */

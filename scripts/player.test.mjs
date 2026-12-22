@@ -15,6 +15,8 @@ const PLAYER_FILES = [
   "content/player/queue-view.js",
   "content/player/lyrics.js",
   "content/player/lyrics-view.js",
+  "content/player/sleep.js",
+  "content/player/sleep-view.js",
   "content/player/image-file.js",
   "content/player/view.js",
   "content/player/winamp.js",
@@ -28,7 +30,7 @@ function loadPlayerPure() {
   context.globalThis = context;
   context.window = context;
   context.window.top = context;
-  for (const file of ["content/player/adapter.js", "content/player/queue.js", "content/player/lyrics.js", "content/player/visuals.js"]) {
+  for (const file of ["content/player/adapter.js", "content/player/queue.js", "content/player/lyrics.js", "content/player/sleep.js", "content/player/visuals.js"]) {
     vm.runInNewContext(read(file), context, { filename: file });
   }
   return context.__scxPlayer;
@@ -1284,4 +1286,200 @@ test("player image helpers sniff real formats and bound sizes", () => {
   assert.match(popupHtml, /id="player-enabled"/);
   assert.match(popupHtml, /id="player-auto-open"/);
   assert.match(read("popup/popup.js"), /\{ id: "player-enabled", key: "playerEnabled" \}/);
+});
+
+// ---------------------------------------------------------------------------
+// Sleep timer
+
+/** A sleep timer on a hand-driven clock, with one playing track. */
+function sleepSetup(over = {}) {
+  const { createSleepTimer, sleepUtil } = loadPlayerPure();
+  const world = { now: 0, id: "a", state: "playing", left: 100, exact: true, pauses: 0, deaf: 0, done: [], states: [], jobs: new Map(), next: 1, delay: 0, hidden: false, ...over };
+  const timer = createSleepTimer({
+    setTimeout: (fn, ms) => {
+      world.jobs.set(world.next, { fn, at: world.now + ms + world.delay });
+      return world.next++;
+    },
+    clearTimeout: (id) => world.jobs.delete(id),
+    now: () => world.now,
+    read: () => ({ identity: world.id, playbackState: world.state }),
+    trackLeft: () => (world.left == null ? null : { sec: world.left, exact: world.exact }),
+    hidden: () => world.hidden,
+    pause: () => {
+      world.pauses += 1;
+      if (world.deaf > 0) {
+        world.deaf -= 1;
+      } else {
+        world.state = "paused";
+      }
+    },
+    onChange: (state) => world.states.push(sleepUtil.leftText(state)),
+    onDone: (paused) => world.done.push(paused),
+  });
+  /** Let time pass, the track with it. */
+  const run = (ms) => {
+    const end = world.now + ms;
+    for (;;) {
+      const due = [...world.jobs].filter(([, job]) => job.at <= end).sort((x, y) => x[1].at - y[1].at)[0];
+      const to = due ? Math.max(world.now, due[1].at) : end;
+      if (world.state === "playing" && world.left != null) {
+        world.left -= (to - world.now) / 1000;
+      }
+      world.now = to;
+      if (!due) {
+        return;
+      }
+      world.jobs.delete(due[0]);
+      due[1].fn();
+    }
+  };
+  return { timer, world, run, last: () => world.states[world.states.length - 1] };
+}
+
+test("sleep timer counts down in minutes, then seconds, and pauses once on time", () => {
+  const { timer, world, run, last } = sleepSetup({ left: 9999 });
+  timer.start(15);
+  assert.equal(last(), "15 min");
+  run(60_000);
+  assert.equal(last(), "14 min");
+  run(13 * 60_000);
+  assert.equal(last(), "1:00");
+  run(18_000);
+  assert.equal(last(), "0:42");
+  run(41_900);
+  assert.equal(world.pauses, 0);
+  run(200);
+  assert.deepEqual([world.pauses, world.done, last()], [1, [true], ""]);
+  run(60_000);
+  assert.equal(world.pauses, 1);
+  assert.equal(world.jobs.size, 0, "nothing keeps running");
+});
+
+test("sleep timer: a new choice replaces the old, and turning it off leaves the music alone", () => {
+  const { timer, world, run } = sleepSetup({ left: 9999 });
+  timer.start(15);
+  run(10 * 60_000);
+  timer.start(30);
+  run(20 * 60_000);
+  assert.equal(world.pauses, 0);
+  timer.cancel();
+  run(60 * 60_000);
+  assert.deepEqual([world.pauses, world.done.length, world.jobs.size], [0, 0, 0]);
+});
+
+test("sleep timer tries again when SoundCloud misses the pause, but never pauses a listener who resumed", () => {
+  const { timer, world, run } = sleepSetup({ left: 9999, deaf: 1 });
+  timer.start(15);
+  run(15 * 60_000);
+  assert.equal(world.state, "playing");
+  run(1000);
+  assert.deepEqual([world.pauses, world.state], [2, "paused"]);
+  timer.onSnapshot({ identity: "a", playbackState: "paused" });
+  world.state = "playing";
+  timer.onSnapshot({ identity: "a", playbackState: "playing" });
+  run(10_000);
+  assert.equal(world.pauses, 2);
+});
+
+test("sleep timer ends quietly when the music is already paused", () => {
+  const { timer, world, run } = sleepSetup({ state: "paused" });
+  timer.start(15);
+  run(16 * 60_000);
+  assert.deepEqual([world.pauses, world.done], [0, [false]]);
+});
+
+test("end of this track pauses just before the end; the bar's whole seconds need a longer lead", () => {
+  for (const [exact, from, to] of [[true, 0.1, 0.3], [false, 1, 1.25]]) {
+    const { timer, world, run } = sleepSetup({ left: 100, exact });
+    timer.start("track");
+    run(100_000);
+    assert.equal(world.pauses, 1);
+    assert.ok(world.left >= from && world.left <= to, `${world.left} s left`);
+  }
+});
+
+test("end of this track stops in time in a hidden tab, whose timers come late while the bar ticks", () => {
+  for (const delay of [0, 300, 700, 1000]) {
+    for (const phase of [0, 200, 400, 600, 800]) {
+      const { timer, world, run } = sleepSetup({ left: 20.4, delay, hidden: true });
+      timer.start("track");
+      run(phase);
+      for (let i = 0; i < 25 && world.state === "playing"; i += 1) {
+        timer.onSnapshot({ identity: "a", playbackState: "playing" });
+        run(1000);
+      }
+      assert.equal(world.pauses, 1);
+      assert.ok(world.left > 0, `${delay} ms late, phase ${phase}: ${world.left} s left`);
+    }
+  }
+});
+
+test("a timer that runs out in the gap between two tracks stops the next one; music paused before stays alone", () => {
+  for (const choice of [15, "track"]) {
+    const { timer, world, run } = sleepSetup({ left: 9999 });
+    const tell = () => timer.onSnapshot({ identity: world.id, playbackState: world.state });
+    tell();
+    timer.start(choice);
+    if (choice === 15) {
+      run(15 * 60_000 - 200);
+    } else {
+      world.left = 0.4;
+      tell();
+      world.now += 400; // the end went by with no timer run
+    }
+    world.state = "paused";
+    tell();
+    run(300);
+    world.state = "playing";
+    world.id = "b";
+    world.left = 200;
+    tell();
+    run(100);
+    assert.deepEqual([world.pauses, world.state, world.done], [1, "paused", [true]], String(choice));
+    tell();
+    world.state = "playing";
+    tell();
+    run(10_000);
+    assert.equal(world.pauses, 1, "played again by the listener");
+  }
+});
+
+test("the time left comes from the audio only where it agrees with the bar", () => {
+  const { trackLeft } = loadPlayerPure().sleepUtil;
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const snap = (elapsedSec, durationSec) => ({ elapsedSec, durationSec });
+  assert.deepEqual(plain(trackLeft(snap(130, 134), { at: 130.6, left: 3.56 })), { sec: 3.56, exact: true });
+  assert.deepEqual(plain(trackLeft(snap(130, null), { at: 130.6, left: 3.56 })), { sec: 3.56, exact: true });
+  for (const audio of [null, { at: 60, left: 4 }, { at: 130, left: 60 }, { at: 130, left: Infinity }, { at: 130, left: NaN }]) {
+    assert.deepEqual(plain(trackLeft(snap(130, 134), audio)), { sec: 4, exact: false });
+  }
+  // Mid-change the bar can hold the old position with the new, shorter length.
+  assert.equal(trackLeft(snap(500, 134), { at: 500, left: 90 }), null);
+  assert.equal(trackLeft(snap(130, null), null), null);
+  assert.equal(trackLeft(snap(null, null), null), null);
+});
+
+test("end of this track waits through a pause, follows a skip and a seek, and catches a missed end", () => {
+  const { timer, world, run } = sleepSetup({ left: 100 });
+  const tell = () => timer.onSnapshot({ identity: world.id, playbackState: world.state });
+  timer.start("track");
+  run(20_000);
+  world.state = "paused";
+  tell();
+  run(600_000);
+  assert.deepEqual([world.pauses, world.jobs.size], [0, 0]);
+  world.state = "playing";
+  tell();
+  run(10_000);
+  Object.assign(world, { id: "b", left: 200 }); // skipped
+  tell();
+  run(100_000);
+  assert.equal(world.pauses, 0);
+  world.left = 5; // seeked close to the end
+  tell();
+  run(4000);
+  assert.equal(world.pauses, 0);
+  Object.assign(world, { id: "c", left: 200, now: world.now + 900 }); // the end went by unseen
+  tell();
+  assert.deepEqual([world.pauses, world.done], [1, [true]]);
 });
