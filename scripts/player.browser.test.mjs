@@ -60,6 +60,18 @@ async function openPlayer(page, index = 0) {
   await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".player"));
 }
 
+/**
+ * Clicks a button that fades with the controls, moving the mouse to it first as
+ * a person does: that brings faded controls back. Playwright's click checks what
+ * is under the point before it moves the mouse, so alone it would never wake them.
+ */
+async function clickToggle(page, selector) {
+  const button = page.locator(selector);
+  const box = await button.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await button.click();
+}
+
 const debug = (page) => page.evaluate(() => window.__scxPlayer.controller.debug());
 const counts = (page) => page.evaluate(() => ({ ...window.sim.counts }));
 const sim = (page) =>
@@ -1856,7 +1868,7 @@ const settled = (root) =>
 async function openQueue(page, n = 40, active = 0) {
   await page.evaluate(([count, at]) => window.sim.fillQueue(count, at), [n, active]);
   await openPlayer(page, 0);
-  await page.locator(".queue-toggle").click();
+  await clickToggle(page, ".queue-toggle");
   await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
 }
 
@@ -1880,7 +1892,7 @@ test("the queue toggle shows Next up, remembers the choice and restores SoundClo
     });
   await until(page, settled);
   const before = await centre();
-  await page.locator(".queue-toggle").click();
+  await clickToggle(page, ".queue-toggle");
   await until(page, (root) => root.querySelector(".queue-count").textContent === "9 tracks");
   await until(page, settled);
   assert.ok((await centre()) < before - 100, "the player moves up to make room");
@@ -1894,7 +1906,7 @@ test("the queue toggle shows Next up, remembers the choice and restores SoundClo
   // Reopening starts with the queue on; switching it off is remembered too.
   await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
-  await page.locator(".queue-toggle").click();
+  await clickToggle(page, ".queue-toggle");
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerQueue === false);
   assert.equal(await nativeQueueOpen(page), false);
   noErrors(errors);
@@ -1956,7 +1968,7 @@ test("a queue opened mid-list starts after the playing track, also with earlier 
     const { page, errors } = await setup(t);
     await page.evaluate(([n, at, above]) => window.sim.fillQueue(n, at, above), [size, active, base]);
     await openPlayer(page, 0);
-    await page.locator(".queue-toggle").click();
+    await clickToggle(page, ".queue-toggle");
     await page.waitForFunction(() => window.sim.queueSettled);
     await until(page, queueFilled);
     await until(page, startsAfter, active + 1);
@@ -1999,8 +2011,8 @@ test("reaching either end of a paged queue loads once, keeps the place and never
 
   // Closing and reopening far from the playing track goes back to it.
   await page.evaluate(() => (window.sim.queuePaged = false));
-  await page.locator(".queue-toggle").click();
-  await page.locator(".queue-toggle").click();
+  await clickToggle(page, ".queue-toggle");
+  await clickToggle(page, ".queue-toggle");
   await until(page, startsAfter, 21);
   await queueAtRest(page);
   await until(page, queueFilled);
@@ -2071,7 +2083,7 @@ test("dragging a row reorders SoundCloud's queue and keeps the list in place", a
       scrollTo(0, 700); // the page behind the player is usually scrolled
     }, base);
     await openPlayer(page, 0);
-    await page.locator(".queue-toggle").click();
+    await clickToggle(page, ".queue-toggle");
     await page.waitForFunction(() => window.sim.queueSettled);
     await until(page, queueFilled);
     const { top } = await queueAtRest(page);
@@ -2292,7 +2304,7 @@ test("a held-back removal is sent before it would be too late", async (t) => {
   const actions = {
     "skipping on": (page) => page.locator(".stage [aria-label='Next track']").click({ force: true }),
     "scrolling away": (page) => inPlayer(page, (root) => (root.querySelector(".queue-list").scrollTop = 1e6)),
-    "hiding the queue": (page) => page.locator(".queue-toggle").click(),
+    "hiding the queue": (page) => clickToggle(page, ".queue-toggle"),
   };
   for (const [name, act] of Object.entries(actions)) {
     const { page, errors } = await setup(t);
@@ -2321,8 +2333,8 @@ test("a held-back removal is sent before it would be too late", async (t) => {
     window.sim.renderQueue();
   });
   await until(page, (root) => root.querySelector(".queue-clear").textContent === "Clear 3 tracks? No undo");
-  await page.locator(".queue-toggle").click();
-  await page.locator(".queue-toggle").click();
+  await clickToggle(page, ".queue-toggle");
+  await clickToggle(page, ".queue-toggle");
   await until(page, (root) => root.querySelector(".queue-clear")?.textContent === "Clear");
   assert.deepEqual(await queueLog(page), ["remove:Queued track 3"]);
   await page.locator(".queue-clear").click();
@@ -2802,7 +2814,7 @@ const lyricsSettled = (root) =>
 async function openLyrics(page, index = 1, response = { ok: true, synced: LRC, plain: null, instrumental: false }) {
   await lyricsStub(page, response);
   await openPlayer(page, index);
-  await page.locator(".lyrics-toggle").click();
+  await clickToggle(page, ".lyrics-toggle");
 }
 
 test("the lyrics toggle asks once, follows the song five lines at a time and is remembered", async (t) => {
@@ -2811,7 +2823,7 @@ test("the lyrics toggle asks once, follows the song five lines at a time and is 
   await openPlayer(page, 1);
   assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-zone").hidden), true);
   assert.deepEqual(await lyricsMessages(page), [], "nothing is asked while lyrics are off");
-  await page.locator(".lyrics-toggle").click();
+  await clickToggle(page, ".lyrics-toggle");
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   assert.deepEqual(await lyricsMessages(page), [
     { type: "scx-lyrics-fetch", title: "Short Track", artist: await text(page, ".artist"), durationSec: 134 },
@@ -2837,7 +2849,7 @@ test("the lyrics toggle asks once, follows the song five lines at a time and is 
   await clickLauncher(page);
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   assert.equal((await lyricsMessages(page)).length, 2, "a new player asks again; nothing is stored");
-  await page.locator(".lyrics-toggle").click();
+  await clickToggle(page, ".lyrics-toggle");
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerLyrics === false);
   noErrors(errors);
 });
@@ -2861,7 +2873,7 @@ test("lyrics and the queue take each other's place", async (t) => {
   await page.evaluate(() => window.sim.fillQueue(6));
   await openLyrics(page);
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
-  await page.locator(".queue-toggle").click();
+  await clickToggle(page, ".queue-toggle");
   await until(page, (root) => root.querySelectorAll(".queue-row").length > 0);
   await until(page, (root) => root.querySelector(".lyrics-zone").hidden);
   assert.equal(await page.locator(".lyrics-toggle").getAttribute("aria-expanded"), "false");
@@ -2869,7 +2881,7 @@ test("lyrics and the queue take each other's place", async (t) => {
     const s = window.__stub.stores.sync.scxSettings;
     return s.playerQueue === true && s.playerLyrics === false;
   });
-  await page.locator(".lyrics-toggle").click();
+  await clickToggle(page, ".lyrics-toggle");
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   await until(page, (root) => root.querySelector(".queue-zone").hidden);
   assert.equal(await page.locator(".queue-toggle").getAttribute("aria-expanded"), "false");
@@ -3058,7 +3070,7 @@ test("the player keeps its place and size whatever the title", async (t) => {
       await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
       await openPlayer(page, 1);
       if (panel) {
-        await page.locator(panel).click();
+        await clickToggle(page, panel);
         // Open and at rest: the layout differs for a frame while it applies.
         await until(page, (root) => {
           const at = (sel) => getComputedStyle(root.querySelector(sel));
@@ -3166,7 +3178,8 @@ test("an enlarged player never outgrows the window", async (t) => {
 });
 
 test("a queue row lands where it is dropped in an enlarged player", async (t) => {
-  const { page, errors } = await setup(t, { settings: { enabled: true, playerScale: 140 } });
+  // Tall enough that the drop is clear of the list's edge, where a held row scrolls it.
+  const { page, errors } = await setup(t, { viewport: { width: 1440, height: 1000 }, settings: { enabled: true, playerScale: 140 } });
   await openQueue(page, 8, 3);
   await page.waitForFunction(() => window.sim.queueSettled);
   await page.locator(".queue-history").click();
@@ -3234,7 +3247,7 @@ test("the open lyrics fit every window size below the player", async (t) => {
       instrumental: false,
     });
     await openPlayer(page, 1);
-    await page.locator(".lyrics-toggle").click();
+    await clickToggle(page, ".lyrics-toggle");
     await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
     await until(page, lyricsSettled);
     const box = await inPlayer(page, (root) => {
@@ -3413,11 +3426,12 @@ test("the file dialog ending fullscreen does not close the player; Escape still 
     Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("no user activation"));
   });
   await chooser.setFiles({ name: "photo.png", mimeType: "image/png", buffer: await makeArtwork(browser, { label: "F" }) });
+  // A page can't return to fullscreen unasked: the player says how to. Read first:
+  // the notice goes away after a few seconds, and saving the image may take longer.
+  await until(page, (root) => /Double-click the background/.test(root.querySelector(".notice").textContent));
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   await until(page, (root) => root.querySelector(".image-status").textContent === "Saved.");
   assert.equal(await isOpen(), true);
-  // A page can't return to fullscreen unasked: the player says how to.
-  await until(page, (root) => /Double-click the background/.test(root.querySelector(".notice").textContent));
   assert.equal(await page.evaluate(() => document.fullscreenElement), null);
   // Escape still closes it.
   await page.keyboard.press("Escape");
@@ -3714,6 +3728,7 @@ test("a clock in the top bar stays while the controls fade, and its size follows
   assert.ok(Math.abs(centre) < 1, `centred in the bar: ${centre}`);
   await page.mouse.move(8, 300);
   await page.waitForTimeout(3600);
+  await until(page, (root) => !root.querySelector(".top-group").getAnimations().length); // the fade is over
   const faded = await inPlayer(page, (root) => ({
     idle: root.querySelector(".player").classList.contains("idle"),
     clock: getComputedStyle(root.querySelector(".clock")).opacity,
