@@ -163,6 +163,7 @@ Use these answers in the dashboard Privacy tab.
 | Small promo tile | `store/promo-small.png` | 440×280 | Yes (upload in dashboard) |
 | Marquee promo | `store/promo-marquee.png` | 1400×560 | Optional |
 | Screenshots | `store/screenshots/*.png` | 1280×800 | Yes (≥1) |
+| Promo pack | `store/promo-pack/` | 3 × 1280×800, 1 video | Optional |
 
 Source: the “SoundCloud UI Toolkit promo tiles” design canvas (https://claude.ai/artifact/MCn8TN4HDUSco2Da3wMZFW); export each artboard as PNG. The `.svg` files here are an older design.
 
@@ -179,6 +180,19 @@ Source: the “SoundCloud UI Toolkit promo tiles” design canvas (https://claud
 
 These are full-bleed 1280×800 PNGs ready for the dashboard. They are **not** included in the store zip (upload separately).
 The player and control panel shots use invented tracks and generated artwork.
+
+### Promo pack
+
+| File | Shows |
+| ---- | ----- |
+| [`01-playlist-page.png`](promo-pack/01-playlist-page.png) | Playlist page and bottom bar: enlarged layout, Purple theme |
+| [`02-standalone-player-contours.png`](promo-pack/02-standalone-player-contours.png) | Standalone player: Contours, Cyberpunk theme |
+| [`03-karaoke-lyrics.png`](promo-pack/03-karaoke-lyrics.png) | Karaoke lyrics over Contours, Flamingo theme |
+| [`promo-video.mp4`](promo-pack/promo-video.mp4) | 46 s, 1920×1080, 60 fps, with music: layout, queue, themes, fonts, player, Contours and other visuals, karaoke, queue in the player, clock |
+
+The dashboard takes the video as a YouTube link: upload the file there first, then paste its URL under “Promo video”.
+The tracks, artwork, lyrics and music are all invented for these assets. The page is SoundCloud’s own markup and styles, saved and filled with those tracks, with the extension’s code running on it.
+To make them again after a UI change, see [`scripts/promo/README.md`](../scripts/promo/README.md).
 
 Screenshots may show enlarged layout/queue; optional color presets are controlled from the popup and default to native SoundCloud colors.
 

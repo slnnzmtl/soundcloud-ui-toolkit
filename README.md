@@ -217,7 +217,8 @@ moving visual is running. The image pipeline for your own background is
 `npm run test:browser` (Playwright against the bottom-bar fixture in
 `scripts/fixtures/`; uses the preinstalled Playwright, no account, no live
 site). `npm run screens:player` writes review screenshots with synthetic
-artwork to `dist/player-screens/`.
+artwork to `dist/player-screens/`. `npm run promo` builds the store's promo
+screenshots and video: see [`scripts/promo/README.md`](scripts/promo/README.md).
 
 Developer notes: `SELECTORS.md` (selector map) and `snapshots/` (normalized
 browser-rendered DOM trees) are for maintenance only and are excluded from the
