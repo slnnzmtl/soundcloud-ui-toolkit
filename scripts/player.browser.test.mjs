@@ -1879,7 +1879,7 @@ async function openRowMenu(page, title) {
   const row = page.locator(".queue-row", { hasText: title });
   await row.hover();
   await row.locator(".queue-more").click();
-  await until(page, (root) => !root.querySelector(".menu").hidden);
+  await until(page, (root) => !root.querySelector(".track-menu").hidden);
 }
 
 test("the queue toggle shows Next up, remembers the choice and restores SoundCloud's panel", async (t) => {
@@ -2213,27 +2213,27 @@ test("the context menu likes, adds, removes and clears through SoundCloud", asyn
   await openQueue(page, 4);
   await openRowMenu(page, "Queued track 2");
   const items = await inPlayer(page, (root) =>
-    [...root.querySelectorAll(".menu-item")].map((button) => button.textContent)
+    [...root.querySelectorAll(".track-menu .menu-item")].map((button) => button.textContent)
   );
   assert.deepEqual(items, ["Play next", "Like", "Repost", "Share", "Add to Next up", "Add to Playlist", "Station", "Remove from Next up"]);
   const fits = await inPlayer(page, (root) => {
-    const box = root.querySelector(".menu").getBoundingClientRect();
+    const box = root.querySelector(".track-menu").getBoundingClientRect();
     return box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth;
   });
   assert.equal(fits, true);
-  await page.locator(".menu-item", { hasText: "Like" }).click();
+  await page.locator(".track-menu .menu-item", { hasText: "Like" }).click();
   await until(page, (root) => root.querySelectorAll(".queue-row.liked").length === 1);
 
   await openRowMenu(page, "Queued track 2");
-  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".menu-item")[1].textContent), "Unlike");
-  await page.locator(".menu-item", { hasText: "Add to Next up" }).click();
+  assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".track-menu .menu-item")[1].textContent), "Unlike");
+  await page.locator(".track-menu .menu-item", { hasText: "Add to Next up" }).click();
   await until(page, (root) => root.querySelector(".queue-count").textContent === "4 tracks");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "scx-player-host", "focus came back");
   assert.equal(await page.evaluate(() => document.querySelectorAll(".dropdownMenu").length), 0);
 
   // Right-click opens the same menu.
   await page.locator(".queue-row", { hasText: "Queued track 3" }).click({ button: "right" });
-  await page.locator(".menu-item", { hasText: "Remove" }).click();
+  await page.locator(".track-menu .menu-item", { hasText: "Remove" }).click();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.ok(!(await queueRows(page)).some((row) => row.title === "Queued track 3"), "gone at once");
   assert.equal(await inPlayer(page, (root) => root.querySelector(".queue-count").textContent), "3 tracks");
@@ -2258,7 +2258,7 @@ const undoText = (page) =>
 
 async function menuAction(page, title, label) {
   await openRowMenu(page, title);
-  await page.locator(".menu-item", { hasText: label }).click();
+  await page.locator(".track-menu .menu-item", { hasText: label }).click();
 }
 
 test("removing and clearing can be undone, and reach SoundCloud only afterwards", async (t) => {
@@ -2467,9 +2467,9 @@ test("a row's menu stays open when SoundCloud recreates the row", async (t) => {
   });
   await queueAtRest(page);
   await page.waitForTimeout(300);
-  assert.equal(await inPlayer(page, (root) => root.querySelector(".menu").hidden), false);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".track-menu").hidden), false);
   const before = await nativeOrder(page);
-  await page.locator(".menu-item", { hasText: "Play next" }).click();
+  await page.locator(".track-menu .menu-item", { hasText: "Play next" }).click();
   await page.waitForFunction(() => window.sim.queueLog.length === 1);
   assert.notDeepEqual(await nativeOrder(page), before, "the menu still acts on the track");
   noErrors(errors);
@@ -2490,7 +2490,7 @@ test("Play next moves a track up and back again", async (t) => {
   assert.deepEqual(await nativeOrder(page), original);
   assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:4", "2:5", "3:6", "4:7"]);
   await openRowMenu(page, "Queued track 4");
-  assert.equal(await page.locator(".menu-item", { hasText: "Play next" }).isDisabled(), true, "it is next already");
+  assert.equal(await page.locator(".track-menu .menu-item", { hasText: "Play next" }).isDisabled(), true, "it is next already");
   noErrors(errors);
 });
 
@@ -2611,7 +2611,7 @@ test("menu actions that need SoundCloud's own UI hand the page back", async (t) 
     await page.evaluate(() => (window.sim.repostPopup = true));
     await openQueue(page, 4);
     await openRowMenu(page, "Queued track 2");
-    await page.locator(".menu-item", { hasText: label }).click();
+    await page.locator(".track-menu .menu-item", { hasText: label }).click();
     await page.waitForFunction(() => !document.getElementById("scx-player-host"), null, { timeout: 4000 });
     assert.deepEqual(await queueLog(page), [`${logged}:Queued track 2`]);
     assert.equal(await nativeQueueOpen(page), nativeOpen, label);
@@ -2638,7 +2638,7 @@ test("the queue works from the keyboard and Escape closes the menu first", async
   await page.keyboard.press("ArrowUp");
   assert.equal(await inPlayer(page, (root) => root.activeElement.textContent), "Remove from Next up");
   await page.keyboard.press("Escape");
-  await until(page, (root) => root.querySelector(".menu").hidden);
+  await until(page, (root) => root.querySelector(".track-menu").hidden);
   assert.equal(await inPlayer(page, (root) => root.activeElement.classList.contains("queue-more")), true);
   assert.equal(await playerOpen(page), true);
   // Removing the focused row keeps focus in the list.
@@ -4192,8 +4192,15 @@ test("the Visuals panel, the track menu and messages fade out, out of reach at o
   const toggle = () => inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
   await toggle();
   await page.waitForTimeout(450);
+  /** Resolves at the first frame drawn of a fade, or once it is over. */
+  const fading = (sel) =>
+    page.waitForFunction((s) => {
+      const node = document.getElementById("scx-player-host").shadowRoot.querySelector(s);
+      return node.hidden || Number(getComputedStyle(node).opacity) < 1;
+    }, sel);
   await toggle();
-  await page.waitForTimeout(60);
+  assert.equal((await state(".editor")).inert, true);
+  await fading(".editor");
   const leaving = await state(".editor");
   assert.ok(!leaving.hidden && leaving.inert && leaving.opacity > 0 && leaving.opacity < 1, JSON.stringify(leaving));
   assert.equal(await inPlayer(page, (root) => root.activeElement.getAttribute("aria-controls")), "scx-visuals");
@@ -4206,14 +4213,14 @@ test("the Visuals panel, the track menu and messages fade out, out of reach at o
   await inPlayer(page, (root) => root.querySelector(".queue-more").click());
   await page.waitForTimeout(250);
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(50);
-  const menu = await state(".menu");
+  await fading(".track-menu");
+  const menu = await state(".track-menu");
   assert.ok(!menu.hidden && menu.inert && menu.opacity < 1, JSON.stringify(menu));
   await inPlayer(page, (root) => [...root.querySelectorAll(".queue-more")][1].click());
   await page.waitForTimeout(300);
-  assert.deepEqual(await state(".menu"), { hidden: false, inert: false, opacity: 1 }, "opened for another row midway, it stays");
+  assert.deepEqual(await state(".track-menu"), { hidden: false, inert: false, opacity: 1 }, "opened for another row midway, it stays");
   await page.keyboard.press("Escape");
-  await until(page, (root) => root.querySelector(".menu").hidden);
+  await until(page, (root) => root.querySelector(".track-menu").hidden);
   noErrors(errors);
 });
 
