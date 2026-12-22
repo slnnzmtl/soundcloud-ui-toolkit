@@ -208,6 +208,7 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; no permission prompt on open or track change
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
+- [ ] Standalone player lyrics file: Open file with an `.lrc` follows the music, also after the player is reopened; Use LRCLIB goes back; in fullscreen the dialog may end fullscreen, but the player stays open and a double-click on the background returns to it; a text file without times is refused and the lyrics stay
 - [ ] Standalone player with a logged-in account: like state and toggle; queue like, repost and add to playlist (use a test account)
 - [ ] Visuals panel background image: choose, replace, remove; picking My image with none saved opens the file chooser
 - [ ] Open the player when idle: opens after the delay only while playing; the tab moves to a bar-less fullscreen window and back to its place (index, pin, group) on close; a window's only tab moves too and returns to a new window of the same size and place

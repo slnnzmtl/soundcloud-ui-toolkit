@@ -392,9 +392,13 @@ test("a lyrics file that is unreadable, too large or untimed says which", async 
   const line = "[00:01.00] a";
   await lyricsUtil.readLyricsFile(lyricsFile(line.padEnd(100 * 1024, " ")));
   await rejects(lyricsFile(line.padEnd(100 * 1024 + 1, " ")), "That file is larger than 100 KB.");
-  await rejects(lyricsFile(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff])), "That file couldn't be read.");
-  await rejects(lyricsFile(`${line}\0`), "That file couldn't be read.");
+  for (const other of [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff]), `${line}\0`]) {
+    await rejects(lyricsFile(other), "That file couldn't be read. It has to be text saved as UTF-8.");
+  }
   await rejects({ name: "gone.lrc", size: 10, arrayBuffer: () => Promise.reject(new Error("NotFoundError")) }, "That file couldn't be read.");
+  const started = performance.now();
+  await rejects(lyricsFile("\n".repeat(100 * 1024)), "That file has no timed lines, so it can't follow the music.");
+  assert.ok(performance.now() - started < 1000, "blank lines take no time");
   for (const untimed of ["", "Just words\nand more", "[ar:Someone]\n[00:01.00]\n"]) {
     await rejects(lyricsFile(untimed), "That file has no timed lines, so it can't follow the music.");
   }

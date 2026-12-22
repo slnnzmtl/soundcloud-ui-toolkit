@@ -125,10 +125,7 @@
       fileInput.value = "";
       options.onFileChosen(file);
     });
-    dropFile.addEventListener("click", () => {
-      openFile.focus(); // this button goes
-      options.onFileDrop();
-    });
+    dropFile.addEventListener("click", () => options.onFileDrop());
 
     /** Where the lyrics come from, and what can be done about it. */
     function renderSource() {
@@ -144,10 +141,8 @@
       openFile.textContent = file ? "Replace" : "Open file";
       openFile.title = file ? "Open a different .lrc file for this track" : OPEN_TITLE;
       dropFile.hidden = !file;
-      if (focused === openInstead && openInstead.hidden) {
-        openFile.focus();
-      } else if (focused === openFile && openFile.hidden) {
-        openInstead.focus();
+      if (focused && focused.hidden && [openInstead, openFile, dropFile].includes(focused)) {
+        (openFile.hidden ? openInstead : openFile).focus();
       }
     }
 

@@ -1159,6 +1159,9 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   .stage { padding: 0 20px 24px; }
   .queue-zone, .lyrics-zone { padding: 20px 20px 12px; }
   .lyrics { --gap: 20px; }
+  /* Room for the lyrics' foot in two rows: the source with its buttons, and the timing. */
+  .player:is(.queue-on, .lyrics-on) .fg { grid-template-rows: auto auto minmax(300px, 1fr); }
+  .lyrics-file-name { max-width: 16ch; }
   .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 72%; }
   .field { height: 44px; }
 }

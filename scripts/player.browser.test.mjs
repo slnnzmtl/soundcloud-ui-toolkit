@@ -3026,7 +3026,7 @@ test("a lyrics file that can't be used says why and leaves the lyrics alone", as
   await openLyrics(page);
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   for (const [content, notice] of [
-    [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff]), "That file couldn't be read."],
+    [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff]), "That file couldn't be read. It has to be text saved as UTF-8."],
     [LRC.padEnd(100 * 1024 + 1, " "), "That file is larger than 100 KB."],
     ["No times here", "That file has no timed lines, so it can't follow the music."],
   ]) {
@@ -3035,6 +3035,30 @@ test("a lyrics file that can't be used says why and leaves the lyrics alone", as
     assert.deepEqual(await lyricsSource(page), { source: "Lyrics from LRCLIB", buttons: ["Open file"] });
     assert.equal((await lyricLines(page))[0], ">Line 0");
   }
+  // Cancelled: the same, and nothing is said.
+  await inPlayer(page, (root) => (root.querySelector(".notice").textContent = ""));
+  await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, ".lyrics-file")]);
+  await inPlayer(page, (root) => root.querySelector('.lyrics input[type="file"]').dispatchEvent(new Event("cancel")));
+  assert.equal(await text(page, ".notice"), "");
+  assert.equal((await lyricLines(page))[0], ">Line 0");
+  noErrors(errors);
+});
+
+test("a lyrics file's buttons fit a small window, and the focus outlives them", async (t) => {
+  const { page, errors } = await setup(t, { viewport: { width: 390, height: 640 }, reducedMotion: "reduce" });
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await inPlayer(page, (root) => root.querySelector(".lyrics-foot").scrollIntoView({ block: "end" }));
+  await chooseLyrics(page, "a-long-name-for-a-lyrics-file-of-one-song.lrc", LRC);
+  await until(page, (root) => root.querySelector(".lyrics-source").textContent.includes("a-long-name"));
+  const box = await inPlayer(page, (root) => {
+    const rect = (sel) => root.querySelector(sel).getBoundingClientRect();
+    return { foot: rect(".lyrics-foot").bottom, zone: rect(".lyrics-zone").bottom, right: rect(".lyrics-from").right };
+  });
+  assert.ok(box.foot <= box.zone && box.right <= 390, JSON.stringify(box));
+  await inPlayer(page, (root) => root.querySelectorAll(".lyrics-file")[1].focus());
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.activeElement?.textContent === "Open file");
   noErrors(errors);
 });
 

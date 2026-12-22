@@ -112,7 +112,7 @@
    * Seconds the file asks to move its lines: "[offset:+500]" shows them half a second sooner.
    */
   function offsetSec(text) {
-    const match = /^\s*\[offset:\s*([+-]?\d{1,6})\s*\]/im.exec(text);
+    const match = /^[ \t]*\[offset:\s*([+-]?\d{1,6})\s*\]/im.exec(text);
     return match ? -Number(match[1]) / 1000 : 0;
   }
 
@@ -135,14 +135,15 @@
     if (file.size > FILE_MAX_BYTES) {
       throw new LyricsFileError("That file is larger than 100 KB.");
     }
-    let text = null;
+    let bytes;
     try {
-      text = decodeText(new Uint8Array(await file.arrayBuffer()));
+      bytes = new Uint8Array(await file.arrayBuffer());
     } catch {
-      // moved, deleted or not allowed: said below
-    }
-    if (text === null) {
       throw new LyricsFileError("That file couldn't be read.");
+    }
+    const text = decodeText(bytes);
+    if (text === null) {
+      throw new LyricsFileError("That file couldn't be read. It has to be text saved as UTF-8.");
     }
     const shift = offsetSec(text);
     const move = (sec) => Math.max(0, sec + shift);
