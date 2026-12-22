@@ -15,7 +15,7 @@ process.chdir(top);
 const common = path.resolve(git("rev-parse", "--git-common-dir"));
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null;
-if (args.includes("--only") && !only) throw new Error('--only needs a pattern, e.g. --only "queue"');
+if (args.length && !(args.length === 2 && only && args[0] === "--only")) throw new Error('usage: test.mjs [--only "<pattern>"]');
 
 const children = new Set();
 function node(label, argv) {
@@ -75,6 +75,8 @@ for (const r of results) {
 }
 // A skipped or "todo" test exits 0, so it has to be caught here.
 if (!only && results.some((r) => r.pass !== r.tests || r.tests === 0)) { ok = false; if (results.some((r) => r.skipped)) console.log("Every test has to run: remove the skip or todo."); }
+// When nothing in a file ran, Node reports the file itself as one passing test.
+for (const r of results) if (/^\s*# Subtest: .*\.test\.mjs$/m.test(r.out)) { ok = false; console.log(`${r.label}: no test ran${only ? ` for "${only}"` : " in one of the files"}.`); }
 const ran = results.filter((r) => r.label.startsWith("browser")).reduce((n, r) => n + r.tests, 0);
 if (only ? ran === 0 : ran !== declared) { ok = false; console.log(`Browser tests run: ${ran}, expected ${only ? "at least 1" : declared}.`); }
 console.log(`${ok ? "PASS" : "FAIL"} in ${Math.round((Date.now() - started) / 1000)} s`);

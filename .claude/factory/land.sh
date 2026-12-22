@@ -21,7 +21,7 @@ patch_id() { git diff "$(git merge-base origin/main "$1")" "$1" | git patch-id -
 [[ -z "$(git status --porcelain)" ]] || fail "the worktree has uncommitted changes."
 # Ignored files vanish with the worktree. 'store' is ignored here, so a new
 # screenshot shows up only in this list.
-LOST="$(git status --porcelain --ignored --untracked-files=all | sed -n 's/^!! //p' | grep -Ev '(^|/)\.DS_Store$|^dist/|^node_modules' || true)"
+LOST="$(git status --porcelain --ignored --untracked-files=all | sed -n 's/^!! //p' | grep -Ev '(^|/)\.DS_Store$|^dist/player-screens/|^dist/[^/]*\.zip$|^node_modules' || true)"
 [[ -z "$LOST" ]] || fail "ignored files would be lost; add them with 'git add -f' or move them out: $LOST"
 for ZIP in "$TREE"/dist/*.zip; do
   [[ ! -e "$ZIP" ]] || cmp -s "$ZIP" "$ROOT/dist/${ZIP##*/}" || fail "copy ${ZIP##*/} to $ROOT/dist first."
