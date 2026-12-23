@@ -188,12 +188,12 @@ Source: the “SoundCloud UI Toolkit promo tiles” design canvas (https://claud
 | 1 | [`store/screenshots/01-before.png`](screenshots/01-before.png) | **Before** — default SoundCloud width (comparison) |
 | 2 | [`store/screenshots/02-enlarged.png`](screenshots/02-enlarged.png) | **After** — enlarged layout + queue |
 | 3 | [`store/screenshots/03-purple.png`](screenshots/03-purple.png) | Appearance preset (Accent / Purple) |
-| 4 | [`store/screenshots/04-control-panel.png`](screenshots/04-control-panel.png) | Control panel with live preview (Purple theme) |
-| 5 | [`store/screenshots/07-player.png`](screenshots/07-player.png) | Standalone player — Matrix theme, Scope visual |
-| 6 | [`store/screenshots/08-player-controls.png`](screenshots/08-player-controls.png) | Standalone player — controls over the cover, Cover glow |
+| 4 | [`store/screenshots/04-control-panel.png`](screenshots/04-control-panel.png) | Control panel with live preview; a saved preset is selected, with Copy code and the + tile |
+| 5 | [`store/screenshots/07-player.png`](screenshots/07-player.png) | Standalone player — Matrix theme, Scope visual, sleep timer running |
+| 6 | [`store/screenshots/08-player-controls.png`](screenshots/08-player-controls.png) | Standalone player — controls over the cover, live lyrics with Open file, Cover glow |
 
 These are full-bleed 1280×800 PNGs ready for the dashboard. They are **not** included in the store zip (upload separately).
-The player and control panel shots use invented tracks and generated artwork.
+The player and control panel shots use invented tracks and generated artwork. To make them again after a UI change: `node scripts/store-screens.mjs`, then copy `dist/store-screens/*.png` over them.
 
 ### Promo pack
 
