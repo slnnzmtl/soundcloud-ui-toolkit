@@ -141,7 +141,8 @@
         if (node.hidden || leaving) {
           return;
         }
-        if (!animate) {
+        // A hidden tab draws no frames, so a fade there would wait for its return.
+        if (!animate || node.ownerDocument.visibilityState === "hidden") {
           gone();
           return;
         }

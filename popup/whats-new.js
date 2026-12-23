@@ -1,6 +1,15 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    "1.7.0": [
+      "Added a sleep timer to the player: press the moon at the top right to pause the music after 15 to 60 minutes, or at the end of the track.",
+      "Open your own lyrics: with lyrics on in the player, press Open file under them and choose an .lrc file. It stays on your computer.",
+      "Share your colors: select a saved preset here and press Copy code. Press the + tile to add one from a code.",
+      "Changed a saved preset's colors? Press Update preset to keep them.",
+      "Themes, layout, queue and the player's panels now change smoothly.",
+      "Cover colors now use the artwork's strongest color.",
+      "Open the player when idle now opens only while SoundCloud is the window you used last, after 1 minute or more.",
+    ],
     "1.6.5": [
       "Added a clock to the player: turn it on under Clock in the Visuals panel, pick 12 or 24-hour, and show it in the top bar, above the title, or large while the controls are faded. Click the clock to switch formats.",
       "Turn on Open the player when idle in this popup to have the player open after a few minutes without the mouse or keyboard while music plays and the SoundCloud window is the one you used last. It stays closed while you use another window. It opens fullscreen in a window of its own on the same screen, and the tab moves back when you close the player. If you are still there, move the mouse or press a key in the first 5 seconds: it closes and stays closed for at least the time you chose. It works with or without the player button in the bottom bar.",

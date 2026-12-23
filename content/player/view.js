@@ -843,7 +843,7 @@
       }
     }
 
-    const moves = () => !player.classList.contains("reduced");
+    const moves = () => !player.classList.contains("reduced") && doc.visibilityState !== "hidden";
 
     /** Where the next cover comes from: 1 right, -1 left, 0 it only fades in. */
     let coverFrom = 0;
@@ -1974,7 +1974,7 @@
      * @returns {number} ms, 0 when there is nothing to show
      */
     function leave() {
-      if (player.classList.contains("reduced") || doc.visibilityState === "hidden") {
+      if (!moves()) {
         return 0;
       }
       // Losing hover and focus must not uncover the artwork during the fade.

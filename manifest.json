@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SoundCloud UI Toolkit: Dark Mode, Fullscreen, Custom Themes, and More",
-  "version": "1.6.5",
+  "version": "1.7.0",
   "description": "Standalone player with karaoke lyrics, custom themes and fonts, a wider layout and a larger queue for SoundCloud.",
   "homepage_url": "https://kazansky.dev/products/soundcloud-ui-toolkit",
   "minimum_chrome_version": "121",

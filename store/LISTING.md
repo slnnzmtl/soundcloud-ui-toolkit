@@ -13,9 +13,19 @@ here remains Chrome Web Store only.
 ./scripts/pack.sh
 ```
 
-Upload: `dist/soundcloud-ui-toolkit-1.6.5.zip` (or the zip name printed by `pack.sh`)
+Upload: `dist/soundcloud-ui-toolkit-1.7.0.zip` (or the zip name printed by `pack.sh`)
 
 Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
+
+## What’s new in 1.7.0
+
+- Sleep timer in the player: pause after 15, 30, 45 or 60 minutes, or at the end of the track; it keeps running with the player closed
+- Open your own .lrc lyrics file for the playing track; it stays on your computer
+- Share a saved preset as a short code and add one from a code; Update preset saves changed colors to it
+- Smooth changes: themes, fonts, Enlarged layout, Enlarged queue and the player’s colors, panels and menus (instant with reduced motion)
+- Cover colors use the artwork’s strongest color instead of a blend
+- Open the player when idle: only while SoundCloud is the window you used last, after 1 minute or more
+- Fixes: lyrics land on their line after a jump; artist tile rows are no longer cut off with Enlarged layout
 
 ## What’s new in 1.6.5
 
@@ -102,10 +112,11 @@ SoundCloud UI Toolkit gives SoundCloud more space, a look that suits you, and a 
 Standalone player
 
 • Fullscreen player: open the playing track from a button in SoundCloud’s bottom bar, with no browser bars around it. SoundCloud keeps playing while you watch.
-• Karaoke mode: press the microphone button to see live lyrics. The current line is large, the word being sung lights up, and you can click any line to jump to it.
+• Karaoke mode: press the microphone button to see live lyrics. The current line is large, the word being sung lights up, and you can click any line to jump to it. Have your own .lrc file? Open it for the playing track.
 • Moving visuals: choose a glow, horizon, blurred artwork or plain black background, or use your own image. Add one of five motions, including Winamp-style Spectrum, Scope and Warp visuals that react to the music.
 • Colors that match: take them from the track’s cover or from your theme.
 • Queue in the player: see what’s next, play any track, drag to reorder, and like or add tracks to playlists.
+• Sleep timer: pause the music after 15 to 60 minutes, or at the end of the track.
 • Clock: show the time in the player, in 12 or 24-hour format, small or large.
 • Opens when idle: optionally let the player open by itself after a while without the mouse or keyboard while music plays.
 
@@ -114,7 +125,7 @@ SoundCloud, your way
 • Wider layout: expand the main content area up to 1,800 px, or 2,000 px on very wide screens, to make better use of your screen.
 • Larger play queue: give long track names, remix titles and DJ mix names more room. Hover over a title to see all of it.
 • Built-in themes: pick from 22 Classic, Accent, Style and Homage themes, or keep SoundCloud’s native colors with Default.
-• Custom themes: create your own colors and save up to six presets.
+• Custom themes: create your own colors, save up to six presets and share them as short codes.
 • Fonts: choose from 38 Google Fonts.
 • Rounded corners: adjust the rounding of artwork, buttons and the play control.
 • Hide artist tools and banners: remove interface elements you don’t need.
@@ -125,7 +136,8 @@ Open SoundCloud, click the extension icon, and choose your layout, theme and fon
 
 Good to know
 
-• Lyrics are off until you turn them on. While they are on, the playing track’s title, artist and length are sent to LRCLIB, a free public lyrics database, to find the words. Not every track has lyrics, and some have text without timing. Word highlighting is estimated when a song has no word-by-word timing.
+• Lyrics are off until you turn them on. While they are on, the playing track’s title, artist and length are sent to LRCLIB, a free public lyrics database, to find the words, unless you opened a lyrics file for it. Not every track has lyrics, and some have text without timing. Word highlighting is estimated when a song has no word-by-word timing.
+• Fonts come from Google Fonts: choosing one downloads it from Google. Nothing is requested while Font is on Default.
 • The extension works only on https://soundcloud.com/. It does not change the audio, inject ads or collect personal data.
 • SoundCloud UI Toolkit is an independent extension and is not affiliated with SoundCloud.
 ```
@@ -140,16 +152,18 @@ Use these answers in the dashboard Privacy tab.
 
 | Permission / host | Justification |
 | ----------------- | ------------- |
-| `storage` | Stores the master enable toggle, layout toggles (enlarged layout, enlarged queue, hide artist tools), hero/font/rounding choices, and an appearance preset id so preferences persist and sync with Chrome sync. On the device only, and only while a tab sits in the window the idle-opened player made for it: where that tab came from (ids, position, pin, the window's place), so it can be put back. In memory only, until the browser closes: which saved preset is having its colors changed. |
+| `storage` | Stores the master enable toggle, layout toggles (enlarged layout, enlarged queue, hide artist tools), player choices, hero/font/rounding choices, the chosen theme and saved color presets, so preferences persist and sync with Chrome sync. On the device only, and only while a tab sits in the window the idle-opened player made for it: where that tab came from (ids, position, pin, the window's place), so it can be put back. Also on the device only: the user's own background image for the player, and small flags for the What's new and review dialogs, SoundCloud's light or dark mode and the optional artwork permission. A copy of the preferences is kept in soundcloud.com's page storage so pages open in the right colors at once. In memory only, until the browser closes: which saved preset is having its colors changed. |
 | `scripting` | Injects layout/theme CSS/JS into SoundCloud’s same-origin player iframe (`/n/*`) when that frame is created after the parent page loads (SPA navigation). |
-| `webNavigation` | Detects committed/completed navigations and history updates for SoundCloud frames so the player iframe can receive layout and theme styles. |
+| `webNavigation` | Detects committed/completed navigations and history updates for SoundCloud frames so the player iframe can receive layout and theme styles. Also notices when a page in the window the idle-opened player made for itself is loaded again, so its tab can be put back. |
 | Host: `https://soundcloud.com/*` | Content scripts and injection run only on SoundCloud. |
+| Hosts: `https://fonts.googleapis.com/*`, `https://fonts.gstatic.com/*` | Download the Google Font the user picks in the popup (style sheet and font files only, no code). No request while Font is on Default. |
+| Host (optional): `https://*.sndcdn.com/*` | Asked for when the user picks the Cover background for the hero, or a theme that comes with it: reads the artwork's colors to tint the hero, and the standalone player when it is open. Artwork is not stored or sent. |
 
 ### Remote code / user data
 
-- **Does this extension collect user data?** No personal data. Only local/sync preferences (booleans + appearance preset id).
+- **Does this extension collect user data?** No personal data. Only preferences (switches, theme, font, saved color presets with their names, player choices), kept on the device or in Chrome sync, and the player's background image if the user chooses one, kept on the device only.
 - **Does it read audio?** Only while the standalone player is open and a visual that follows the beat (Contours, Spectrum, Scope or Warp) is running: momentary levels of the track playing in that tab are analysed on the device so the visual follows the beat. Contours is the default motion. Not with the Still or Drift motion. Nothing is recorded, stored, changed or sent.
-- **Does it send anything to a third party?** Only for lyrics in the standalone player, which are off until the user presses the lyrics button: the playing track's title, artist and length go to LRCLIB (`https://lrclib.net`) to look up the words. No cookies, referrer or identifiers; nothing is stored. A lyrics file the user opens is read in the tab only: not stored, not sent. In the store form this may count as "website content" used for a user-facing feature — review the data-use answers before submitting.
+- **Does it send anything to a third party?** Two requests, each only after the user turns the feature on. A Google Font picked in the popup is downloaded from Google (the request names the font, without cookies). Lyrics in the standalone player are off until the user presses the lyrics button: then the playing track's title, artist and length go to LRCLIB (`https://lrclib.net`) to look up the words. No cookies, referrer or identifiers; nothing is stored. A lyrics file the user opens is read in the tab only: not stored, not sent. In the store form this may count as "website content" used for a user-facing feature — review the data-use answers before submitting.
 - **Does this extension sell user data?** No.
 - **Does this extension use remote code?** No. All scripts ship inside the extension package.
 - **Privacy policy URL** (after `PRIVACY.md` is on the default branch):  
@@ -209,6 +223,9 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
 - [ ] Standalone player lyrics file: Open file with an `.lrc` follows the music, also after the player is reopened; Use LRCLIB goes back; in fullscreen the dialog may end fullscreen, but the player stays open and a double-click on the background returns to it; a text file without times is refused and the lyrics stay
+- [ ] Sleep timer: the moon at the top right; 15 minutes shows the time left and keeps running with the player closed; End of this track pauses before the next one is heard; Turn off clears it
+- [ ] Saved preset: Copy code, delete the preset, add it back with the + tile; change its colors, close and reopen the popup, Update preset keeps them
+- [ ] Changing the theme, Enlarged layout and Enlarged queue eases the page, also with the player open; with the system's reduced motion on it is instant
 - [ ] Standalone player with a logged-in account: like state and toggle; queue like, repost and add to playlist (use a test account)
 - [ ] Visuals panel background image: choose, replace, remove; picking My image with none saved opens the file chooser
 - [ ] Open the player when idle: opens after the delay only while playing; the tab moves to a bar-less fullscreen window and back to its place (index, pin, group) on close; a window's only tab moves too and returns to a new window of the same size and place
