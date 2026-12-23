@@ -1655,15 +1655,18 @@
       }
 
       function returnToFullscreen() {
-        // Not for the click that opens the next file dialog, which would end it again.
-        if (owesFullscreen && !choosingFile && !fsPending) {
+        // Not for the click that opens the next file dialog, which would end it
+        // again, or a menu, which closes as the window changes size.
+        if (owesFullscreen && !choosingFile && !fsPending && !ui.isMenuOpen()) {
           enterFullscreen(true);
         }
       }
       on(host, "click", returnToFullscreen);
-      // On release, so that the press has done its own work first. Escape closes the player instead.
+      // On release, so that the press has done its own work first. Escape closes
+      // the player instead, and Space presses a button only after this: its
+      // click comes by above.
       on(view, "keyup", (event) => {
-        if (event.key !== "Escape") {
+        if (event.key !== "Escape" && !(event.key === " " && ui.ownsSpace())) {
           returnToFullscreen();
         }
       }, true);
@@ -1704,8 +1707,7 @@
         event.stopPropagation();
         if (event.type !== "keydown") {
           if (event.type === "keyup" && isPlainSpace(event)) {
-            const target = event.composedPath()[0];
-            if (!ui.isInteractive(target)) {
+            if (!ui.ownsSpace()) {
               event.preventDefault();
             }
           }
@@ -1724,8 +1726,7 @@
           return;
         }
         if (isPlainSpace(event)) {
-          const target = event.composedPath()[0];
-          if (ui.isInteractive(target)) {
+          if (ui.ownsSpace()) {
             return; // native activation (button, radio, slider) handles it
           }
           event.preventDefault();

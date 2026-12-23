@@ -1872,6 +1872,12 @@
         player.focus({ preventScroll: true });
       }
     });
+    // How the focused element got the focus; see ownsSpace.
+    let pointerLast = false;
+    let focusByPointer = false;
+    root.addEventListener("pointerdown", () => (pointerLast = focusByPointer = true), true);
+    root.addEventListener("keydown", () => (pointerLast = false), true);
+    root.addEventListener("focusin", () => (focusByPointer = pointerLast), true);
     for (const zone of [top, cover, controls, editor.node]) {
       zone.addEventListener("pointerenter", () => {
         pointerOverChrome = true;
@@ -2031,6 +2037,7 @@
       showQueueUnavailable: queue.showUnavailable,
       settleQueue: queue.settle,
       renderSleep: sleep.render,
+      isMenuOpen: () => queue.isBusy() || sleep.isOpen(),
       closeMenus: () => queue.cancelDrag() || queue.closeMenu(true) || sleep.close(true),
       showNotice,
       focusInitial,
@@ -2039,7 +2046,16 @@
       trapTab,
       noteKeyboard,
       cancelScrub,
-      isInteractive,
+      /**
+       * Whether Space belongs to a control: one reached by keyboard, or in an
+       * open menu. A button that a click left focused leaves it to play and
+       * pause. Asked here because the closed shadow root hides the event's real
+       * target from listeners on the host and the window.
+       */
+      ownsSpace: () => {
+        const focused = root.activeElement;
+        return isInteractive(focused) && (!focusByPointer || Boolean(focused.closest(".menu")));
+      },
       setReducedMotion(reduced) {
         player.classList.toggle("reduced", Boolean(reduced));
         renderTime();
