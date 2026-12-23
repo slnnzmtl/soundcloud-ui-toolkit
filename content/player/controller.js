@@ -1663,10 +1663,10 @@
       }
       on(host, "click", returnToFullscreen);
       // On release, so that the press has done its own work first. Escape closes
-      // the player instead, and Space presses a button only after this: its
-      // click comes by above.
+      // the player instead, and Space (with Shift or the like, on any button)
+      // presses a button only after this: its click comes by above.
       on(view, "keyup", (event) => {
-        if (event.key !== "Escape" && !(event.key === " " && ui.ownsSpace())) {
+        if (event.key !== "Escape" && !(event.key === " " && (!isPlainSpace(event) || ui.ownsSpace()))) {
           returnToFullscreen();
         }
       }, true);

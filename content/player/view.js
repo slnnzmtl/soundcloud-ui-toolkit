@@ -216,6 +216,9 @@
   const INTERACTIVE_SELECTOR =
     'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"], [role="slider"]';
 
+  /** What Space presses. */
+  const SPACE_SELECTOR = 'button, select, input[type="radio"], input[type="checkbox"]';
+
   function isInteractive(node) {
     return Boolean(
       node &&
@@ -1873,11 +1876,23 @@
       }
     });
     // How the focused element got the focus; see ownsSpace.
-    let pointerLast = false;
+    // Only a key that moves the focus, while it does, makes it the keyboard's:
+    // the browser also gives focus anew after a window switch, and code puts it
+    // back after a menu or a redrawn row, and neither changes whose it is.
     let focusByPointer = false;
-    root.addEventListener("pointerdown", () => (pointerLast = focusByPointer = true), true);
-    root.addEventListener("keydown", () => (pointerLast = false), true);
-    root.addEventListener("focusin", () => (focusByPointer = pointerLast), true);
+    let keyMoves = false;
+    root.addEventListener("pointerdown", () => (focusByPointer = true), true);
+    root.addEventListener("keydown", (event) => {
+      if (/^(Tab|Arrow|Home$|End$|Page)/.test(event.key)) {
+        keyMoves = true;
+        view.setTimeout(() => (keyMoves = false), 0);
+      }
+    }, true);
+    root.addEventListener("focusin", () => {
+      if (keyMoves) {
+        focusByPointer = false;
+      }
+    }, true);
     for (const zone of [top, cover, controls, editor.node]) {
       zone.addEventListener("pointerenter", () => {
         pointerOverChrome = true;
@@ -2049,12 +2064,12 @@
       /**
        * Whether Space belongs to a control: one reached by keyboard, or in an
        * open menu. A button that a click left focused leaves it to play and
-       * pause. Asked here because the closed shadow root hides the event's real
+       * pause, and so do sliders and links, which have no use for it. Asked here because the closed shadow root hides the event's real
        * target from listeners on the host and the window.
        */
       ownsSpace: () => {
         const focused = root.activeElement;
-        return isInteractive(focused) && (!focusByPointer || Boolean(focused.closest(".menu")));
+        return Boolean(focused?.matches(SPACE_SELECTOR)) && (!focusByPointer || Boolean(focused.closest(".menu")));
       },
       setReducedMotion(reduced) {
         player.classList.toggle("reduced", Boolean(reduced));

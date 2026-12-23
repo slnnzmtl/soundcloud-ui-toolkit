@@ -3664,6 +3664,20 @@ test("Space presses the focused button in a player as sealed as the real one", a
   await page.keyboard.press("Space");
   assert.equal((await counts(page)).toggle, 1, "after a mouse click on a button it still plays and pauses");
   assert.equal(await page.evaluate(() => window.__root.querySelector(".lyrics-toggle").getAttribute("aria-expanded")), "true");
+  // Coming back from another window gives the same button its focus anew, after a key press.
+  await page.evaluate(() => {
+    const button = window.__root.activeElement;
+    button.blur();
+    button.focus();
+  });
+  await page.keyboard.press("Space");
+  assert.equal((await counts(page)).toggle, 2, "and still does after a window switch");
+  assert.equal(await page.evaluate(() => window.__root.querySelector(".lyrics-toggle").getAttribute("aria-expanded")), "true");
+  // Space means nothing to a slider, so it plays and pauses there too.
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => window.__root.querySelector('[role="slider"]').focus());
+  await page.keyboard.press("Space");
+  assert.equal((await counts(page)).toggle, 3, "on the seek bar it plays and pauses");
   noErrors(errors);
 });
 
@@ -3684,6 +3698,20 @@ test("waiting to return to fullscreen, Space on a file button still opens its di
   await inPlayer(page, (root) => root.querySelector('.lyrics-zone input[type="file"]').dispatchEvent(new Event("cancel")));
   await page.mouse.click(720, 860);
   await backInFullscreen(page);
+  noErrors(errors);
+});
+
+test("waiting to return to fullscreen, Shift+Space on a clicked file button is left for its dialog", async (t) => {
+  const { page, errors, allow } = await afterFileDialog(t, { playerLyrics: true });
+  await page.waitForTimeout(5200);
+  await allow();
+  await inPlayer(page, (root) => {
+    root.querySelector('.lyrics-zone input[type="file"]').addEventListener("click", () => (window.__asked = navigator.userActivation.isActive));
+    root.querySelector(".lyrics-file").focus();
+  });
+  await page.keyboard.press("Shift+Space");
+  await page.waitForFunction(() => window.__asked !== undefined);
+  assert.equal(await page.evaluate(() => window.__asked), true, "the press is left for the dialog");
   noErrors(errors);
 });
 
