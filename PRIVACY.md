@@ -37,6 +37,9 @@ it was pinned, and that window’s size, place and state), so the tab can be put
 back even if its page was reloaded or the extension was updated meanwhile. It
 holds no address, title or content of any tab; an entry is removed when its
 tab goes back, and all of them when the browser starts.
+While you change the colours of a saved preset, `chrome.storage.session` (memory
+only, gone when the browser closes) holds that preset's id and the new colours
+(`scxPresetEdit`), so the popup can still offer to update it when reopened.
 These values do not sync and are not personal data.
 
 Standalone player: its on/off switch, whether its queue or its lyrics are shown, and visual
@@ -69,6 +72,11 @@ no referrer, no account or device identifier and nothing else from the page;
 like any web request it reaches LRCLIB from your IP address. The answer is kept
 in memory while the player is open and is not stored. With lyrics off, nothing
 is sent. LRCLIB is not operated by the extension's authors.
+
+You can open a lyrics file from your computer for the playing track instead.
+The extension reads the file you choose, keeps its text and name in the
+SoundCloud tab's memory until the page is reloaded, and never stores or sends
+them. While a track has such a file, it is not looked up on LRCLIB.
 
 While the standalone player is open and one of the visuals that follow the beat
 (Contours, Spectrum, Scope or Warp) is running, the extension reads the momentary

@@ -238,8 +238,8 @@
    *   onClose: () => void,
    *   onEnterFullscreen: () => void,
    *   onImageFile: (file: File) => Promise<void>,
-   *   onImageChoosing: () => void,
-   *   onImageChosen: () => void,
+   *   onFileChoosing: () => void,
+   *   onFileDialogClosed: () => void,
    *   onImageRemove: () => Promise<void>,
    *   onNavigate: (target: "track" | "artist") => void,
    *   onLyricsToggle: (open: boolean) => void,
@@ -476,6 +476,9 @@
       player,
       onSeek: (seconds) => options.onIntent("seek", seconds),
       onRetry: options.onLyricsRetry,
+      onFileChoosing: () => options.onLyricsFileChoosing(),
+      onFileChosen: options.onLyricsFile,
+      onFileDrop: options.onLyricsFileDrop,
     });
     fg.appendChild(lyrics.node);
     lyricsBtn.addEventListener("click", () => options.onLyricsToggle(!lyrics.isOpen()));
@@ -1169,16 +1172,16 @@
     }
     function chooseImage() {
       if (!imageBusy) {
-        options.onImageChoosing();
+        options.onFileChoosing();
         editor.imageFile.click();
       }
     }
-    editor.imageFile.addEventListener("cancel", () => options.onImageChosen());
+    editor.imageFile.addEventListener("cancel", () => options.onFileDialogClosed());
     editor.imageChoose.addEventListener("click", chooseImage);
     editor.imageFile.addEventListener("change", () => {
       const file = editor.imageFile.files && editor.imageFile.files[0];
       editor.imageFile.value = "";
-      options.onImageChosen();
+      options.onFileDialogClosed();
       if (!file || imageBusy) {
         return;
       }

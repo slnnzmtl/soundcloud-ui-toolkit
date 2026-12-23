@@ -52,7 +52,7 @@ export function contentScripts() {
 /** Page-world stand-in for chrome.* used by the content scripts. */
 export const CHROME_STUB = `(() => {
   if (window.__stub) return;
-  const stores = { sync: {}, local: {} };
+  const stores = { sync: {}, local: {}, session: {} };
   const changeListeners = new Set();
   const messageListeners = new Set();
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -124,6 +124,7 @@ export const CHROME_STUB = `(() => {
     storage: {
       sync: area("sync"),
       local: area("local"),
+      session: area("session"),
       onChanged: {
         addListener(fn) { changeListeners.add(fn); },
         removeListener(fn) { changeListeners.delete(fn); },

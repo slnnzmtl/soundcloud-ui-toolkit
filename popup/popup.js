@@ -22,6 +22,8 @@
     isCompleteCustomPaletteInput,
     sanitizeCustomPalette,
     createCustomPreset,
+    presetToCode,
+    presetFromCode,
     findCatalogTheme,
     findCustomPreset,
     isCustomThemeId,
@@ -112,16 +114,30 @@
   const presetActions = document.getElementById("preset-actions");
   const presetName = document.getElementById("preset-name");
   const presetDelete = document.getElementById("preset-delete");
+  const presetCopy = document.getElementById("preset-copy");
+  const presetUpdate = document.getElementById("preset-update");
+  const codeToggle = document.getElementById("code-toggle");
+  const codeForm = document.getElementById("preset-code");
+  const codeLabel = document.getElementById("code-label");
+  const codeInput = document.getElementById("code-input");
+  const codeAdd = document.getElementById("code-add");
+  const codeCancel = document.getElementById("code-cancel");
   const themeName = document.getElementById("theme-name");
   const fontSelect = document.getElementById("ui-font");
 
   const CUSTOM_PALETTE_PERSIST_MS = 220;
+  /** Session memory only: { id, palette } of the saved preset whose colours are being changed. */
+  const PRESET_EDIT_KEY = "scxPresetEdit";
+  const COPIED_MS = 2000;
+  const FULL_MESSAGE = `You have ${MAX_CUSTOM_PRESETS} presets. Delete one to add another.`;
   const LIVE_SETTINGS_MESSAGE = "scx-settings-live";
 
   let nativeScheme = "light";
   let currentSettings = null;
   let lastPresetTheme = "midnight";
   let customPaletteDraft = null;
+  let codeOpen = false;
+  let copiedTimer = null;
   let customPalettePersistTimer = null;
   let customPaletteSaveInFlight = false;
   let initialHeroBackgroundStyle = "default";
@@ -223,7 +239,7 @@
     document.getElementById("extension-enabled-label").textContent = active
       ? "Enabled"
       : "Disabled";
-    syncSavePresetButton(currentSettings);
+    syncPresetButtons(currentSettings);
   }
 
   function syncSwitch(input, enabled) {
@@ -236,6 +252,49 @@
     if (themeId !== "custom") {
       lastPresetTheme = sanitizeTheme(themeId, currentPresets());
     }
+  }
+
+  /** Lets a popup opened later in this browser session still offer "Update preset". */
+  function storePresetEdit(palette) {
+    const preset = findCustomPreset(currentPresets(), lastPresetTheme);
+    if (preset) {
+      chrome.storage.session.set({ [PRESET_EDIT_KEY]: { id: preset.id, palette } });
+    } else {
+      forgetPresetEdit();
+    }
+  }
+
+  function forgetPresetEdit() {
+    chrome.storage.session.remove(PRESET_EDIT_KEY);
+  }
+
+  /** The palette has to match: another computer may have synced custom colours of its own. */
+  function restorePresetEdit(settings) {
+    return new Promise((resolve) => {
+      chrome.storage.session.get(PRESET_EDIT_KEY, (result) => {
+        const edit = result && result[PRESET_EDIT_KEY];
+        if (
+          edit &&
+          settings.theme === "custom" &&
+          customPalettesEqual(edit.palette, settings.customPalette) &&
+          findCustomPreset(settings.customPresets, edit.id)
+        ) {
+          lastPresetTheme = edit.id;
+        }
+        resolve();
+      });
+    });
+  }
+
+  /** The saved preset the custom colours started from, once they differ from it. */
+  function editedPreset(settings) {
+    if (!settings || settings.theme !== "custom") {
+      return null;
+    }
+    const preset = findCustomPreset(settings.customPresets, lastPresetTheme);
+    return preset && !customPalettesEqual(preset.palette, settings.customPalette)
+      ? preset
+      : null;
   }
 
   function currentPresets() {
@@ -305,6 +364,7 @@
 
   function persistCustomPalette(palette) {
     customPaletteSaveInFlight = true;
+    storePresetEdit(palette);
     return setSettings({
       theme: "custom",
       customPalette: palette,
@@ -383,7 +443,16 @@
       presetName.value = preset.label;
     }
     customActions.hidden = active !== "custom";
-    customPanel.hidden = Boolean(catalog);
+    customPanel.hidden = codeOpen || Boolean(catalog);
+    codeForm.hidden = !codeOpen;
+    codeToggle.setAttribute("aria-expanded", String(codeOpen));
+
+    const edited = editedPreset(settings);
+    presetUpdate.hidden = !edited;
+    presetUpdate.title = edited ? `Save these colors to “${edited.label}”` : "";
+    customSave.textContent = edited ? "Save as new" : "Save preset";
+    customReset.textContent = edited ? "Reset" : "Reset colors";
+    syncPresetButtons(settings);
   }
 
   function readCustomFieldsFromDom() {
@@ -792,10 +861,8 @@
     themeList.replaceChildren(fragment);
   }
 
-  function syncSavePresetButton(settings) {
-    if (!customSave) {
-      return;
-    }
+  /** Buttons with a reason of their own to be off, besides the master switch. */
+  function syncPresetButtons(settings) {
     const count = (settings && settings.customPresets
       ? settings.customPresets
       : []
@@ -806,6 +873,102 @@
     customSave.title = atCap
       ? `Maximum of ${MAX_CUSTOM_PRESETS} saved presets`
       : "";
+    codeAdd.disabled =
+      !settings || !settings.enabled || atCap || !codeInput.value.trim();
+    if (codeOpen && atCap) {
+      showCodeMessage(FULL_MESSAGE);
+    } else if (codeLabel.textContent === FULL_MESSAGE) {
+      showCodeMessage();
+    }
+  }
+
+  /** Without a message: back to the field's plain label. */
+  function showCodeMessage(message, invalid) {
+    const text = message || "Preset code";
+    if (codeLabel.textContent !== text) {
+      codeLabel.textContent = text;
+    }
+    codeLabel.classList.toggle("is-error", Boolean(message));
+    codeInput.setAttribute("aria-invalid", String(Boolean(invalid)));
+  }
+
+  function setCodeOpen(open) {
+    codeOpen = open;
+    codeInput.value = "";
+    showCodeMessage();
+    syncThemeUi(currentSettings);
+    (open ? codeInput : codeToggle).focus();
+  }
+
+  function selectPreset(preset, customPresets) {
+    lastPresetTheme = preset.id;
+    codeOpen = false;
+    forgetPresetEdit();
+    return setSettings({ theme: preset.id, customPresets }).then(syncAllControls);
+  }
+
+  function addPresetFromCode() {
+    const shared = presetFromCode(codeInput.value);
+    if (!shared) {
+      showCodeMessage("This isn't a full preset code. Copy it again.", true);
+      return;
+    }
+    // Waiting custom colours go first: saved later, they would take the selection back.
+    flushCustomPalettePersist().then(() => {
+      const existing = currentPresets();
+      if (existing.length >= MAX_CUSTOM_PRESETS) {
+        syncPresetButtons(currentSettings);
+        return;
+      }
+      const same = existing.find(
+        (preset) =>
+          (!shared.label || preset.label === shared.label) &&
+          customPalettesEqual(preset.palette, shared.palette)
+      );
+      if (same) {
+        showCodeMessage(`You already have “${same.label}” with these colors.`);
+        return;
+      }
+      const preset = createCustomPreset(shared.palette, existing, shared.label);
+      return selectPreset(preset, [...existing, preset]).then(focusSelectedTheme);
+    });
+  }
+
+  function updateEditedPreset() {
+    flushCustomPalettePersist().then((settings) => {
+      const edited = editedPreset(settings);
+      if (!edited) {
+        return;
+      }
+      const updated = { ...edited, palette: { ...settings.customPalette } };
+      return selectPreset(
+        updated,
+        settings.customPresets.map((preset) => (preset.id === updated.id ? updated : preset))
+      ).then(focusSelectedTheme);
+    });
+  }
+
+  function focusSelectedTheme() {
+    themeList.querySelector("input:checked")?.focus();
+  }
+
+  function copyPresetCode() {
+    const preset = findCustomPreset(currentPresets(), currentSettings.theme);
+    if (!preset) {
+      return;
+    }
+    // A name typed a moment ago may not be saved yet.
+    const label = presetName.value.trim() || preset.label;
+    navigator.clipboard
+      .writeText(presetToCode({ ...preset, label }))
+      .then(() => "Copied", () => "Not copied")
+      .then((text) => {
+        presetCopy.textContent = text;
+        clearTimeout(copiedTimer);
+        copiedTimer = setTimeout(() => {
+          presetCopy.textContent = "Copy code";
+        }, COPIED_MS);
+      });
   }
 
   function deleteCustomPreset(id) {
@@ -832,12 +995,7 @@
         customPaletteDraft || current.customPalette
       );
       const preset = createCustomPreset(palette, existing);
-      lastPresetTheme = preset.id;
-      return setSettings({
-        theme: preset.id,
-        customPresets: [...existing, preset],
-      }).then((saved) => {
-        syncAllControls(saved);
+      return selectPreset(preset, [...existing, preset]).then(() => {
         presetName.focus();
         presetName.select();
       });
@@ -1026,10 +1184,12 @@
 
     themeList.addEventListener("change", (event) => {
       const input = event.target;
+      codeOpen = false;
       if (input.value === "custom") {
         activateCustomFromPreset();
         return;
       }
+      forgetPresetEdit();
       applyThemeChoice(input.value);
     });
 
@@ -1050,22 +1210,37 @@
     });
 
     presetDelete.addEventListener("click", () => {
-      deleteCustomPreset(currentSettings.theme).then(() => {
-        themeList.querySelector("input:checked")?.focus();
-      });
+      deleteCustomPreset(currentSettings.theme).then(focusSelectedTheme);
     });
 
     customReset.addEventListener("click", () => {
-      flushCustomPalettePersist().then(() =>
-        setSettings({
-          theme: "custom",
-          customPalette: { ...DEFAULT_CUSTOM_PALETTE },
-        }).then(syncAllControls)
+      commitCustomPalette(DEFAULT_CUSTOM_PALETTE, { immediate: true, syncUi: true }).then(
+        syncAllControls
       );
     });
 
     customSave.addEventListener("click", () => {
       saveCustomPreset();
+    });
+
+    presetUpdate.addEventListener("click", updateEditedPreset);
+    presetCopy.addEventListener("click", copyPresetCode);
+    codeToggle.addEventListener("click", () => setCodeOpen(!codeOpen));
+    codeCancel.addEventListener("click", () => setCodeOpen(false));
+    codeInput.addEventListener("input", () => {
+      showCodeMessage();
+      syncPresetButtons(currentSettings);
+    });
+    codeForm.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        // Otherwise Chrome closes the whole popup.
+        event.preventDefault();
+        setCodeOpen(false);
+      }
+    });
+    codeForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      addPresetFromCode();
     });
   }
 
@@ -1100,7 +1275,8 @@
   bindControls();
   bindCoverPermissionPrompt();
   onNativeSchemeChanged();
-  Promise.all([getSettings(), loadNativeScheme()]).then(([settings]) => {
+  Promise.all([getSettings(), loadNativeScheme()]).then(async ([settings]) => {
+    await restorePresetEdit(settings);
     rememberInitialHeroStyles(settings);
     syncAllControls(settings);
     maybeShowPendingCoverPermission()

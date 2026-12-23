@@ -3,7 +3,7 @@
  * bare lines in view, that glides to the line being sung and lights its
  * current word. It can be scrolled by hand; it then waits a moment before
  * following the song again. Lyrics that run early or late can be shifted for
- * as long as the page stays open.
+ * as long as the page stays open. The foot names the source and opens a file.
  *
  * Renders the plain state lyrics.js reports. Lyric text is only ever written
  * with textContent.
@@ -27,6 +27,8 @@
   const LEAD_SEC = 0.15;
   const GAP_MARK = "\u266A";
 
+  const OPEN_TITLE = "Open an .lrc file for this track. It stays on this device.";
+
   const MESSAGES = Object.freeze({
     loading: "Looking for lyrics\u2026",
     instrumental: "This track is instrumental.",
@@ -40,6 +42,9 @@
    *   player: HTMLElement,
    *   onSeek: (seconds: number) => void,
    *   onRetry: () => void,
+   *   onFileChoosing: () => void, the browser's file dialog is about to open
+   *   onFileChosen: (file: File | null) => void, it is gone; null when nothing was chosen
+   *   onFileDrop: () => void, back to LRCLIB's lyrics
    * }} options
    */
   function createLyricsPanel(options) {
@@ -69,6 +74,16 @@
     const list = el(doc, "ol", { className: "lyrics-lines" });
     const message = el(doc, "p", { className: "lyrics-message", role: "status", hidden: true });
     const retry = el(doc, "button", { type: "button", className: "lyrics-retry", text: "Try again", hidden: true });
+    const openInstead = el(doc, "button", { type: "button", className: "lyrics-retry lyrics-open", text: "Open lyrics file", title: OPEN_TITLE, hidden: true });
+    const fileInput = el(doc, "input", { type: "file", accept: ".lrc", hidden: true, tabindex: "-1" });
+    const openFile = el(doc, "button", { type: "button", className: "lyrics-file" });
+    const dropFile = el(doc, "button", {
+      type: "button",
+      className: "lyrics-file",
+      text: "Use LRCLIB",
+      title: "Stop using this file and show LRCLIB's lyrics",
+    });
+    const source = el(doc, "span", { className: "lyrics-source" });
     const note = el(doc, "span", { className: "lyrics-note" });
     const earlier = el(doc, "button", { type: "button", className: "lyrics-shift", text: "\u2212", "aria-label": "Show lyrics earlier", title: "Show lyrics earlier" });
     const later = el(doc, "button", { type: "button", className: "lyrics-shift", text: "+", "aria-label": "Show lyrics later", title: "Show lyrics later" });
@@ -79,19 +94,57 @@
       later,
     ]);
     const foot = el(doc, "div", { className: "lyrics-foot" }, [
-      el(doc, "span", {}, [el(doc, "span", { text: "Lyrics from LRCLIB" }), note]),
+      el(doc, "span", { className: "lyrics-from" }, [
+        el(doc, "span", {}, [source, note]),
+        el(doc, "span", { className: "lyrics-files" }, [openFile, dropFile]),
+      ]),
       sync,
+      fileInput,
     ]);
     const panel = el(doc, "section", { className: "lyrics", id: "scx-lyrics", "aria-label": "Lyrics" }, [
       list,
       message,
       retry,
+      openInstead,
       foot,
     ]);
     const node = el(doc, "div", { className: "lyrics-zone", hidden: true }, [panel]);
     const motion = NS.panelMotion({ node, panel, onGone: () => reset() });
 
     retry.addEventListener("click", () => options.onRetry());
+
+    for (const button of [openFile, openInstead]) {
+      button.addEventListener("click", () => {
+        options.onFileChoosing();
+        fileInput.click();
+      });
+    }
+    fileInput.addEventListener("cancel", () => options.onFileChosen(null));
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files[0] || null;
+      fileInput.value = "";
+      options.onFileChosen(file);
+    });
+    dropFile.addEventListener("click", () => options.onFileDrop());
+
+    /** Where the lyrics come from, and what can be done about it. */
+    function renderSource() {
+      const { file, status } = state;
+      source.replaceChildren(doc.createTextNode(file ? "Lyrics from " : "Lyrics from LRCLIB"));
+      if (file) {
+        source.appendChild(el(doc, "bdi", { className: "lyrics-file-name", text: file, title: file }));
+      }
+      const focused = panel.getRootNode().activeElement;
+      // Without lyrics the offer stands under the message instead.
+      openInstead.hidden = status !== "not-found";
+      openFile.hidden = !openInstead.hidden;
+      openFile.textContent = file ? "Replace" : "Open file";
+      openFile.title = file ? "Open a different .lrc file for this track" : OPEN_TITLE;
+      dropFile.hidden = !file;
+      if (focused && focused.hidden && [openInstead, openFile, dropFile].includes(focused)) {
+        (openFile.hidden ? openInstead : openFile).focus();
+      }
+    }
 
     const hold = () => {
       holdUntil = view.performance.now() + HOLD_MS;
@@ -252,6 +305,7 @@
       message.hidden = !text;
       retry.hidden = state.status !== "error";
       list.hidden = Boolean(text);
+      renderSource();
       note.textContent = state.status === "plain" ? " \u00B7 not time-synced" : "";
       panel.dataset.status = state.status;
       items = state.lines.map(createLine);

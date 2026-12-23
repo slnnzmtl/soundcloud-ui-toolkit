@@ -2839,7 +2839,7 @@ test("the lyrics toggle asks once, follows the song five lines at a time and is 
   await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 6");
   await linesInView(page, ["Line 5", ">Line 6"]);
   assert.equal(await page.locator(".lyrics-toggle").getAttribute("aria-expanded"), "true");
-  assert.equal(await text(page, ".lyrics-foot > span"), "Lyrics from LRCLIB");
+  assert.equal(await text(page, ".lyrics-from > span"), "Lyrics from LRCLIB");
   await until(page, lyricsSettled);
   const foot = await inPlayer(page, (root) => {
     const box = (sel) => root.querySelector(sel).getBoundingClientRect();
@@ -2952,7 +2952,7 @@ test("a track change reloads the lyrics and a late answer for the old track is d
   await page.evaluate(() => window.sim.skip(1));
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length === 2);
   assert.deepEqual(await lyricLines(page), ["Plain one", "Plain two"]);
-  assert.equal(await text(page, ".lyrics-foot > span"), "Lyrics from LRCLIB · not time-synced");
+  assert.equal(await text(page, ".lyrics-from > span"), "Lyrics from LRCLIB · not time-synced");
   assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-line").disabled), true);
   noErrors(errors);
 });
@@ -2972,6 +2972,130 @@ test("missing lyrics, instrumentals and failures are said plainly; a failure can
   await inPlayer(page, (root) => root.querySelector(".lyrics-retry").click());
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-retry").hidden), true);
+  noErrors(errors);
+});
+
+/** Opens a lyrics file with one of the panel's buttons. */
+async function chooseLyrics(page, name, content, button = ".lyrics-file") {
+  await until(page, lyricsSettled); // a click aims at where the button is, not where it glides to
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, button)]);
+  await chooser.setFiles({ name, mimeType: "", buffer: Buffer.from(content) });
+}
+const lyricsSource = (page) =>
+  inPlayer(page, (root) => ({
+    source: root.querySelector(".lyrics-source").textContent,
+    buttons: [...root.querySelectorAll(".lyrics-file, .lyrics-open")].filter((b) => !b.hidden).map((b) => b.textContent),
+  }));
+
+test("a lyrics file follows the music for its track, outlives the player and can be left for LRCLIB", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page, 1, { ok: false, reason: "not-found" });
+  await until(page, (root) => root.querySelector(".lyrics-message").textContent === "No lyrics found for this track.");
+  assert.deepEqual(await lyricsSource(page), { source: "Lyrics from LRCLIB", buttons: ["Open lyrics file"] });
+  const before = await page.evaluate(() => JSON.stringify(window.__stub.stores));
+  await chooseLyrics(page, "<b>mine</b>.lrc", LRC.replaceAll("Line", "Mine"), ".lyrics-open");
+  await linesInView(page, [">Mine 0", "Mine 1", "Mine 2", "Mine 3", "Mine 4"]);
+  assert.deepEqual(await lyricsSource(page), { source: "Lyrics from <b>mine</b>.lrc", buttons: ["Replace", "Use LRCLIB"] });
+  assert.equal(await text(page, ".notice"), "Using this file for this track until the page reloads. It stays on this device.");
+  assert.equal(await inPlayer(page, (root) => root.activeElement.textContent), "Replace", "the focus is not lost with the button");
+  await page.evaluate(() => window.sim.advance(25));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Mine 2");
+  assert.equal(await page.evaluate(() => JSON.stringify(window.__stub.stores)), before, "nothing is stored");
+  // Another track has its own lyrics; coming back finds the file, without asking again.
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 0");
+  assert.deepEqual(await lyricsSource(page), { source: "Lyrics from LRCLIB", buttons: ["Open file"] });
+  const asked = (await lyricsMessages(page)).length;
+  await page.evaluate(() => window.sim.skip(-1));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Mine 0");
+  await page.evaluate(() => window.__scxPlayer.controller.close());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  await clickLauncher(page);
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Mine 0");
+  assert.equal((await lyricsMessages(page)).length, asked, "a track with a file is not looked up");
+  await inPlayer(page, (root) => root.querySelectorAll(".lyrics-file")[1].click());
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Line 0");
+  assert.deepEqual(await lyricsSource(page), { source: "Lyrics from LRCLIB", buttons: ["Open file"] });
+  noErrors(errors);
+});
+
+test("a lyrics file that can't be used says why and leaves the lyrics alone", async (t) => {
+  // Narrow: each notice lies over the button that is pressed next.
+  const { page, errors } = await setup(t, { viewport: { width: 390, height: 844 } });
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  for (const [content, notice] of [
+    [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff]), "That file couldn't be read. It has to be text saved as UTF-8."],
+    [LRC.padEnd(100 * 1024 + 1, " "), "That file is larger than 100 KB."],
+    ["No times here", "That file has no timed lines, so it can't follow the music."],
+  ]) {
+    await chooseLyrics(page, "bad.lrc", content);
+    await until(page, (root, arg) => root.querySelector(".notice").textContent === arg, notice);
+    assert.deepEqual(await lyricsSource(page), { source: "Lyrics from LRCLIB", buttons: ["Open file"] });
+    assert.equal((await lyricLines(page))[0], ">Line 0");
+  }
+  // Cancelled: the same, and nothing is said.
+  await inPlayer(page, (root) => (root.querySelector(".notice").textContent = ""));
+  await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, ".lyrics-file")]);
+  await inPlayer(page, (root) => root.querySelector('.lyrics input[type="file"]').dispatchEvent(new Event("cancel")));
+  assert.equal(await text(page, ".notice"), "");
+  assert.equal((await lyricLines(page))[0], ">Line 0");
+  noErrors(errors);
+});
+
+test("a lyrics file's buttons fit a small window, and the focus outlives them", async (t) => {
+  const { page, errors } = await setup(t, { viewport: { width: 390, height: 640 }, reducedMotion: "reduce" });
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await inPlayer(page, (root) => root.querySelector(".lyrics-foot").scrollIntoView({ block: "end" }));
+  await chooseLyrics(page, "a-long-name-for-a-lyrics-file-of-one-song.lrc", LRC);
+  await until(page, (root) => root.querySelector(".lyrics-source").textContent.includes("a-long-name"));
+  const box = await inPlayer(page, (root) => {
+    const rect = (sel) => root.querySelector(sel).getBoundingClientRect();
+    return { foot: rect(".lyrics-foot").bottom, zone: rect(".lyrics-zone").bottom, right: rect(".lyrics-from").right };
+  });
+  assert.ok(box.foot <= box.zone && box.right <= 390, JSON.stringify(box));
+  await inPlayer(page, (root) => root.querySelectorAll(".lyrics-file")[1].focus());
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.activeElement?.textContent === "Open file");
+  noErrors(errors);
+});
+
+test("a lyrics file belongs to the track that was playing when its dialog opened", async (t) => {
+  const { page, errors } = await setup(t);
+  await openLyrics(page);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await until(page, lyricsSettled);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, ".lyrics-file")]);
+  await page.evaluate(() => window.sim.skip(1));
+  await until(page, (root) => root.querySelector(".title").textContent !== "Short Track");
+  await chooser.setFiles({ name: "short.lrc", mimeType: "", buffer: Buffer.from("[00:00.00] Mine") });
+  await until(page, (root) => root.querySelector(".notice").textContent.startsWith('Using this file for "Short Track"'));
+  assert.equal((await lyricsSource(page)).source, "Lyrics from LRCLIB");
+  await page.evaluate(() => window.sim.skip(-1));
+  await until(page, (root) => root.querySelector("[aria-current]")?.textContent === "Mine");
+  noErrors(errors);
+});
+
+test("choosing a lyrics file in fullscreen keeps the player and says both things at once", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerLyrics: true } });
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await load(page, 1);
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.fullscreenElement);
+  await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+  await until(page, lyricsSettled);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, ".lyrics-file")]);
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => {
+    Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("no user activation"));
+  });
+  await chooser.setFiles({ name: "short.lrc", mimeType: "", buffer: Buffer.from("[00:00.00] Mine") });
+  await until(page, (root) => /^Using this file for this track .* Double-click the background to return to fullscreen\.$/.test(root.querySelector(".notice").textContent));
+  assert.equal((await lyricLines(page))[0], ">Mine");
   noErrors(errors);
 });
 
@@ -3613,6 +3737,126 @@ test("popup editing a saved preset's colors leaves the preset alone", async (t) 
   assert.equal(await page.isChecked("#theme-custom"), true);
   assert.equal((await synced(page)).customPresets[0].palette.accent, savedPalette.accent);
   noErrors(errors);
+});
+
+const editAccent = async (page, value) => {
+  await page.fill("#custom-hex-accent", value);
+  await page.press("#custom-hex-accent", "Enter");
+  await page.waitForFunction((v) => window.__stub.stores.sync.scxSettings.customPalette?.accent === v, value);
+};
+
+test("popup Update preset saves changed colors to the preset they came from", async (t) => {
+  const customPresets = savedPresets(6);
+  const { page, errors } = await popup(t, { settings: { enabled: true, theme: customPresets[1].id, customPresets } });
+  assert.equal(await page.isVisible("#preset-update"), false);
+  await editAccent(page, "#ff0000");
+  assert.equal(await page.isVisible("#preset-update"), true);
+  assert.match(await page.getAttribute("#preset-update", "title"), /Custom 2/);
+  assert.equal(await page.isDisabled("#custom-save"), true, "no room for a seventh");
+  await page.click("#preset-update");
+  await page.waitForFunction((id) => window.__stub.stores.sync.scxSettings.theme === id, customPresets[1].id);
+  const saved = (await synced(page)).customPresets;
+  assert.deepEqual(saved, customPresets.map((p, i) => (i === 1 ? { ...p, palette: { ...p.palette, accent: "#ff0000" } } : p)));
+  assert.equal(await page.isChecked(`#theme-${customPresets[1].id}`), true);
+  assert.equal(await page.inputValue("#preset-name"), "Custom 2");
+  assert.deepEqual(await page.evaluate(() => window.__stub.stores.session), {}, "nothing left to remember");
+  noErrors(errors);
+});
+
+test("popup offers Update preset again after it was closed, but only for those colors", async (t) => {
+  const customPresets = savedPresets(2);
+  const first = await popup(t, { settings: { enabled: true, theme: customPresets[1].id, customPresets } });
+  await editAccent(first.page, "#ff0000");
+  const { sync, session } = await first.page.evaluate(() => window.__stub.stores);
+  const reopen = (settings) =>
+    popup(t, { settings, init: `Object.assign(window.__stub.stores.session, ${JSON.stringify(session)});` });
+  const again = await reopen(sync.scxSettings);
+  assert.equal(await again.page.isVisible("#preset-update"), true);
+  await again.page.click("#preset-update");
+  await again.page.waitForFunction(() => window.__stub.stores.sync.scxSettings.customPresets[1].palette.accent === "#ff0000");
+  // Custom colors that came from elsewhere, such as another computer.
+  const other = await reopen({ ...sync.scxSettings, customPalette: { ...savedPalette, accent: "#00ff00" } });
+  assert.equal(await other.page.isVisible("#preset-update"), false);
+  assert.equal(await other.page.textContent("#custom-save"), "Save preset");
+  noErrors([...first.errors, ...again.errors, ...other.errors]);
+});
+
+test("popup copies a preset as a code and adds it from one", async (t) => {
+  const customPresets = [{ id: "c_a", label: "Night drive", palette: savedPalette }];
+  const from = await popup(t, { settings: { enabled: true, theme: "c_a", customPresets } });
+  await from.page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => void (window.__copied = text) } });
+  });
+  await from.page.click("#preset-copy");
+  await from.page.waitForFunction(() => document.getElementById("preset-copy").textContent === "Copied");
+  const code = await from.page.evaluate(() => window.__copied);
+  assert.match(code, /^SCX1-[0-9a-f]{24}-[0-9a-f]{4}-Night drive$/);
+  const head = await from.page.$eval(".theme-head", (el) => [el.scrollWidth, el.clientWidth]);
+  assert.ok(head[0] <= head[1], `the heading row holds its buttons ${head}`);
+
+  const { page, errors } = await popup(t, { settings: { enabled: true, theme: "matrix" } });
+  await page.click("#code-toggle");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "code-input");
+  assert.equal(await page.isDisabled("#code-add"), true);
+  await page.fill("#code-input", code);
+  await page.press("#code-input", "Enter");
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.customPresets?.length === 1);
+  const { theme, customPresets: added } = await synced(page);
+  assert.equal(added[0].label, "Night drive");
+  assert.deepEqual(added[0].palette, savedPalette);
+  assert.equal(theme, added[0].id);
+  assert.equal(await page.isVisible("#preset-code"), false);
+  assert.equal(await page.inputValue("#preset-name"), "Night drive");
+
+  // The same one again changes nothing.
+  const before = await synced(page);
+  await page.click("#code-toggle");
+  await page.fill("#code-input", code);
+  await page.click("#code-add");
+  await page.waitForFunction(() => /already have/.test(document.getElementById("code-label").textContent));
+  assert.deepEqual(await synced(page), before);
+  // Nor does its code with the name lost.
+  await page.fill("#code-input", code.slice(0, 34));
+  await page.click("#code-add");
+  await page.waitForFunction(() => /already have/.test(document.getElementById("code-label").textContent));
+  assert.deepEqual(await synced(page), before);
+  noErrors([...errors, ...from.errors]);
+});
+
+test("popup says why a preset code can't be added, and changes nothing", async (t) => {
+  const { page, errors } = await popup(t, { settings: { enabled: true, theme: "matrix", customPresets: savedPresets(5) } });
+  const before = await synced(page);
+  await page.click("#code-toggle");
+  await page.fill("#code-input", "SCX1-1018201b27-Night dr");
+  await page.click("#code-add");
+  assert.match(await page.textContent("#code-label"), /isn't a full preset code/);
+  assert.equal(await page.inputValue("#code-input"), "SCX1-1018201b27-Night dr");
+  await page.press("#code-input", "End");
+  await page.type("#code-input", "x");
+  assert.equal(await page.textContent("#code-label"), "Preset code", "typing clears the message");
+  assert.deepEqual(await synced(page), before);
+  await page.press("#code-input", "Escape");
+  assert.equal(await page.isVisible("#preset-code"), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "code-toggle");
+
+  const full = await popup(t, { settings: { enabled: true, theme: "matrix", customPresets: savedPresets(6) } });
+  await full.page.click("#code-toggle");
+  assert.match(await full.page.textContent("#code-label"), /You have 6 presets/);
+  await full.page.fill("#code-input", "SCX1-anything");
+  assert.match(await full.page.textContent("#code-label"), /You have 6 presets/);
+  assert.equal(await full.page.isDisabled("#code-add"), true);
+  await full.page.click("label:has(#theme-tide)");
+  assert.equal(await full.page.isVisible("#preset-code"), false, "picking a theme closes the field");
+
+  // Doing what the message says clears it.
+  await full.page.click("label:has(#theme-c_fixture5)");
+  await full.page.click("#code-toggle");
+  assert.match(await full.page.textContent("#code-label"), /You have 6 presets/);
+  await full.page.click("#preset-delete");
+  await full.page.waitForFunction(() => window.__stub.stores.sync.scxSettings.customPresets.length === 5);
+  await full.page.waitForFunction(() => document.getElementById("code-label").textContent === "Preset code");
+  assert.equal(await full.page.isVisible("#preset-code"), true);
+  noErrors([...errors, ...full.errors]);
 });
 
 test("popup fits 800×600 at its fullest: six presets, custom colors, idle opening on", async (t) => {

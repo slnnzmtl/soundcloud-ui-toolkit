@@ -724,6 +724,12 @@ button, .btn {
 }
 .lyrics-retry:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .lyrics-foot { grid-area: 2 / 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; margin: 0; font-size: 12px; color: var(--ink-muted); }
+/* Where they come from, and opening a file instead. */
+.lyrics-from { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; min-width: 0; max-width: 100%; }
+.lyrics-file-name { display: inline-block; max-width: 28ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; color: var(--ink); }
+.lyrics-files { display: inline-flex; align-items: center; gap: 2px; }
+.lyrics-file { height: 24px; padding: 0 8px; border-radius: 12px; font-size: 12px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.lyrics-file:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 /* Timing: earlier, the amount (press to reset), later. */
 .lyrics-sync { display: inline-flex; align-items: center; gap: 2px; }
 .lyrics-shift, .lyrics-timing { height: 24px; border-radius: 12px; font-size: 12px; color: var(--ink-muted); }
@@ -732,6 +738,10 @@ button, .btn {
 .lyrics-timing:disabled, .lyrics-shift:disabled { cursor: default; }
 .lyrics-shift:disabled { opacity: .4; }
 .lyrics-shift:hover:not(:disabled), .lyrics-timing:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+@media (hover: none) {
+  .lyrics-file, .lyrics-shift, .lyrics-timing { height: 32px; border-radius: 16px; }
+  .lyrics-shift { width: 32px; }
+}
 /* No panel of its own: the rows lie on the backdrop. They reach out past the
    player on both sides (--out), so their contents line up with the artwork. */
 .queue {
@@ -977,7 +987,9 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   left: 50%;
   bottom: 22px;
   transform: translateX(-50%);
+  width: max-content;
   max-width: min(520px, calc(100% - 32px));
+  pointer-events: none; /* in a narrow window it lies over the lyrics' buttons */
   padding: 9px 14px;
   border-radius: var(--radius-sm);
   background: rgb(20 20 24 / 92%);
@@ -1147,6 +1159,9 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   .stage { padding: 0 20px 24px; }
   .queue-zone, .lyrics-zone { padding: 20px 20px 12px; }
   .lyrics { --gap: 20px; }
+  /* Room for the lyrics' foot in two rows: the source with its buttons, and the timing. */
+  .player:is(.queue-on, .lyrics-on) .fg { grid-template-rows: auto auto minmax(300px, 1fr); }
+  .lyrics-file-name { max-width: 16ch; }
   .editor { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 72%; }
   .field { height: 44px; }
 }

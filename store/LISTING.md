@@ -140,7 +140,7 @@ Use these answers in the dashboard Privacy tab.
 
 | Permission / host | Justification |
 | ----------------- | ------------- |
-| `storage` | Stores the master enable toggle, layout toggles (enlarged layout, enlarged queue, hide artist tools), hero/font/rounding choices, and an appearance preset id so preferences persist and sync with Chrome sync. On the device only, and only while a tab sits in the window the idle-opened player made for it: where that tab came from (ids, position, pin, the window's place), so it can be put back. |
+| `storage` | Stores the master enable toggle, layout toggles (enlarged layout, enlarged queue, hide artist tools), hero/font/rounding choices, and an appearance preset id so preferences persist and sync with Chrome sync. On the device only, and only while a tab sits in the window the idle-opened player made for it: where that tab came from (ids, position, pin, the window's place), so it can be put back. In memory only, until the browser closes: which saved preset is having its colors changed. |
 | `scripting` | Injects layout/theme CSS/JS into SoundCloud’s same-origin player iframe (`/n/*`) when that frame is created after the parent page loads (SPA navigation). |
 | `webNavigation` | Detects committed/completed navigations and history updates for SoundCloud frames so the player iframe can receive layout and theme styles. |
 | Host: `https://soundcloud.com/*` | Content scripts and injection run only on SoundCloud. |
@@ -149,7 +149,7 @@ Use these answers in the dashboard Privacy tab.
 
 - **Does this extension collect user data?** No personal data. Only local/sync preferences (booleans + appearance preset id).
 - **Does it read audio?** Only while the standalone player is open and a visual that follows the beat (Contours, Spectrum, Scope or Warp) is running: momentary levels of the track playing in that tab are analysed on the device so the visual follows the beat. Contours is the default motion. Not with the Still or Drift motion. Nothing is recorded, stored, changed or sent.
-- **Does it send anything to a third party?** Only for lyrics in the standalone player, which are off until the user presses the lyrics button: the playing track's title, artist and length go to LRCLIB (`https://lrclib.net`) to look up the words. No cookies, referrer or identifiers; nothing is stored. In the store form this may count as "website content" used for a user-facing feature — review the data-use answers before submitting.
+- **Does it send anything to a third party?** Only for lyrics in the standalone player, which are off until the user presses the lyrics button: the playing track's title, artist and length go to LRCLIB (`https://lrclib.net`) to look up the words. No cookies, referrer or identifiers; nothing is stored. A lyrics file the user opens is read in the tab only: not stored, not sent. In the store form this may count as "website content" used for a user-facing feature — review the data-use answers before submitting.
 - **Does this extension sell user data?** No.
 - **Does this extension use remote code?** No. All scripts ship inside the extension package.
 - **Privacy policy URL** (after `PRIVACY.md` is on the default branch):  
@@ -208,6 +208,7 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; no permission prompt on open or track change
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
+- [ ] Standalone player lyrics file: Open file with an `.lrc` follows the music, also after the player is reopened; Use LRCLIB goes back; in fullscreen the dialog may end fullscreen, but the player stays open and a double-click on the background returns to it; a text file without times is refused and the lyrics stay
 - [ ] Standalone player with a logged-in account: like state and toggle; queue like, repost and add to playlist (use a test account)
 - [ ] Visuals panel background image: choose, replace, remove; picking My image with none saved opens the file chooser
 - [ ] Open the player when idle: opens after the delay only while playing; the tab moves to a bar-less fullscreen window and back to its place (index, pin, group) on close; a window's only tab moves too and returns to a new window of the same size and place

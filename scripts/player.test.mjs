@@ -26,7 +26,7 @@ const PLAYER_FILES = [
 
 /** Load the pure player modules into a bare top-level context. */
 function loadPlayerPure() {
-  const context = { URL };
+  const context = { URL, TextDecoder };
   context.globalThis = context;
   context.window = context;
   context.window.top = context;
@@ -363,6 +363,84 @@ test("the lyrics client remembers answers per track and drops late ones", async 
   waiting[3]({ ok: false, reason: "not-found" });
   await missing;
   assert.equal(states.at(-1), "not-found");
+});
+
+const lyricsFile = (content, name = "song.lrc") => new File([content], name);
+
+test("a lyrics file is read as UTF-8 or marked UTF-16, any line ending, with its own offset", async () => {
+  const { lyricsUtil } = loadPlayerPure();
+  const read = async (content) => JSON.parse(JSON.stringify(await lyricsUtil.readLyricsFile(lyricsFile(content))));
+  const two = [{ timeSec: 1, text: "Один" }, { timeSec: 2.5, text: "Two" }];
+  const text = "[ar:Someone]\r\n[00:01.00] Один\r\n[00:02.50] Two\r\n";
+  assert.deepEqual(await read(text), { name: "song.lrc", lines: two });
+  assert.deepEqual((await read(`\ufeff${text}`)).lines, two);
+  assert.deepEqual((await read(text.replaceAll("\r\n", "\r"))).lines, two);
+  assert.deepEqual((await read(Buffer.from(`\ufeff${text}`, "utf16le"))).lines, two);
+  assert.deepEqual((await read(Buffer.from(`\ufeff${text}`, "utf16le").swap16())).lines, two);
+  // A positive offset shows the lines sooner, never before the start.
+  assert.deepEqual((await read(`[offset:+1500]\n${text}`)).lines.map((line) => line.timeSec), [0, 1]);
+  assert.deepEqual(
+    (await read("[offset:-500]\n[00:01.00] <00:01.00>a <00:02.00>b <00:03.00>")).lines,
+    [{ timeSec: 1.5, text: "a b", parts: [{ timeSec: 1.5, text: "a" }, { timeSec: 2.5, text: "b" }], endSec: 3.5 }]
+  );
+});
+
+test("a lyrics file that is unreadable, too large or untimed says which", async () => {
+  const { lyricsUtil } = loadPlayerPure();
+  const rejects = (file, message) =>
+    assert.rejects(lyricsUtil.readLyricsFile(file), (error) => error instanceof lyricsUtil.LyricsFileError && error.message === message);
+  const line = "[00:01.00] a";
+  await lyricsUtil.readLyricsFile(lyricsFile(line.padEnd(100 * 1024, " ")));
+  await rejects(lyricsFile(line.padEnd(100 * 1024 + 1, " ")), "That file is larger than 100 KB.");
+  for (const other of [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff]), `${line}\0`]) {
+    await rejects(lyricsFile(other), "That file couldn't be read. It has to be text saved as UTF-8.");
+  }
+  await rejects({ name: "gone.lrc", size: 10, arrayBuffer: () => Promise.reject(new Error("NotFoundError")) }, "That file couldn't be read.");
+  const started = performance.now();
+  await rejects(lyricsFile("\n".repeat(100 * 1024)), "That file has no timed lines, so it can't follow the music.");
+  assert.ok(performance.now() - started < 1000, "blank lines take no time");
+  for (const untimed of ["", "Just words\nand more", "[ar:Someone]\n[00:01.00]\n"]) {
+    await rejects(lyricsFile(untimed), "That file has no timed lines, so it can't follow the music.");
+  }
+});
+
+test("an opened file wins over LRCLIB for its track, in every player, until it is dropped", async () => {
+  const { createLyrics } = loadPlayerPure();
+  const sent = [];
+  let answer = null;
+  const client = () => {
+    const states = [];
+    const lyrics = createLyrics({
+      onChange: (state) => states.push(`${state.status}:${state.file || ""}`),
+      send: (message) => {
+        sent.push(message.title);
+        return new Promise((resolve) => (answer = () => resolve({ ok: true, synced: "[00:01.00] online" })));
+      },
+    });
+    return { lyrics, states };
+  };
+  const a = { identity: "/a", title: "A", artist: "X", durationSec: 100 };
+  const b = { identity: "/b", title: "B", artist: "X", durationSec: 100 };
+  const file = { name: "a.lrc", lines: [{ timeSec: 1, text: "mine" }] };
+  const first = client();
+  const pending = first.lyrics.load(a);
+  assert.equal(first.lyrics.useFile(a, file), true);
+  answer();
+  await pending;
+  assert.deepEqual(first.states, ["loading:", "synced:a.lrc"], "a late answer does not replace the file");
+  assert.equal(first.lyrics.useFile(b, { ...file, name: "b.lrc" }), false, "another track's file waits for it");
+  assert.equal(first.lyrics.state().file, "a.lrc");
+  await first.lyrics.load(b);
+  assert.equal(first.lyrics.state().file, "b.lrc");
+  const second = client();
+  await second.lyrics.load(a);
+  assert.deepEqual(second.states, ["synced:a.lrc"]);
+  assert.deepEqual(sent, ["A"], "a track with a file is not looked up");
+  const back = second.lyrics.dropFile(a);
+  answer();
+  await back;
+  assert.deepEqual(second.states, ["synced:a.lrc", "loading:", "synced:"]);
+  assert.deepEqual(sent, ["A", "A"]);
 });
 
 /** The background worker's lyrics lookup, with the exact lookup always missing. */

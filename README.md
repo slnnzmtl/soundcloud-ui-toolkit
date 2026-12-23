@@ -85,7 +85,7 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Elements style       | Accent  | Canvas waveforms, hero title, and player play icon: Default (stock orange), Accent, or Text (progress bar stays accent) |
 | Font                 | Default | Optional Google Font override for SoundCloud; the font menu shows the chosen font |
 | Rounding             | Medium  | Corner radius for artwork, buttons, and play (`default` = native; `none` / `small` / `medium` / `large` / `xlarge`; play is circular at `xlarge`) |
-| Appearance           | Default | Classic, Accent, Style, and Homage catalog themes as a swatch grid, followed by saved custom presets and Custom (pencil), which starts from the current colors |
+| Appearance           | Default | Classic, Accent, Style, and Homage catalog themes as a swatch grid, followed by saved custom presets and Custom (pencil), which starts from the current colors. **Copy code** turns a saved preset into a short text with its four colors and its name; the + tile adds a preset from such a code, on any computer. After you change the colors of a saved preset, **Update preset** saves them to it and **Save as new** makes another one (six at most) |
 | Standalone player    | On      | Adds the standalone player button to the bottom bar (off removes it and closes an open player, unless Open the player when idle is on: that works with or without the button) |
 | Open the player when idle | Off | Opens the standalone player after the chosen time (1, 2, 5, 10, 15 or 30 min; 5 min by default) with no mouse or keyboard input, while music plays. It opens only when SoundCloud is what you used last: its tab must be the one its window shows, and that window must have the focus (a click in the address bar or side panel counts too). It stays closed behind another tab, from a window that is minimized, covered or on another desktop, and while another window or program has the focus, also when SoundCloud is in sight beside it or on a second screen. Input is noticed in the SoundCloud tab only, so moving the mouse over another window without clicking there does not count. If you turn out to be there after all (the mouse, a click or a key on the player in the first 5 seconds), it closes at once and does not open on its own again for at least the chosen time. Later, the first key only shows the controls (Esc still closes). A page can't go fullscreen without a click, so the extension moves the SoundCloud tab into a fullscreen window of its own with no tab strip or toolbar (the tab is moved, not reloaded, so the music keeps playing) and moves it back to its place when the player closes (also if the page is reloaded in that window, or the extension is updated while the player is up: the extension keeps a note of where the tab came from, on this device, until it is back). A window's only tab moves too; it comes back to a new window of the same size and place |
 
@@ -132,13 +132,17 @@ along with the song; scroll it yourself to read ahead and it follows again a few
 seconds later. Click a line to jump there. If the words run
 early or late, the − and + under the list shift them a quarter of a second at a
 time (press the amount to reset); the shift lasts until the page is reloaded.
-Lyrics come from
+**Open file**, under the lyrics, opens
+an `.lrc` file (up to 100 KB) for the playing track instead; it is remembered for
+that track until the page is reloaded and never leaves your computer, and "Use
+LRCLIB" goes back. A file that can't be read or has no timed lines is refused and
+the lyrics stay as they were. Otherwise lyrics come from
 [LRCLIB](https://lrclib.net). Word timing uses the lyrics' own word stamps when
 they have them and is otherwise estimated from each line's length. When LRCLIB
 only has unsynced text, it is shown as a plain scrolling list without
 highlighting. Lyrics and the queue take each other's
 place; the choice is remembered and starts off. While lyrics are on, the track's
-title, artist and length are sent to LRCLIB (see PRIVACY.md).
+title, artist and length are sent to LRCLIB, unless you opened a file for it (see PRIVACY.md).
 
 **Sleep timer** (moon icon, at the top right) pauses the music after 15, 30, 45 or
 60 minutes, or at the end of the playing track. The button shows the time left;
