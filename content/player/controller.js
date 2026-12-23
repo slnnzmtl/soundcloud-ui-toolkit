@@ -1727,7 +1727,7 @@
         }
         if (isPlainSpace(event)) {
           if (ui.ownsSpace()) {
-            return; // native activation (button, radio, slider) handles it
+            return; // native activation (button, radio, checkbox) handles it
           }
           event.preventDefault();
           if (!event.repeat) {

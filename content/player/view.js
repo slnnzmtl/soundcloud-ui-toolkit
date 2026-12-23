@@ -1881,10 +1881,13 @@
     // back after a menu or a redrawn row, and neither changes whose it is.
     let focusByPointer = false;
     let keyMoves = false;
-    root.addEventListener("pointerdown", () => (focusByPointer = true), true);
+    root.addEventListener("pointerdown", () => {
+      focusByPointer = true;
+      keyMoves = false; // a busy page can run the timer below late
+    }, true);
     root.addEventListener("keydown", (event) => {
-      if (/^(Tab|Arrow|Home$|End$|Page)/.test(event.key)) {
-        keyMoves = true;
+      keyMoves = /^(Tab|Arrow|Home$|End$|Page)/.test(event.key);
+      if (keyMoves) {
         view.setTimeout(() => (keyMoves = false), 0);
       }
     }, true);
