@@ -24,6 +24,11 @@ These values are saved with Chrome’s `chrome.storage.sync` API so they can syn
 across Chrome browsers signed into the same Google account. Chrome manages that
 sync; the extension authors do not operate a backend that receives this data.
 
+So that pages open in your colours at once, a copy of these preferences is also kept
+in SoundCloud's own page storage in your browser (`localStorage`, `scxSettingsCache`).
+The extension does not send it anywhere, but scripts on soundcloud.com could read it, and it
+stays after the extension is removed until you clear the site's data.
+
 Separately, `chrome.storage.local` may hold a short-lived native light/dark flag
 (`scxNativeScheme`) so the toolbar popup’s Default chrome can match SoundCloud’s
 current `body.theme-light` / `body.theme-dark`. It may also hold review-prompt
@@ -46,7 +51,8 @@ only, gone when the browser closes) holds that preset's id and the new colours
 These values do not sync and are not personal data.
 
 Standalone player: its on/off switch, whether its queue or its lyrics are shown, and visual
-choices (background, motion, speed, intensity and dimming) are stored with the other preferences in
+choices (background, colours, motion, speed, intensity, dimming, player size, whether the controls
+stay visible, and the clock's settings) are stored with the other preferences in
 `chrome.storage.sync`, as is whether it opens on its own when you are idle (and after how
 many minutes). Idle time is measured in the SoundCloud tab, from whether you moved the
 mouse or pressed a key, and from whether its window has the focus; nothing about that is kept or sent anywhere. If you choose your own background
@@ -77,7 +83,9 @@ is requested.
 Lyrics in the standalone player are off until you press its lyrics button.
 While they are on, the extension sends the playing track's title, artist name
 and length in seconds to LRCLIB (`https://lrclib.net`), a free public lyrics
-database, to look up the words, once per track. The request carries no cookies,
+database, to look up the words. A track that is not found at once may be asked for a few
+times with its title and artist written differently, and it is asked for again when you
+reopen the player or press Try again. The requests carry no cookies,
 no referrer, no account or device identifier and nothing else from the page;
 like any web request it reaches LRCLIB from your IP address. The answer is kept
 in memory while the player is open and is not stored. With lyrics off, nothing
@@ -113,7 +121,7 @@ position and length in that tab, not its sound.
 | -------------------------- | ------- |
 | `storage`                  | Persist the master enable toggle, layout toggles, rounding scale, theme, font, saved presets and player choices; also a local native light/dark flag for Default popup chrome, local review-prompt state, and What’s new seen-version |
 | `scripting`                | Inject layout and theme styles into SoundCloud’s same-origin player iframe |
-| `webNavigation`            | Detect when that iframe is created or navigated |
+| `webNavigation`            | Detect when that iframe is created or navigated, and when a page in the window the player opened for itself is loaded again, so its tab can go back |
 | `https://soundcloud.com/*` | Apply CSS only on SoundCloud |
 | `https://fonts.googleapis.com/*`, `https://fonts.gstatic.com/*` | Download the Google Font you pick |
 | `https://*.sndcdn.com/*` (optional) | Only if granted for Cover matching: read artwork colours for the hero and the standalone player |

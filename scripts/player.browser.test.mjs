@@ -4684,6 +4684,38 @@ test("an open player says that the sleep timer ended; switching the player off c
   noErrors(errors);
 });
 
+test("in a hidden tab a notice, a menu and the clock's old place go at once", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => (window.__scxPlayer.sleepMinuteMs = 40));
+  await openPlayer(page, 0);
+  const setClock = (patch) =>
+    page.evaluate((patch) => {
+      const current = window.__stub.stores.sync.scxSettings || {};
+      window.__stub.externalSet("sync", { scxSettings: { ...current, ...patch } });
+    }, patch);
+  await setClock({ playerClock: true, playerClockPosition: "title" });
+  await until(page, (root) => !root.querySelector(".clock").hidden && !root.querySelector(".clock").getAnimations().length);
+  await inPlayer(page, (root) => root.querySelector(".sleep").click());
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    // Without frames an animation never finishes: here it is never even started.
+    window.__started = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      window.__started.push(this.className);
+      return animate.apply(this, args);
+    };
+  });
+  await inPlayer(page, (root) => [...root.querySelectorAll(".sleep-menu .menu-item")].find((b) => b.textContent.includes("15")).click());
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".sleep-menu").hidden), true);
+  await setClock({ playerClockPosition: "bar" });
+  await until(page, (root) => root.querySelector(".notice").textContent === "Sleep timer ended. Music paused.");
+  await page.waitForTimeout(10500);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".notice").hidden), true);
+  assert.deepEqual(await page.evaluate(() => window.__started), []);
+  noErrors(errors);
+});
+
 test("end of this track pauses before the next one, by the audio's position or by the bar alone", async (t) => {
   for (const audio of [true, false]) {
     const { page, errors } = await setup(t);

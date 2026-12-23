@@ -148,7 +148,7 @@ title, artist and length are sent to LRCLIB, unless you opened a file for it (se
 60 minutes, or at the end of the playing track. The button shows the time left;
 its menu also turns the timer off. The timer goes on with the player closed and
 in a background tab, and is cleared when the page is reloaded or the player is
-switched off. End of this track stops a moment before the track is over, so the
+switched off (both its button and Open the player when idle). End of this track stops a moment before the track is over, so the
 next one isn't heard; skip to another track and it waits for the end of that one.
 In a background tab, or one opened before the extension was installed or updated,
 that moment is about a second.
