@@ -222,7 +222,7 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Standalone player: opens while browsing another page; one play/pause per click and per Space; next/previous; seek; volume; Escape closes; no permission prompt on open or track change
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
-- [ ] Standalone player lyrics file: Open file with an `.lrc` follows the music, also after the player is reopened; Use LRCLIB goes back; in fullscreen the dialog may end fullscreen, but the player stays open and a double-click on the background returns to it; a text file without times is refused and the lyrics stay
+- [ ] Standalone player lyrics file: Open file with an `.lrc` follows the music, also after the player is reopened; Use LRCLIB goes back; in fullscreen the dialog may end fullscreen, but the player stays open and the next click or key press returns to it; a text file without times is refused and the lyrics stay
 - [ ] Sleep timer: the moon at the top right; 15 minutes shows the time left and keeps running with the player closed; End of this track pauses before the next one is heard; Turn off clears it
 - [ ] Saved preset: Copy code, delete the preset, add it back with the + tile; change its colors, close and reopen the popup, Update preset keeps them
 - [ ] Changing the theme, Enlarged layout and Enlarged queue eases the page, also with the player open; with the system's reduced motion on it is instant
@@ -235,7 +235,7 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Clock: turn it on in the Visuals panel; 12 and 24-hour, each position (top bar, above the title, large while the controls are faded), size; a click on the clock switches the format
 - [ ] With the player opened on its own, reload the page (Cmd/Ctrl+R) in its window: the tab goes back to its original window. Reload the extension instead: the same, with the player still showing in the tab
 - [ ] macOS: with the SoundCloud window fullscreen in its own Space (or on another desktop) and another app in front, let the player open on its own, then press Esc: the screen slides to the SoundCloud window, with its tab back in place and selected
-- [ ] In the fullscreen player, Visuals → Background → Image → choose a file: the file dialog may end fullscreen, but the player stays open, the image is saved, and a double-click on the background returns to fullscreen
+- [ ] In the fullscreen player, Visuals → Background → Image → choose a file: the file dialog may end fullscreen, but the player stays open, the image is saved, and the next click or key press returns to fullscreen
 
 ## Pre-submit checklist
 

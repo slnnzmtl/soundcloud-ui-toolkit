@@ -980,7 +980,7 @@
         }
         const lost = await lostFullscreen;
         if (!closed) {
-          ui.showNotice(lost ? `${message} Double-click the background to return to fullscreen.` : message, lost ? 7000 : undefined);
+          ui.showNotice(lost ? `${message} ${RETURN_HINT}` : message, lost ? 7000 : undefined);
         }
       }
 
@@ -1607,10 +1607,17 @@
       let inFullscreen = false;
       let choosingFile = false;
       let leftForFile = false;
+      // Fullscreen ended for a file dialog and the browser wants a click or key
+      // press on the page before it comes back: the next one brings it.
+      let owesFullscreen = false;
+      const RETURN_HINT = "Click anywhere to return to fullscreen.";
       on(doc, "fullscreenchange", () => {
         const active = doc.fullscreenElement === host;
         const left = inFullscreen && !active;
         inFullscreen = active;
+        if (active) {
+          owesFullscreen = false;
+        }
         if (left && !closed) {
           if (choosingFile) {
             // Chrome leaves fullscreen to show its file dialog: not the
@@ -1633,7 +1640,7 @@
        * @param {(lost: boolean) => void} [report] told whether it ended fullscreen for good, instead of a notice
        */
       function onFileDialogClosed(report = noticeLostFullscreen) {
-        const left = leftForFile;
+        const left = leftForFile || owesFullscreen;
         choosingFile = false;
         leftForFile = false;
         if (!left || closed) {
@@ -1641,12 +1648,29 @@
           return;
         }
         // Back to fullscreen if the browser lets a page do that unasked.
-        enterFullscreen(true, (entered) => report(!entered));
+        enterFullscreen(true, (entered) => {
+          owesFullscreen = !entered && !closed;
+          report(!entered);
+        });
       }
+
+      function returnToFullscreen() {
+        // Not for the click that opens the next file dialog, which would end it again.
+        if (owesFullscreen && !choosingFile && !fsPending) {
+          enterFullscreen(true);
+        }
+      }
+      on(host, "click", returnToFullscreen);
+      // On release, so that the press has done its own work first. Escape closes the player instead.
+      on(view, "keyup", (event) => {
+        if (event.key !== "Escape") {
+          returnToFullscreen();
+        }
+      }, true);
 
       function noticeLostFullscreen(lost) {
         if (lost && !closed) {
-          ui.showNotice("The file dialog ended fullscreen. Double-click the background to return to it.");
+          ui.showNotice(RETURN_HINT, 7000);
         }
       }
 

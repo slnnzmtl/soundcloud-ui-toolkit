@@ -3094,7 +3094,7 @@ test("choosing a lyrics file in fullscreen keeps the player and says both things
     Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("no user activation"));
   });
   await chooser.setFiles({ name: "short.lrc", mimeType: "", buffer: Buffer.from("[00:00.00] Mine") });
-  await until(page, (root) => /^Using this file for this track .* Double-click the background to return to fullscreen\.$/.test(root.querySelector(".notice").textContent));
+  await until(page, (root) => /^Using this file for this track .* Click anywhere to return to fullscreen\.$/.test(root.querySelector(".notice").textContent));
   assert.equal((await lyricLines(page))[0], ">Mine");
   noErrors(errors);
 });
@@ -3555,7 +3555,7 @@ test("the file dialog ending fullscreen does not close the player; Escape still 
   await chooser.setFiles({ name: "photo.png", mimeType: "image/png", buffer: await makeArtwork(browser, { label: "F" }) });
   // A page can't return to fullscreen unasked: the player says how to. Read first:
   // the notice goes away after a few seconds, and saving the image may take longer.
-  await until(page, (root) => /Double-click the background/.test(root.querySelector(".notice").textContent));
+  await until(page, (root) => /Click anywhere to return to fullscreen/.test(root.querySelector(".notice").textContent));
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   await until(page, (root) => root.querySelector(".image-status").textContent === "Saved.");
   assert.equal(await isOpen(), true);
@@ -3565,6 +3565,49 @@ test("the file dialog ending fullscreen does not close the player; Escape still 
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
   noErrors(errors);
+});
+
+test("after a file dialog ended fullscreen, one click or key press brings it back", async (t) => {
+  for (const [how, act] of [
+    ["a click", (page) => page.mouse.click(720, 860)],
+    ["a click on a button", (page) => clickInPlayer(page, ".lyrics-toggle")],
+    ["a key", (page) => page.keyboard.press("ArrowDown")],
+  ]) {
+    const { page, errors } = await setup(t, { settings: { enabled: true, playerLyrics: true } });
+    await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+    await load(page, 1);
+    await page.click("[data-scx-player-launcher]");
+    await page.waitForFunction(() => document.fullscreenElement);
+    await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+    await until(page, lyricsSettled);
+    // Chrome leaves fullscreen for its dialog, and by its end the click that opened it no longer counts.
+    await page.evaluate(() => {
+      const real = Element.prototype.requestFullscreen;
+      window.__allow = false;
+      Element.prototype.requestFullscreen = function (options) {
+        return window.__allow ? real.call(this, options) : Promise.reject(new TypeError("no user activation"));
+      };
+    });
+    // Twice: the second dialog opens while the player still waits to go back.
+    for (let i = 0; i < 2; i += 1) {
+      await Promise.all([page.waitForEvent("filechooser"), clickInPlayer(page, ".lyrics-file")]);
+      if (i === 0) {
+        await page.evaluate(() => document.exitFullscreen());
+        await page.waitForFunction(() => !document.fullscreenElement);
+        await page.waitForTimeout(200);
+      }
+      await inPlayer(page, (root) => root.querySelector('.lyrics-zone input[type="file"]').dispatchEvent(new Event("cancel")));
+      await until(page, (root) => /Click anywhere to return to fullscreen\.$/.test(root.querySelector(".notice").textContent));
+      await inPlayer(page, (root) => (root.querySelector(".notice").textContent = ""));
+    }
+    await page.evaluate(() => (window.__allow = true));
+    await act(page);
+    await page.waitForFunction(() => document.fullscreenElement, null, { timeout: 2000 }).catch(() => assert.fail(`${how} does not bring fullscreen back`));
+    // From here on it is an ordinary fullscreen player: leaving it closes it.
+    await page.evaluate(() => document.exitFullscreen());
+    await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+    noErrors(errors);
+  }
 });
 
 test("a dismissed file dialog leaves the player closing on a fullscreen exit as before", async (t) => {
