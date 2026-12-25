@@ -1661,7 +1661,9 @@
           enterFullscreen(true);
         }
       }
-      on(host, "click", returnToFullscreen);
+      // After the click has done its own work: a radio's change, which may open
+      // a file dialog, comes only after its click, and needs the press unspent.
+      on(host, "click", () => view.setTimeout(returnToFullscreen, 0));
       // On release, so that the press has done its own work first. Escape closes
       // the player instead, and Space (with Shift or the like, on any button)
       // presses a button only after this: its click comes by above.

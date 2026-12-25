@@ -464,6 +464,9 @@
       onClear: options.onQueueClear,
       canWait: options.canQueueWait,
       onScroll: options.onQueueScroll,
+      onKeyboardMove: () => {
+        focusByPointer = false;
+      },
       onMenuChange: () => {
         wakeCursor();
         scheduleIdle();
@@ -2067,8 +2070,9 @@
       /**
        * Whether Space belongs to a control: one reached by keyboard, or in an
        * open menu. A button that a click left focused leaves it to play and
-       * pause, and so do sliders and links, which have no use for it. Asked here because the closed shadow root hides the event's real
-       * target from listeners on the host and the window.
+       * pause, and so do sliders and links, which have no use for it. Asked here
+       * because the closed shadow root hides the event's real target from
+       * listeners on the host and the window.
        */
       ownsSpace: () => {
         const focused = root.activeElement;

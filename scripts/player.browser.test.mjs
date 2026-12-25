@@ -3729,6 +3729,64 @@ test("waiting to return to fullscreen, a click that opens a menu leaves it open"
   noErrors(errors);
 });
 
+test("waiting to return to fullscreen, picking the Image background still opens its dialog", async (t) => {
+  const { page, errors, allow } = await afterFileDialog(t, { playerLyrics: true });
+  await openVisualsPanel(page);
+  await page.waitForTimeout(5200); // the earlier presses no longer count, as after a real dialog
+  await allow();
+  await inPlayer(page, (root) =>
+    root.querySelector('.editor input[type="file"]').addEventListener("click", () => (window.__asked = navigator.userActivation.isActive))
+  );
+  const chooser = page.waitForEvent("filechooser");
+  await inPlayer(page, (root) => root.querySelector('.editor input[value="image"]').closest("label").setAttribute("data-test-image", ""));
+  await clickInPlayer(page, "[data-test-image]");
+  await page.waitForFunction(() => window.__asked !== undefined);
+  assert.equal(await page.evaluate(() => window.__asked), true, "the click is left for the dialog");
+  await chooser;
+  assert.equal(await isFullscreen(page), false);
+  await inPlayer(page, (root) => root.querySelector('.editor input[type="file"]').dispatchEvent(new Event("cancel")));
+  await backInFullscreen(page);
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  noErrors(errors);
+});
+
+test("Space presses a queue row reached by keyboard that had to be drawn first", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 60);
+  await until(page, settled);
+  // SoundCloud draws the rows it is scrolled to only when let, as on a busy page.
+  await page.evaluate(() => {
+    const held = [];
+    window.addEventListener("scroll", (event) => {
+      if (event.isTrusted) {
+        event.stopImmediatePropagation();
+        held.push(event.target);
+      }
+    }, true);
+    window.__draw = () => held.splice(0).forEach((target) => target.dispatchEvent(new Event("scroll")));
+  });
+  // The last drawn row's menu button, clicked: once the menu is closed the focus is the mouse's.
+  const last = await inPlayer(page, (root) => Math.max(...[...root.querySelectorAll(".queue-row")].map((r) => Number(r.getAttribute("aria-posinset")))));
+  const row = page.locator(`.queue-row[aria-posinset="${last}"]`);
+  await row.hover();
+  await row.locator(".queue-more").click();
+  await until(page, (root) => !root.querySelector(".track-menu").hidden);
+  await page.keyboard.press("Escape");
+  await until(page, (root) => root.querySelector(".track-menu").hidden && root.activeElement?.classList.contains("queue-more"));
+  const before = (await counts(page)).toggle;
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__draw());
+  await until(page, (root, n) => root.activeElement?.closest(".queue-row")?.getAttribute("aria-posinset") === String(n), last + 1);
+  // Pressed is what the browser does with a Space the player leaves alone.
+  await inPlayer(page, (root) => root.activeElement.addEventListener("click", () => (window.__pressed = true)));
+  await page.keyboard.press("Space");
+  assert.equal(await page.evaluate(() => window.__pressed), true, "the row is pressed");
+  assert.equal((await counts(page)).toggle, before, "and the music is not paused");
+  noErrors(errors);
+});
+
 test("a dismissed file dialog leaves the player closing on a fullscreen exit as before", async (t) => {
   const { page, errors } = await setup(t);
   await load(page, 0);
