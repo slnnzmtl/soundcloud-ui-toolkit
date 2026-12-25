@@ -3094,7 +3094,7 @@ test("choosing a lyrics file in fullscreen keeps the player and says both things
     Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("no user activation"));
   });
   await chooser.setFiles({ name: "short.lrc", mimeType: "", buffer: Buffer.from("[00:00.00] Mine") });
-  await until(page, (root) => /^Using this file for this track .* Double-click the background to return to fullscreen\.$/.test(root.querySelector(".notice").textContent));
+  await until(page, (root) => /^Using this file for this track .* Click anywhere to return to fullscreen\.$/.test(root.querySelector(".notice").textContent));
   assert.equal((await lyricLines(page))[0], ">Mine");
   noErrors(errors);
 });
@@ -3555,7 +3555,7 @@ test("the file dialog ending fullscreen does not close the player; Escape still 
   await chooser.setFiles({ name: "photo.png", mimeType: "image/png", buffer: await makeArtwork(browser, { label: "F" }) });
   // A page can't return to fullscreen unasked: the player says how to. Read first:
   // the notice goes away after a few seconds, and saving the image may take longer.
-  await until(page, (root) => /Double-click the background/.test(root.querySelector(".notice").textContent));
+  await until(page, (root) => /Click anywhere to return to fullscreen/.test(root.querySelector(".notice").textContent));
   await page.waitForFunction(() => window.__stub.stores.local.scxPlayerImage);
   await until(page, (root) => root.querySelector(".image-status").textContent === "Saved.");
   assert.equal(await isOpen(), true);
@@ -3564,6 +3564,226 @@ test("the file dialog ending fullscreen does not close the player; Escape still 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  noErrors(errors);
+});
+
+/** The player as it is after a file dialog ended its fullscreen: waiting for a click or key press. */
+async function afterFileDialog(t, settings) {
+  const { page, errors } = await setup(t, { settings: { enabled: true, ...settings } });
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  if (settings.playerQueue) {
+    await page.evaluate(() => window.sim.fillQueue(12, 1));
+  }
+  await load(page, 1);
+  await page.click("[data-scx-player-launcher]");
+  await page.waitForFunction(() => document.fullscreenElement);
+  // Chrome leaves fullscreen for its dialog, and by its end the click that opened it no longer counts.
+  await page.evaluate(() => {
+    const real = Element.prototype.requestFullscreen;
+    window.__allow = false;
+    Element.prototype.requestFullscreen = function (options) {
+      return window.__allow ? real.call(this, options).then(() => void window.dispatchEvent(new Event("resize"))) : Promise.reject(new TypeError("no user activation"));
+    };
+  });
+  const zone = settings.playerQueue ? "" : ".lyrics-zone ";
+  const open = async () => {
+    if (settings.playerQueue) {
+      await clickInPlayer(page, ".thumb-image");
+    } else {
+      await clickInPlayer(page, ".lyrics-file");
+    }
+  };
+  const cancel = async () => {
+    await inPlayer(page, (root, host, sel) => root.querySelector(sel).dispatchEvent(new Event("cancel")), `${zone}input[type="file"]`);
+    await until(page, (root) => /Click anywhere to return to fullscreen\.$/.test(root.querySelector(".notice").textContent));
+    await inPlayer(page, (root) => (root.querySelector(".notice").textContent = ""));
+  };
+  if (settings.playerQueue) {
+    await openVisualsPanelInFullscreen(page);
+  } else {
+    await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
+    await until(page, lyricsSettled);
+  }
+  await Promise.all([page.waitForEvent("filechooser"), open()]);
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.waitForTimeout(200);
+  await cancel();
+  return { page, errors, open, cancel, allow: () => page.evaluate(() => (window.__allow = true)) };
+}
+const isFullscreen = (page) => page.evaluate(() => Boolean(document.fullscreenElement));
+const backInFullscreen = (page) => page.waitForFunction(() => document.fullscreenElement, null, { timeout: 2000 });
+
+test("after a file dialog ended fullscreen, one click or key press brings it back", async (t) => {
+  for (const act of [
+    (page) => page.mouse.click(720, 860),
+    async (page) => {
+      await clickInPlayer(page, ".lyrics-toggle");
+      assert.equal(await inPlayer(page, (root) => root.querySelector(".lyrics-toggle").getAttribute("aria-expanded")), "false", "the button still works");
+    },
+    (page) => page.keyboard.press("ArrowDown"),
+  ]) {
+    const { page, errors, open, cancel, allow } = await afterFileDialog(t, { playerLyrics: true });
+    // A second dialog opens while the player still waits to go back.
+    await Promise.all([page.waitForEvent("filechooser"), open()]);
+    await cancel();
+    await allow();
+    await act(page);
+    await backInFullscreen(page);
+    // From here on it is an ordinary fullscreen player: leaving it closes it.
+    await page.evaluate(() => document.exitFullscreen());
+    await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+    noErrors(errors);
+  }
+});
+
+test("Space presses the focused button in a player as sealed as the real one", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => {
+    window.__scxPlayer.testShadowMode = "closed";
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) {
+      return (window.__root = attach.call(this, init));
+    };
+  });
+  await load(page, 0);
+  await clickLauncher(page);
+  await page.waitForFunction(() => window.__root?.querySelector(".player"));
+  assert.equal(await page.evaluate(() => document.getElementById("scx-player-host").shadowRoot), null, "sealed");
+  await page.keyboard.press("Tab"); // focus moves by keyboard from here on
+  await page.evaluate(() => window.__root.querySelector(".btn.sleep").focus());
+  await page.keyboard.press("Space");
+  assert.equal(await page.evaluate(() => window.__root.querySelector(".sleep-menu").hidden), false, "it opens the menu");
+  assert.equal((await counts(page)).toggle, 0, "and does not pause the music");
+  await page.keyboard.press("Escape");
+  const [x, y] = await page.evaluate(() => {
+    const r = window.__root.querySelector(".lyrics-toggle").getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  });
+  await page.mouse.click(x, y);
+  await page.keyboard.press("Space");
+  assert.equal((await counts(page)).toggle, 1, "after a mouse click on a button it still plays and pauses");
+  assert.equal(await page.evaluate(() => window.__root.querySelector(".lyrics-toggle").getAttribute("aria-expanded")), "true");
+  // Coming back from another window gives the same button its focus anew, after a key press.
+  await page.evaluate(() => {
+    const button = window.__root.activeElement;
+    button.blur();
+    button.focus();
+  });
+  await page.keyboard.press("Space");
+  assert.equal((await counts(page)).toggle, 2, "and still does after a window switch");
+  assert.equal(await page.evaluate(() => window.__root.querySelector(".lyrics-toggle").getAttribute("aria-expanded")), "true");
+  // Space means nothing to a slider, so it plays and pauses there too.
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => window.__root.querySelector('[role="slider"]').focus());
+  await page.keyboard.press("Space");
+  assert.equal((await counts(page)).toggle, 3, "on the seek bar it plays and pauses");
+  noErrors(errors);
+});
+
+test("waiting to return to fullscreen, Space on a file button still opens its dialog", async (t) => {
+  const { page, errors, cancel, allow } = await afterFileDialog(t, { playerLyrics: true });
+  await page.keyboard.press("Tab"); // focus moves by keyboard from here on
+  await page.waitForTimeout(5200); // the earlier presses no longer count, as after a real dialog
+  await allow();
+  await inPlayer(page, (root) => root.querySelector(".lyrics-file").focus());
+  // The dialog opens only if the key press still counts when the input is asked for it.
+  await inPlayer(page, (root) =>
+    root.querySelector('.lyrics-zone input[type="file"]').addEventListener("click", () => (window.__asked = navigator.userActivation.isActive))
+  );
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.__asked !== undefined);
+  assert.equal(await page.evaluate(() => window.__asked), true, "the press is left for the dialog");
+  assert.equal(await isFullscreen(page), false);
+  await inPlayer(page, (root) => root.querySelector('.lyrics-zone input[type="file"]').dispatchEvent(new Event("cancel")));
+  await page.mouse.click(720, 860);
+  await backInFullscreen(page);
+  noErrors(errors);
+});
+
+test("waiting to return to fullscreen, Shift+Space on a clicked file button is left for its dialog", async (t) => {
+  const { page, errors, allow } = await afterFileDialog(t, { playerLyrics: true });
+  await page.waitForTimeout(5200);
+  await allow();
+  await inPlayer(page, (root) => {
+    root.querySelector('.lyrics-zone input[type="file"]').addEventListener("click", () => (window.__asked = navigator.userActivation.isActive));
+    root.querySelector(".lyrics-file").focus();
+  });
+  await page.keyboard.press("Shift+Space");
+  await page.waitForFunction(() => window.__asked !== undefined);
+  assert.equal(await page.evaluate(() => window.__asked), true, "the press is left for the dialog");
+  noErrors(errors);
+});
+
+test("waiting to return to fullscreen, a click that opens a menu leaves it open", async (t) => {
+  const { page, errors, allow } = await afterFileDialog(t, { playerQueue: true });
+  await page.keyboard.press("Escape"); // the Visuals panel
+  await allow();
+  await until(page, (root) => root.querySelector("#scx-visuals").hidden);
+  await openRowMenu(page, "Queued track 3");
+  await page.waitForTimeout(700);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".track-menu").hidden), false, "the menu stays");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(720, 20);
+  await backInFullscreen(page);
+  noErrors(errors);
+});
+
+test("waiting to return to fullscreen, picking the Image background still opens its dialog", async (t) => {
+  const { page, errors, allow } = await afterFileDialog(t, { playerLyrics: true });
+  await openVisualsPanel(page);
+  await page.waitForTimeout(5200); // the earlier presses no longer count, as after a real dialog
+  await allow();
+  await inPlayer(page, (root) =>
+    root.querySelector('.editor input[type="file"]').addEventListener("click", () => (window.__asked = navigator.userActivation.isActive))
+  );
+  const chooser = page.waitForEvent("filechooser");
+  await inPlayer(page, (root) => root.querySelector('.editor input[value="image"]').closest("label").setAttribute("data-test-image", ""));
+  await clickInPlayer(page, "[data-test-image]");
+  await page.waitForFunction(() => window.__asked !== undefined);
+  assert.equal(await page.evaluate(() => window.__asked), true, "the click is left for the dialog");
+  await chooser;
+  assert.equal(await isFullscreen(page), false);
+  await inPlayer(page, (root) => root.querySelector('.editor input[type="file"]').dispatchEvent(new Event("cancel")));
+  await backInFullscreen(page);
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.getElementById("scx-player-host"));
+  noErrors(errors);
+});
+
+test("Space presses a queue row reached by keyboard that had to be drawn first", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 60);
+  await until(page, settled);
+  // SoundCloud draws the rows it is scrolled to only when let, as on a busy page.
+  await page.evaluate(() => {
+    const held = [];
+    window.addEventListener("scroll", (event) => {
+      if (event.isTrusted) {
+        event.stopImmediatePropagation();
+        held.push(event.target);
+      }
+    }, true);
+    window.__draw = () => held.splice(0).forEach((target) => target.dispatchEvent(new Event("scroll")));
+  });
+  // The last drawn row's menu button, clicked: once the menu is closed the focus is the mouse's.
+  const last = await inPlayer(page, (root) => Math.max(...[...root.querySelectorAll(".queue-row")].map((r) => Number(r.getAttribute("aria-posinset")))));
+  const row = page.locator(`.queue-row[aria-posinset="${last}"]`);
+  await row.hover();
+  await row.locator(".queue-more").click();
+  await until(page, (root) => !root.querySelector(".track-menu").hidden);
+  await page.keyboard.press("Escape");
+  await until(page, (root) => root.querySelector(".track-menu").hidden && root.activeElement?.classList.contains("queue-more"));
+  const before = (await counts(page)).toggle;
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__draw());
+  await until(page, (root, n) => root.activeElement?.closest(".queue-row")?.getAttribute("aria-posinset") === String(n), last + 1);
+  // Pressed is what the browser does with a Space the player leaves alone.
+  await inPlayer(page, (root) => root.activeElement.addEventListener("click", () => (window.__pressed = true)));
+  await page.keyboard.press("Space");
+  assert.equal(await page.evaluate(() => window.__pressed), true, "the row is pressed");
+  assert.equal((await counts(page)).toggle, before, "and the music is not paused");
   noErrors(errors);
 });
 

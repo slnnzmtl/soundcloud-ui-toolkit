@@ -209,6 +209,7 @@
    *   onClear: () => boolean,
    *   canWait: () => boolean,
    *   onScroll: (top: number) => void,
+   *   onKeyboardMove: () => void,
    *   onMenuChange: () => void,
    * }} options
    */
@@ -954,7 +955,9 @@
       if (itemAt(target)) {
         focusRow(target, part);
       } else {
+        // Focused once it is drawn, too late to be seen as the key's doing.
         pendingFocus = target;
+        options.onKeyboardMove();
       }
     }
 

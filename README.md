@@ -144,6 +144,10 @@ highlighting. Lyrics and the queue take each other's
 place; the choice is remembered and starts off. While lyrics are on, the track's
 title, artist and length are sent to LRCLIB, unless you opened a file for it (see PRIVACY.md).
 
+Chrome ends fullscreen while it shows a file window (for a lyrics file or a background
+image) and lets a page go back only after a click or key press: the next one in the
+player returns it to fullscreen.
+
 **Sleep timer** (moon icon, at the top right) pauses the music after 15, 30, 45 or
 60 minutes, or at the end of the playing track. The button shows the time left;
 its menu also turns the timer off. The timer goes on with the player closed and
@@ -155,7 +159,7 @@ that moment is about a second.
 
 | Key | In the player |
 | --- | ------------- |
-| Space | Play / pause (on a focused button, activates that button) |
+| Space | Play / pause (on a button or option reached by keyboard, or in an open menu, presses it) |
 | ← / → on the seek bar | Seek 5 s (with Shift: 1 s; PageUp / PageDown: 30 s; Home / End) — committed on key release |
 | ↑ / ↓ in the queue | Move between tracks (Home / End: first / last); in an open menu, between its items |
 | Alt + ↑ / ↓ in the queue | Move the focused track up or down |

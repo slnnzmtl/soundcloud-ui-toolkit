@@ -216,6 +216,9 @@
   const INTERACTIVE_SELECTOR =
     'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"], [role="slider"]';
 
+  /** What Space presses. */
+  const SPACE_SELECTOR = 'button, select, input[type="radio"], input[type="checkbox"]';
+
   function isInteractive(node) {
     return Boolean(
       node &&
@@ -461,6 +464,9 @@
       onClear: options.onQueueClear,
       canWait: options.canQueueWait,
       onScroll: options.onQueueScroll,
+      onKeyboardMove: () => {
+        focusByPointer = false;
+      },
       onMenuChange: () => {
         wakeCursor();
         scheduleIdle();
@@ -1872,6 +1878,27 @@
         player.focus({ preventScroll: true });
       }
     });
+    // How the focused element got the focus; see ownsSpace.
+    // Only a key that moves the focus, while it does, makes it the keyboard's:
+    // the browser also gives focus anew after a window switch, and code puts it
+    // back after a menu or a redrawn row, and neither changes whose it is.
+    let focusByPointer = false;
+    let keyMoves = false;
+    root.addEventListener("pointerdown", () => {
+      focusByPointer = true;
+      keyMoves = false; // a busy page can run the timer below late
+    }, true);
+    root.addEventListener("keydown", (event) => {
+      keyMoves = /^(Tab|Arrow|Home$|End$|Page)/.test(event.key);
+      if (keyMoves) {
+        view.setTimeout(() => (keyMoves = false), 0);
+      }
+    }, true);
+    root.addEventListener("focusin", () => {
+      if (keyMoves) {
+        focusByPointer = false;
+      }
+    }, true);
     for (const zone of [top, cover, controls, editor.node]) {
       zone.addEventListener("pointerenter", () => {
         pointerOverChrome = true;
@@ -2031,6 +2058,7 @@
       showQueueUnavailable: queue.showUnavailable,
       settleQueue: queue.settle,
       renderSleep: sleep.render,
+      isMenuOpen: () => queue.isBusy() || sleep.isOpen(),
       closeMenus: () => queue.cancelDrag() || queue.closeMenu(true) || sleep.close(true),
       showNotice,
       focusInitial,
@@ -2039,7 +2067,17 @@
       trapTab,
       noteKeyboard,
       cancelScrub,
-      isInteractive,
+      /**
+       * Whether Space belongs to a control: one reached by keyboard, or in an
+       * open menu. A button that a click left focused leaves it to play and
+       * pause, and so do sliders and links, which have no use for it. Asked here
+       * because the closed shadow root hides the event's real target from
+       * listeners on the host and the window.
+       */
+      ownsSpace: () => {
+        const focused = root.activeElement;
+        return Boolean(focused?.matches(SPACE_SELECTOR)) && (!focusByPointer || Boolean(focused.closest(".menu")));
+      },
       setReducedMotion(reduced) {
         player.classList.toggle("reduced", Boolean(reduced));
         renderTime();

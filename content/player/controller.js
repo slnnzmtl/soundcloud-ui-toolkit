@@ -980,7 +980,7 @@
         }
         const lost = await lostFullscreen;
         if (!closed) {
-          ui.showNotice(lost ? `${message} Double-click the background to return to fullscreen.` : message, lost ? 7000 : undefined);
+          ui.showNotice(lost ? `${message} ${RETURN_HINT}` : message, lost ? 7000 : undefined);
         }
       }
 
@@ -1607,10 +1607,17 @@
       let inFullscreen = false;
       let choosingFile = false;
       let leftForFile = false;
+      // Fullscreen ended for a file dialog and the browser wants a click or key
+      // press on the page before it comes back: the next one brings it.
+      let owesFullscreen = false;
+      const RETURN_HINT = "Click anywhere to return to fullscreen.";
       on(doc, "fullscreenchange", () => {
         const active = doc.fullscreenElement === host;
         const left = inFullscreen && !active;
         inFullscreen = active;
+        if (active) {
+          owesFullscreen = false;
+        }
         if (left && !closed) {
           if (choosingFile) {
             // Chrome leaves fullscreen to show its file dialog: not the
@@ -1633,7 +1640,7 @@
        * @param {(lost: boolean) => void} [report] told whether it ended fullscreen for good, instead of a notice
        */
       function onFileDialogClosed(report = noticeLostFullscreen) {
-        const left = leftForFile;
+        const left = leftForFile || owesFullscreen;
         choosingFile = false;
         leftForFile = false;
         if (!left || closed) {
@@ -1641,12 +1648,34 @@
           return;
         }
         // Back to fullscreen if the browser lets a page do that unasked.
-        enterFullscreen(true, (entered) => report(!entered));
+        enterFullscreen(true, (entered) => {
+          owesFullscreen = !entered && !closed;
+          report(!entered);
+        });
       }
+
+      function returnToFullscreen() {
+        // Not for the click that opens the next file dialog, which would end it
+        // again, or a menu, which closes as the window changes size.
+        if (owesFullscreen && !choosingFile && !fsPending && !ui.isMenuOpen()) {
+          enterFullscreen(true);
+        }
+      }
+      // After the click has done its own work: a radio's change, which may open
+      // a file dialog, comes only after its click, and needs the press unspent.
+      on(host, "click", () => view.setTimeout(returnToFullscreen, 0));
+      // On release, so that the press has done its own work first. Escape closes
+      // the player instead, and Space (with Shift or the like, on any button)
+      // presses a button only after this: its click comes by above.
+      on(view, "keyup", (event) => {
+        if (event.key !== "Escape" && !(event.key === " " && (!isPlainSpace(event) || ui.ownsSpace()))) {
+          returnToFullscreen();
+        }
+      }, true);
 
       function noticeLostFullscreen(lost) {
         if (lost && !closed) {
-          ui.showNotice("The file dialog ended fullscreen. Double-click the background to return to it.");
+          ui.showNotice(RETURN_HINT, 7000);
         }
       }
 
@@ -1680,8 +1709,7 @@
         event.stopPropagation();
         if (event.type !== "keydown") {
           if (event.type === "keyup" && isPlainSpace(event)) {
-            const target = event.composedPath()[0];
-            if (!ui.isInteractive(target)) {
+            if (!ui.ownsSpace()) {
               event.preventDefault();
             }
           }
@@ -1700,9 +1728,8 @@
           return;
         }
         if (isPlainSpace(event)) {
-          const target = event.composedPath()[0];
-          if (ui.isInteractive(target)) {
-            return; // native activation (button, radio, slider) handles it
+          if (ui.ownsSpace()) {
+            return; // native activation (button, radio, checkbox) handles it
           }
           event.preventDefault();
           if (!event.repeat) {
