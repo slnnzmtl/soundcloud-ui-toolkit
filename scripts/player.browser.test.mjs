@@ -5052,7 +5052,7 @@ test("the mini player opens from the bar, follows the track, drives SoundCloud a
   await untilMini(page, (root) => root.querySelector(".m-title").textContent === "Short Track");
   await pressMini(page, "Like");
   await untilMini(page, (root) => root.querySelector(".like").getAttribute("aria-pressed") === "true");
-  assert.deepEqual(await page.evaluate(() => [window.sim.playing, window.sim.liked, window.sim.counts.toggle, window.sim.counts.next]), [await page.evaluate(() => window.sim.playing), true, 1, 1]);
+  assert.deepEqual(await page.evaluate(() => [window.sim.liked, window.sim.counts.toggle, window.sim.counts.next]), [true, 1, 1]);
 
   await page.click(BAR_MINI);
   await miniGone(page);
@@ -5078,6 +5078,75 @@ test("the mini player's progress line shows the position and seeks by mouse and 
   assert.equal(await page.evaluate(() => window.sim.counts.seek), 1, "one seek, on release");
   await inMini(page, (root, pip) => root.querySelector(".m-progress").dispatchEvent(new pip.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
   await page.waitForFunction(() => Math.abs(window.sim.elapsed - 72) <= 2);
+  noErrors(errors);
+});
+
+test("a drag on the mini player's progress line ends with its track", async (t) => {
+  const { page, errors } = await openMini(t, {}, 2);
+  const at = (type, x) =>
+    inMini(page, (root, pip, [name, share]) => {
+      const line = root.querySelector(".m-progress");
+      const box = line.getBoundingClientRect();
+      line.dispatchEvent(new pip.PointerEvent(name, { bubbles: true, button: 0, pointerId: 1, clientX: box.left + box.width * share, clientY: box.top + 4 }));
+    }, [type, x]);
+  await at("pointerdown", 0.8);
+  await load(page, 1);
+  await untilMini(page, (root) => root.querySelector(".m-title").textContent === "Short Track");
+  assert.equal(await inMini(page, (root) => root.querySelector(".m-progress").getAttribute("aria-valuenow")), "0");
+  await at("pointerup", 0.8);
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.sim.counts.seek), 0, "the new track is left alone");
+  noErrors(errors);
+});
+
+test("only a Like that makes SoundCloud ask something brings its tab forward, once", async (t) => {
+  const { page, errors } = await openMini(t, { settings: { enabled: true, playerEnabled: true, miniPlayerLayout: "artwork" } });
+  await page.evaluate(() => {
+    window.focused = 0;
+    window.focus = () => (window.focused += 1);
+    window.ask = () => {
+      const modal = document.createElement("div");
+      modal.className = "modal showing";
+      modal.style.cssText = "position:fixed;inset:0;width:100px;height:100px";
+      document.body.append(modal);
+    };
+    window.ask();
+  });
+  const focused = () => page.evaluate(() => window.focused);
+  // A dialog that was already there has nothing to do with the press.
+  await pressMini(page, "Pause");
+  await pressMini(page, "Like");
+  await page.waitForTimeout(1800);
+  assert.equal(await focused(), 0);
+  await page.evaluate(() => document.querySelector(".modal.showing").remove());
+  await pressMini(page, "Like");
+  await page.evaluate(() => window.ask());
+  await page.waitForTimeout(1800);
+  assert.equal(await focused(), 1);
+  noErrors(errors);
+});
+
+test("reloading the SoundCloud tab closes the mini player", async (t) => {
+  const { page, context, errors } = await openMini(t);
+  const windows = context.pages().length;
+  await page.reload();
+  await page.waitForFunction((s) => document.querySelector(s), BAR_MINI);
+  assert.equal(await page.evaluate(() => window.documentPictureInPicture.window), null);
+  assert.equal(await page.getAttribute(BAR_MINI, "aria-pressed"), "false");
+  assert.ok(context.pages().length <= windows);
+  noErrors(errors);
+});
+
+test("the mini player's Artwork controls show for the keyboard and while paused, not after a click", async (t) => {
+  const { page, errors } = await openMini(t, { settings: { enabled: true, playerEnabled: true, miniPlayerLayout: "artwork" }, reducedMotion: "reduce" });
+  const shown = (value) => untilMini(page, (root, pip, v) => pip.getComputedStyle(root.querySelector(".a-ui")).opacity === v, value, `opacity ${value}`);
+  await shown("0");
+  await page.evaluate(() => window.sim.press?.() ?? document.querySelector(".playControls__play").click());
+  await shown("1");
+  await page.evaluate(() => document.querySelector(".playControls__play").click());
+  await shown("0");
+  await inMini(page, (root) => root.querySelector(".play").focus({ focusVisible: true }));
+  await shown("1");
   noErrors(errors);
 });
 
@@ -5214,6 +5283,9 @@ test("the mini player wears the theme and font and follows their changes", async
   await untilMini(page, (root, _p, old) => root.host.style.getPropertyValue("--scx-background") !== old || root.host.style.getPropertyValue("--scx-accent") === "x", first.background);
   const second = await look();
   assert.deepEqual([second.background, second.text, second.accent], await pageTokens());
+  await setSettings(page, { font: await page.evaluate(() => ScxSettings.FONTS.find((font) => font.id !== "default").id) });
+  await untilMini(page, (root, pip, old) => pip.getComputedStyle(root.querySelector(".m-title")).fontFamily !== old, first.font, "the font follows");
+  assert.equal((await look()).font, await page.evaluate(() => getComputedStyle(document.body).fontFamily));
   // Default: SoundCloud's own light or dark.
   await setSettings(page, { theme: "default" });
   await untilMini(page, (root) => root.host.style.getPropertyValue("--scx-background") === "#111111");

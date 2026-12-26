@@ -75,7 +75,7 @@ requests that permission itself.
 
 Fonts: when you pick a Google Font, the extension downloads it from Google
 (`https://fonts.googleapis.com` and `https://fonts.gstatic.com`), on SoundCloud
-pages and in the popup. The request names the font and carries no cookies; like any
+pages, in the mini player and in the popup. The request names the font and carries no cookies; like any
 web request it reaches Google from your IP address, and it may name soundcloud.com as
 the site it came from. With Font on Default, nothing
 is requested.

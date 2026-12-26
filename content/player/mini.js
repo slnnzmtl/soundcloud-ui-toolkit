@@ -35,7 +35,8 @@
   const LYRICS_TICK_MS = 100;
   const SEEK_CONFIRM_MS = 2500;
   const SEEK_CLOSE_SEC = 3;
-  const PROMPT_CHECK_DELAYS_MS = [150, 700, 1600];
+  /** SoundCloud loads its dialog after the press: waits between looks for it. */
+  const PROMPT_CHECKS_MS = [150, 550, 900];
 
   /**
    * @param {{
@@ -70,6 +71,7 @@
       let pendingSeek = null;
       let lyricsTrack = null;
       let lyricsTimer = 0;
+      let promptTimer = 0;
       let fontSource = null;
 
       const ui = NS.createMiniView({
@@ -142,6 +144,7 @@
       }
 
       function onIntent(action, value) {
+        const asked = options.promptVisible();
         const result = options.dispatch(action, value);
         if (action === "seek") {
           if (result === "dispatched") {
@@ -149,14 +152,24 @@
           }
           ui.setPosition(position());
         }
-        // Signed out, Like makes SoundCloud ask in its own page: show that page.
-        for (const delay of PROMPT_CHECK_DELAYS_MS) {
-          pip.setTimeout(() => {
-            if (!closed && options.promptVisible()) {
-              view.focus();
-            }
-          }, delay);
+        if (action === "like" && !asked) {
+          showPrompt(0);
         }
+      }
+
+      /** Signed out, Like makes SoundCloud ask in its own page: show that page, once. */
+      function showPrompt(attempt) {
+        pip.clearTimeout(promptTimer);
+        promptTimer = pip.setTimeout(() => {
+          if (closed) {
+            return;
+          }
+          if (options.promptVisible()) {
+            view.focus();
+          } else if (attempt + 1 < PROMPT_CHECKS_MS.length) {
+            showPrompt(attempt + 1);
+          }
+        }, PROMPT_CHECKS_MS[attempt]);
       }
 
       // --- Layout -----------------------------------------------------------------
@@ -220,6 +233,7 @@
         }
         closed = true;
         pip.removeEventListener("pagehide", end);
+        pip.clearTimeout(promptTimer);
         themeObserver.disconnect();
         fontObserver.disconnect();
         lyrics.stop();
@@ -305,6 +319,7 @@
       open,
       close,
       isOpen: () => Boolean(current),
+      isOpening: () => Boolean(opening),
       onSnapshot: (snap) => current && current.onSnapshot(snap),
       applySettings(next) {
         settings = next;

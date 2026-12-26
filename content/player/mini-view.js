@@ -155,6 +155,9 @@
 
     /** @param {object} nextSnap @param {number} seconds the position to show */
     function render(nextSnap, seconds) {
+      if (snap && snap.identity !== nextSnap.identity) {
+        scrub = null; // a drag was aimed at the track before
+      }
       snap = nextSnap;
       const { hasTrack, capabilities: can } = snap;
       const playing = snap.playbackState === "playing";

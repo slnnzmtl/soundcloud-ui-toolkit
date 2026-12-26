@@ -211,6 +211,9 @@
         mini.close();
         return;
       }
+      if (mini.isOpening()) {
+        return;
+      }
       const from = session;
       mini.open().then((opened) => {
         if (opened) {
@@ -230,9 +233,12 @@
         const available = open || Boolean(adapter && adapter.readSnapshot().hasTrack);
         miniButton.disabled = !available;
         miniButton.setAttribute("aria-disabled", String(!available));
-        miniButton.setAttribute("aria-pressed", String(open));
-        miniButton.setAttribute("aria-label", label);
-        miniButton.title = label;
+        // The bar's observer watches titles: write only changes.
+        if (miniButton.title !== label) {
+          miniButton.setAttribute("aria-pressed", String(open));
+          miniButton.setAttribute("aria-label", label);
+          miniButton.title = label;
+        }
       }
       if (session) {
         session.renderMini({ shown: wantsMini(), open, label });

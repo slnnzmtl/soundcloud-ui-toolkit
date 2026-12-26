@@ -1249,7 +1249,7 @@ button:disabled { opacity: .32; cursor: default; }
 .m-time { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
 
 /* Progress: a line on the bottom edge, with a taller place to aim at */
-.m-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; display: flex; align-items: flex-end; cursor: pointer; z-index: 2; }
+.m-progress { touch-action: none; position: absolute; left: 0; right: 0; bottom: 0; height: 12px; display: flex; align-items: flex-end; cursor: pointer; z-index: 2; }
 .m-progress .rail { width: 100%; height: 3px; background: var(--faint); transition: height .15s ease; }
 .m-progress .fill { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: var(--accent); }
 .m-progress:hover .rail, .m-progress:focus-visible .rail { height: 6px; }
@@ -1301,6 +1301,12 @@ button:disabled { opacity: .32; cursor: default; }
 .l-empty { margin: 0; color: var(--muted); font-size: 13px; text-align: center; }
 @container mini (max-height: 170px) {
   .l-line:not(.now) { display: none; }
+}
+
+@media (forced-colors: active) {
+  .m-btn.play { border: 1px solid ButtonText; }
+  .m-progress .rail { background: GrayText; forced-color-adjust: none; }
+  .m-progress .fill { background: Highlight; }
 }
 
 @media (prefers-reduced-motion: reduce) {
