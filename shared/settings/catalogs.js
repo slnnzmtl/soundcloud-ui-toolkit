@@ -514,6 +514,9 @@
   const PLAYER_CLOCK_SCALE_RANGE = Object.freeze([75, 150]);
   /** Minutes without input, while music plays, before the player opens on its own. */
   const PLAYER_AUTO_OPEN_DELAYS = Object.freeze([1, 2, 5, 10, 15, 30]);
+  /** Mini player (the always-on-top window): its layouts, in the order its button goes through them. */
+  const MINI_PLAYER_LAYOUTS = Object.freeze(["minimal", "artwork", "lyrics"]);
+  const MINI_PLAYER_LAYOUT_LABELS = Object.freeze({ minimal: "Minimal", artwork: "Artwork", lyrics: "Lyrics" });
   /** Local-only key for the user's imported still (never in sync/page cache). */
   const PLAYER_IMAGE_KEY = "scxPlayerImage";
 
@@ -549,6 +552,8 @@
     playerClockSeconds: false,
     playerAutoOpen: false,
     playerAutoOpenDelay: 5,
+    miniPlayer: true,
+    miniPlayerLayout: "minimal",
   });
 
   /** Visual player keys restored by "Reset visuals" (excludes playerEnabled). */
@@ -573,6 +578,9 @@
 
   /** Opening the player on its own when idle: also apart from the visuals. */
   const PLAYER_AUTO_OPEN_KEYS = Object.freeze(["playerAutoOpen", "playerAutoOpenDelay"]);
+
+  /** Mini player: whether its buttons show, and its layout. */
+  const MINI_PLAYER_KEYS = Object.freeze(["miniPlayer", "miniPlayerLayout"]);
 
   /** Setting key → layout class. Boolean coerce/persist/dirty-check and content toggles share this. */
   const FEATURE_CLASS_BY_SETTING = Object.freeze({
@@ -629,6 +637,9 @@
     PLAYER_CLOCK_KEYS,
     PLAYER_AUTO_OPEN_DELAYS,
     PLAYER_AUTO_OPEN_KEYS,
+    MINI_PLAYER_LAYOUTS,
+    MINI_PLAYER_LAYOUT_LABELS,
+    MINI_PLAYER_KEYS,
     PLAYER_IMAGE_KEY,
   });
 })(typeof globalThis !== "undefined" ? globalThis : self);

@@ -156,6 +156,8 @@ const PLAYER_CANONICAL = Object.freeze({
   playerClockSeconds: false,
   playerAutoOpen: false,
   playerAutoOpenDelay: 5,
+  miniPlayer: true,
+  miniPlayerLayout: "minimal",
 });
 
 test("getSettings migrates legacy theme aliases into sync storage", async () => {
@@ -1037,7 +1039,11 @@ test("ScxSettings export matches content + popup usage", () => {
       "sanitizeClockSettings",
       "PLAYER_AUTO_OPEN_DELAYS",
       "PLAYER_AUTO_OPEN_KEYS",
+      "MINI_PLAYER_KEYS",
+      "MINI_PLAYER_LAYOUTS",
+      "MINI_PLAYER_LAYOUT_LABELS",
       "sanitizeAutoOpenSettings",
+      "sanitizeMiniSettings",
       "sanitizePlayerBackground",
       "sanitizePlayerMotion",
       "sanitizePlayerNumber",

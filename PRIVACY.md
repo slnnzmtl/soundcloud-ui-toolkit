@@ -1,6 +1,6 @@
 # Privacy Policy — SoundCloud UI Toolkit
 
-**Last updated:** 2026-12-23
+**Last updated:** 2026-12-26
 
 SoundCloud UI Toolkit (“the extension”) is a Chrome browser extension that
 customizes SoundCloud’s layout, queue, appearance, and rounding on
@@ -54,7 +54,7 @@ Standalone player: its on/off switch, whether its queue or its lyrics are shown,
 choices (background, colours, motion, speed, intensity, dimming, player size, whether the controls
 stay visible, and the clock's settings) are stored with the other preferences in
 `chrome.storage.sync`, as is whether it opens on its own when you are idle (and after how
-many minutes). Idle time is measured in the SoundCloud tab, from whether you moved the
+many minutes), and whether the mini player's buttons show and its chosen layout. Idle time is measured in the SoundCloud tab, from whether you moved the
 mouse or pressed a key, and from whether its window has the focus; nothing about that is kept or sent anywhere. If you choose your own background
 image in the player's Visuals panel,
 the extension stores a resized JPEG copy (`scxPlayerImage`: image data,
@@ -75,7 +75,7 @@ requests that permission itself.
 
 Fonts: when you pick a Google Font, the extension downloads it from Google
 (`https://fonts.googleapis.com` and `https://fonts.gstatic.com`), on SoundCloud
-pages and in the popup. The request names the font and carries no cookies; like any
+pages, in the mini player and in the popup. The request names the font and carries no cookies; like any
 web request it reaches Google from your IP address, and it may name soundcloud.com as
 the site it came from. With Font on Default, nothing
 is requested.
@@ -90,6 +90,10 @@ no referrer, no account or device identifier and nothing else from the page;
 like any web request it reaches LRCLIB from your IP address. The answer is kept
 in memory while the player is open and is not stored. With lyrics off, nothing
 is sent. LRCLIB is not operated by the extension's authors.
+
+The mini player looks lyrics up in the same way, and only while its Lyrics layout
+shows; that layout is remembered, so opening the mini player with it looks up the
+playing track at once. Its other layouts send nothing.
 
 You can open a lyrics file from your computer for the playing track instead.
 The extension reads the file you choose, keeps its text and name in the
@@ -113,7 +117,8 @@ position and length in that tab, not its sound.
 - No remote configuration or remotely hosted code
 - No cookies set by the extension
 - No transmission of SoundCloud page content to third parties, except the
-  track title, artist and length sent to LRCLIB while the player's lyrics are on
+  track title, artist and length sent to LRCLIB while the player's lyrics or the
+  mini player's Lyrics layout are on
 
 ## Permissions
 

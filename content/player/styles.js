@@ -547,6 +547,8 @@ button, .btn {
 .btn.sm { width: 38px; height: 38px; }
 .btn.sm svg { width: 19px; height: 19px; }
 .btn.sleep { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: auto; min-width: 38px; padding: 0 9px; border-radius: 19px; }
+.btn.mini-toggle { color: var(--ink); }
+.btn.mini-toggle[aria-pressed="true"] svg { color: var(--accent); }
 .btn.sleep.on svg { color: var(--accent); }
 .sleep-left { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .btn:hover:not(:disabled) { background: rgb(255 255 255 / 10%); }
@@ -1185,6 +1187,130 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   .wave { forced-color-adjust: none; }
   .wave::before { background: GrayText; }
   .fill, .head::before { background: Highlight; }
+}
+`;
+
+  /** The mini player's own window (mini-view.js). It lays out by the window's
+      real size, not the size asked for. mini-view.js sets --scx-* on the host. */
+  NS.MINI_CSS = `
+:host {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  display: block;
+  font-family: inherit;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.mini {
+  --ink: var(--scx-text, #f2f2f2);
+  --muted: var(--scx-text-muted, #999999);
+  --paper: var(--scx-background, #111111);
+  --raised: var(--scx-surface-raised, #222222);
+  --accent: var(--scx-accent, #ff5500);
+  --faint: color-mix(in srgb, var(--ink) 16%, transparent);
+  --focus: var(--scx-focus, var(--accent));
+  --r: var(--scx-radius-small, 6px);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container: mini / size;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; }
+button:disabled { opacity: .32; cursor: default; }
+
+/* Buttons */
+.m-btn { width: 36px; height: 36px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--ink); transition: background-color .15s ease, transform .15s ease; }
+.m-btn svg { width: 19px; height: 19px; }
+.m-btn:hover:not(:disabled) { background: var(--faint); }
+.m-btn:active:not(:disabled) { transform: scale(.94); }
+.m-btn:focus-visible, .m-progress:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.m-btn.play { background: var(--ink); color: var(--paper); }
+.m-btn.play:hover:not(:disabled) { background: var(--ink); transform: scale(1.05); }
+.m-btn.like[aria-pressed="true"] { color: var(--accent); }
+.m-btn.quiet { color: var(--muted); }
+.m-btn.quiet:hover, .mini[data-layout="artwork"] .m-btn.quiet { color: var(--ink); }
+
+/* Track text */
+.m-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.m-title, .m-artist { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-title { font-weight: 600; font-size: 13px; color: var(--ink); }
+.m-artist { font-size: 12px; color: var(--muted); }
+.m-cover { width: 48px; height: 48px; flex: none; border-radius: var(--r); object-fit: cover; background: var(--raised); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.m-cover svg { width: 45%; height: 45%; }
+.m-ctl { display: flex; align-items: center; gap: 2px; flex: none; }
+.m-time { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* Progress: a line on the bottom edge, with a taller place to aim at */
+.m-progress { touch-action: none; position: absolute; left: 0; right: 0; bottom: 0; height: 12px; display: flex; align-items: flex-end; cursor: pointer; z-index: 2; }
+.m-progress .rail { width: 100%; height: 3px; background: var(--faint); transition: height .15s ease; }
+.m-progress .fill { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: var(--accent); }
+.m-progress:hover .rail, .m-progress:focus-visible .rail { height: 6px; }
+
+/* ---- Minimal: one row ---- */
+.m-row { display: flex; align-items: center; gap: 10px; height: 100%; padding: 0 8px 3px 10px; }
+.m-row .wide { display: none; }
+@container mini (min-width: 520px) {
+  .m-row .wide { display: inline-flex; }
+}
+@container mini (max-width: 330px) {
+  .m-row { gap: 8px; padding-left: 8px; padding-right: 4px; }
+  .m-row .roomy { display: none; }
+}
+@container mini (max-height: 64px) {
+  .m-row .m-cover { width: 36px; height: 36px; }
+  .m-row .m-btn { width: 32px; height: 32px; }
+  .m-row .m-artist { display: none; }
+}
+
+/* ---- Artwork: the cover fills the window; controls come with the pointer ---- */
+.mini[data-layout="artwork"] { --ink: #ffffff; --muted: rgb(255 255 255 / 80%); --paper: #0a0a0c; --faint: rgb(255 255 255 / 18%); --focus: #ffffff; background: var(--raised); }
+.a-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.a-none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #1b1b1f; color: rgb(255 255 255 / 45%); }
+.a-none svg { width: 28%; height: 28%; max-width: 96px; transition: opacity .2s ease; }
+.mini:is(:hover, :has(:focus-visible), [data-state="paused"], [data-state="none"]) .a-none svg { opacity: 0; }
+.a-shade { position: absolute; inset: 0; background: linear-gradient(to top, rgb(0 0 0 / 82%), rgb(0 0 0 / 0) 58%), linear-gradient(to bottom, rgb(0 0 0 / 55%), rgb(0 0 0 / 0) 34%), rgb(0 0 0 / 18%); opacity: 0; transition: opacity .2s ease; }
+.a-ui { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 6px 16px; opacity: 0; transition: opacity .2s ease; }
+.a-top { display: flex; justify-content: flex-end; gap: 2px; }
+.a-mid { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.a-mid .m-btn.play { width: 48px; height: 48px; }
+.a-mid .m-btn.play svg { width: 24px; height: 24px; }
+.a-bottom { padding: 0 6px; }
+.a-bottom .m-title { font-size: 14px; }
+.mini:is(:hover, :has(:focus-visible), [data-state="paused"], [data-state="none"]) :is(.a-shade, .a-ui) { opacity: 1; }
+@container mini (max-height: 150px) {
+  .a-bottom { display: none; }
+  .a-ui { padding-bottom: 10px; }
+}
+
+/* ---- Lyrics: the current line, large ---- */
+.mini[data-layout="lyrics"] { display: flex; flex-direction: column; }
+.l-head { flex: none; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 8px; }
+.l-head .m-cover { width: 32px; height: 32px; }
+.l-head .m-btn { width: 32px; height: 32px; }
+.l-lines { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 14px 16px; overflow: hidden; }
+.l-line { margin: 0; font-size: clamp(12px, 3.6cqw, 18px); line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.l-line.now { font-size: clamp(16px, 5.6cqw, 30px); font-weight: 700; line-height: 1.2; color: var(--ink); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.l-empty { margin: 0; color: var(--muted); font-size: 13px; text-align: center; }
+@container mini (max-height: 170px) {
+  .l-line:not(.now) { display: none; }
+}
+
+@media (forced-colors: active) {
+  .m-btn.play { border: 1px solid ButtonText; }
+  .m-progress .rail { background: GrayText; forced-color-adjust: none; }
+  .m-progress .fill { background: Highlight; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
 }
 `;
 })(typeof globalThis !== "undefined" ? globalThis : self);

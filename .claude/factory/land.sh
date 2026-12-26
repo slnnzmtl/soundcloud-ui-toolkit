@@ -64,7 +64,7 @@ fi
 if [[ -f "$COMMON/factory-try" && "$(cut -d' ' -f1 "$COMMON/factory-try")" == "$BRANCH" ]]; then
   "$HERE/try.sh" off || true
 fi
-if [[ "$(git symbolic-ref --short -q HEAD || true)" == main && -z "$(git status --porcelain)" ]] && git merge --quiet --ff-only origin/main; then
+if [[ "$(git symbolic-ref --short -q HEAD || true)" == main && -z "$(git status --porcelain --untracked-files=no)" ]] && git merge --quiet --ff-only origin/main; then
   echo "The main checkout is up to date."
 else
   echo "The main checkout was left as it is (not on a clean main)."

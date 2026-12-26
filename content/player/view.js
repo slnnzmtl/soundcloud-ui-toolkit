@@ -110,6 +110,8 @@
     playNext: [["M5 4.5h14M12 20V9.5M7 14l5-5 5 5"]],
     addPlaylist: [["M4 19h16M4 14h16M6.5 4v6M3.5 7h6M13 9h7"]],
     station: [["M12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", true], ["M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 6a8.5 8.5 0 0 0 0 12M18.5 6a8.5 8.5 0 0 1 0 12"]],
+    mini: [["M5.5 5h13A2.5 2.5 0 0 1 21 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9A2.5 2.5 0 0 1 5.5 5z"], ["M12.5 11.5h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z", true]],
+    layout: [["M6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9A2.5 2.5 0 0 1 6.5 5zM4 10h16"]],
     launcher: [["M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5"]],
   });
 
@@ -239,6 +241,7 @@
    *   clockScaleRange: [number, number], the clock size range in percent
    *   visualDefaults: object, what "Reset" goes back to
    *   onClose: () => void,
+   *   onMini: () => void, opens or closes the mini player
    *   onEnterFullscreen: () => void,
    *   onImageFile: (file: File) => Promise<void>,
    *   onFileChoosing: () => void,
@@ -295,7 +298,8 @@
       "aria-expanded": "false",
       "aria-controls": "scx-visuals",
     });
-    const topTools = el(doc, "div", { className: "top-group chrome" }, [visualsBtn]);
+    const miniBtn = iconButton(doc, "mini", "Open mini player", "sm mini-toggle", { "aria-pressed": "false", hidden: true });
+    const topTools = el(doc, "div", { className: "top-group chrome" }, [miniBtn, visualsBtn]);
     const top = el(doc, "header", { className: "top" }, [
       el(doc, "div", { className: "top-group chrome" }, [closeBtn]),
       topTools,
@@ -1511,6 +1515,7 @@
     // Transport + navigation events
 
     closeBtn.addEventListener("click", () => options.onClose());
+    miniBtn.addEventListener("click", () => options.onMini());
     // The player is a fullscreen view. If the browser kept it out of fullscreen
     // (it opened without a click), a double-click on empty background enters
     // it. Only the background and the empty layout boxes count: never text,
@@ -2066,6 +2071,13 @@
       showQueueUnavailable: queue.showUnavailable,
       settleQueue: queue.settle,
       renderSleep: sleep.render,
+      /** @param {{ shown: boolean, open: boolean, label: string }} state */
+      renderMini({ shown, open, label }) {
+        miniBtn.hidden = !shown;
+        miniBtn.setAttribute("aria-pressed", String(open));
+        miniBtn.setAttribute("aria-label", label);
+        miniBtn.title = label;
+      },
       isMenuOpen: () => queue.isBusy() || sleep.isOpen(),
       closeMenus: () => queue.cancelDrag() || queue.closeMenu(true) || sleep.close(true),
       showNotice,
@@ -2115,7 +2127,7 @@
   NS.waveBars = waveBars;
   NS.wavePath = wavePath;
   NS.icon = icon;
-  NS.dom = Object.freeze({ el, icon, iconButton });
+  NS.dom = Object.freeze({ el, icon, iconButton, setIcon });
   NS.GLIDE = GLIDE;
   NS.LEAVE = LEAVE;
   NS.HOST_ID = HOST_ID;
