@@ -585,8 +585,10 @@ html.scx-enabled .scx-mini-launcher:disabled {
 }
 
 /* The mini player's button stands right before the player's own. */
-html.scx-enabled .scx-mini-launcher + .scx-player-launcher {
-  margin-left: 8px !important;
+@media (min-width: 640px) {
+  html.scx-enabled .scx-mini-launcher + .scx-player-launcher {
+    margin-left: 8px !important;
+  }
 }
 
 html.scx-enabled .scx-mini-launcher[aria-pressed="true"] {

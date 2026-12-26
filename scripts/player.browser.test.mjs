@@ -334,10 +334,13 @@ test("the rail shows the time under the pointer, and Shift seeks finely", async 
   assert.equal(await tip(), null);
   // On the keyboard Shift steps one second instead of five.
   await inPlayer(page, (root) => root.querySelector(".rail").focus());
-  await page.keyboard.press("Shift+ArrowRight");
-  await page.waitForTimeout(150);
+  // Four of them: the bar lands on whole seconds, so one may round to 0 or 2.
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.waitForTimeout(150);
+  }
   const after = (await sim(page)).elapsed;
-  assert.ok(Math.abs(after - elapsed - 1) <= 0.6, `from ${elapsed} to ${after}`);
+  assert.ok(Math.abs(after - elapsed - 4) <= 1, `from ${elapsed} to ${after}`);
   noErrors(errors);
 });
 
@@ -713,7 +716,8 @@ test("turning the player or the toolkit off closes it and removes the launcher",
     await openPlayer(page, 0);
     await page.evaluate((k) => {
       const current = window.__stub.stores.sync.scxSettings || {};
-      window.__stub.externalSet("sync", { scxSettings: { ...current, [k]: false } });
+      // The mini player's button watches the bar too, and has its own switch.
+      window.__stub.externalSet("sync", { scxSettings: { ...current, miniPlayer: k === "enabled", [k]: false } });
     }, key);
     await page.waitForFunction(
       () => !document.getElementById("scx-player-host") && !document.querySelector("[data-scx-player-launcher]")
@@ -923,8 +927,8 @@ test("idle opening works with the bar button off; turning both off ends it", asy
   await page.waitForSelector("[data-scx-player-launcher]");
   await set({ playerEnabled: false });
   await page.waitForFunction(() => !document.querySelector("[data-scx-player-launcher]"));
-  // Both off: nothing watches, nothing is left on the page.
-  await set({ playerAutoOpen: false });
+  // Both off, and the mini player's buttons: nothing watches, nothing is left on the page.
+  await set({ playerAutoOpen: false, miniPlayer: false });
   await page.waitForFunction(() => !window.__scxPlayer.controller.debug().autoOpen);
   assert.equal((await debug(page)).adapterObservers, 0);
   await page.waitForTimeout(1600);
