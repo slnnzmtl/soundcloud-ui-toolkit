@@ -445,6 +445,33 @@ test("an opened file wins over LRCLIB for its track, in every player, until it i
   assert.deepEqual(sent, ["A", "A"]);
 });
 
+test("a file opened or dropped in one player shows at once in another on the same track", async () => {
+  const { createLyrics } = loadPlayerPure();
+  const client = () => {
+    const states = [];
+    const lyrics = createLyrics({
+      onChange: (state) => states.push(`${state.status}:${state.file || ""}`),
+      send: () => Promise.resolve({ ok: true, synced: "[00:01.00] online" }),
+    });
+    return { lyrics, states };
+  };
+  const a = { identity: "/a", title: "A", artist: "X", durationSec: 100 };
+  const file = { name: "a.lrc", lines: [{ timeSec: 1, text: "mine" }] };
+  const [first, same, other, stopped] = [client(), client(), client(), client()];
+  await Promise.all([first, same, stopped].map(({ lyrics }) => lyrics.load(a)));
+  await other.lyrics.load({ ...a, identity: "/b" });
+  stopped.lyrics.stop();
+  first.lyrics.useFile(a, file);
+  const online = ["loading:", "synced:"];
+  assert.deepEqual(same.states, [...online, "synced:a.lrc"]);
+  assert.deepEqual(other.states, online, "another track keeps its own");
+  assert.deepEqual(stopped.states, online, "a closed player hears nothing");
+  await first.lyrics.dropFile(a);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(same.lyrics.state().file, undefined);
+  assert.equal(same.lyrics.state().status, "synced");
+});
+
 /** The background worker's lyrics lookup, with the exact lookup always missing. */
 function loadLyricsLookup(results) {
   const event = { addListener() {} };
