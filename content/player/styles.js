@@ -1263,7 +1263,8 @@ button:disabled { opacity: .36; cursor: default; }
 
 /* ---- Minimal: the cover on the edge, then the track; controls over the end of the text ---- */
 .mini[data-layout="minimal"] { display: flex; align-items: stretch; }
-.s-cover { flex: none; height: 100%; aspect-ratio: 1; object-fit: cover; background: var(--raised); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+/* A square as tall as the window, but never more than a third of its width */
+.s-cover { flex: none; align-self: center; width: min(100cqh, 32cqw); height: min(100cqh, 32cqw); object-fit: cover; background: var(--raised); display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .s-cover svg { width: 40%; height: 40%; }
 .s-text { --ctl: 202px; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 14px 3px; }
 .s-ctl { position: absolute; right: 6px; top: 0; bottom: 3px; display: flex; align-items: center; gap: 2px; }
@@ -1272,7 +1273,7 @@ button:disabled { opacity: .36; cursor: default; }
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--ctl) - 28px), transparent calc(100% - var(--ctl)));
   mask-image: linear-gradient(to right, #000 calc(100% - var(--ctl) - 28px), transparent calc(100% - var(--ctl)));
 }
-.mini[data-layout="minimal"] .m-progress { left: 100cqh; }
+.mini[data-layout="minimal"] .m-progress { left: min(100cqh, 32cqw); }
 @container mini (max-width: 330px) {
   .s-text { --ctl: 126px; padding-left: 10px; padding-right: 10px; }
   .s-ctl :is(.like, .roomy) { display: none; }
@@ -1285,11 +1286,12 @@ button:disabled { opacity: .36; cursor: default; }
 @container mini (max-height: 64px) and (max-width: 330px) {
   .s-text { --ctl: 114px; }
 }
-/* With room to spare the controls stay, and the time joins them */
+/* With room to spare the controls stay, beside the text, and the time joins them */
 @container mini (min-width: 600px) {
-  .s-text { --ctl: 288px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--ctl) - 28px), transparent calc(100% - var(--ctl))); mask-image: linear-gradient(to right, #000 calc(100% - var(--ctl) - 28px), transparent calc(100% - var(--ctl))); }
-  .s-ctl { opacity: 1; }
+  .s-text { -webkit-mask-image: none !important; mask-image: none !important; }
+  .s-ctl { position: static; opacity: 1; align-self: center; margin: 0 6px 3px 0; }
   .s-ctl .m-time { display: block; }
+}
 }
 
 /* ---- Artwork: the cover fills the window; the title stays, controls come on glass ---- */

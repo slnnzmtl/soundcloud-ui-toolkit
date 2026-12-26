@@ -5711,6 +5711,9 @@ test("the mini player's layouts fit from the smallest window to a wide one", asy
       });
       assert.deepEqual(clash, [], `${layout} ${width}x${height}: buttons overlap`);
       if (layout === "minimal") {
+        // Whatever the window's shape, the cover leaves room for the title and the seek line.
+        const room = await inMini(page, (root) => [root.querySelector(".m-title").getBoundingClientRect().width, root.querySelector(".m-progress").getBoundingClientRect().width]);
+        assert.ok(room[0] >= 60 && room[1] >= width * 0.6, `minimal ${width}x${height}: title ${room[0]}, seek line ${room[1]}`);
         const wide = await inMini(page, (root, pip) => ({ time: root.querySelector(".m-time").getClientRects().length > 0, stay: pip.getComputedStyle(root.querySelector(".s-ctl")).opacity }));
         assert.deepEqual(wide, width >= 600 ? { time: true, stay: "1" } : { time: false, stay: "0" }, `minimal ${width}x${height}: ${JSON.stringify(wide)}`);
       }
