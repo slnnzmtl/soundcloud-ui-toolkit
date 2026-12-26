@@ -11,6 +11,11 @@
   if (global.window && global.window !== global.window.top) {
     return;
   }
+  // The mini player's window is a blank page of its own to the browser, which
+  // runs these scripts in it too. It is drawn from the SoundCloud tab.
+  if (global.location && global.location.protocol === "about:") {
+    return;
+  }
   const NS = (global.__scxPlayer = global.__scxPlayer || {});
 
   // A previous extension context (reload/update) may have left live nodes and
@@ -24,6 +29,9 @@
   }
 
   const LAUNCHER_ATTR = "data-scx-player-launcher";
+  /** SoundCloud's own look for a small icon button in its bar. */
+  const BAR_BUTTON_CLASS = "sc-button sc-button-secondary sc-button-small sc-button-icon";
+  const MINI_ATTR = "data-scx-mini-launcher";
   const BAR_VOLUME_ATTR = "data-scx-bar-volume";
   const BAR_VOLUME_KEY_STEP = 0.05;
   const WRITE_COALESCE_MS = 400;
@@ -90,6 +98,8 @@
     let adapter = null;
     let adapterOffs = [];
     let launcher = null;
+    /** The bar's button for the mini player. */
+    let miniButton = null;
     /** Inline volume slider in the native bar; replaces the hover popup. */
     let barVolume = null;
     let barVolumeDragging = false;
@@ -106,7 +116,7 @@
       const button = doc.createElement("button");
       button.type = "button";
       button.className =
-        "scx-player-launcher sc-button sc-button-secondary sc-button-small sc-button-icon";
+        `scx-player-launcher ${BAR_BUTTON_CLASS}`;
       button.setAttribute(LAUNCHER_ATTR, "");
       button.setAttribute("aria-label", "Open standalone player");
       button.setAttribute("title", "Open standalone player");
@@ -179,6 +189,94 @@
         stray.remove();
       }
       launcher = null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Mini player: the always-on-top window (mini.js) and its button in the bar
+
+    const mini = NS.createMini({
+      document: doc,
+      read: () => adapter.readSnapshot(),
+      dispatch: (action, value) => (adapter ? adapter.dispatch(action, value) : "unavailable"),
+      position: (snap) => playPosition(snap),
+      promptVisible: () => Boolean(adapter && adapter.blockingPromptVisible()),
+      onChange: syncMiniButtons,
+    });
+
+    const wantsMini = () => Boolean(!destroyed && latest && latest.enabled && latest.miniPlayer && mini.supported());
+
+    /** A click on either button. Opening it takes the place of the open player. */
+    function toggleMini() {
+      if (mini.isOpen()) {
+        mini.close();
+        return;
+      }
+      const from = session;
+      mini.open().then((opened) => {
+        if (opened) {
+          if (from && from === session) {
+            from.close("mini");
+          }
+        } else if (from && from === session && wantsMini()) {
+          from.notice("The browser didn't open the mini player.");
+        }
+      });
+    }
+
+    function syncMiniButtons() {
+      const open = mini.isOpen();
+      const label = open ? "Close mini player" : "Open mini player";
+      if (miniButton) {
+        const available = open || Boolean(adapter && adapter.readSnapshot().hasTrack);
+        miniButton.disabled = !available;
+        miniButton.setAttribute("aria-disabled", String(!available));
+        miniButton.setAttribute("aria-pressed", String(open));
+        miniButton.setAttribute("aria-label", label);
+        miniButton.title = label;
+      }
+      if (session) {
+        session.renderMini({ shown: wantsMini(), open, label });
+      }
+    }
+
+    function removeMiniButton() {
+      miniButton = null;
+      for (const stray of doc.querySelectorAll(`[${MINI_ATTR}]`)) {
+        stray.remove();
+      }
+    }
+
+    function placeMiniButton() {
+      if (!wantsMini()) {
+        removeMiniButton();
+        return;
+      }
+      const slot = adapter && adapter.launcherSlot();
+      if (!slot) {
+        return;
+      }
+      if (!miniButton) {
+        removeMiniButton();
+        miniButton = doc.createElement("button");
+        miniButton.type = "button";
+        miniButton.className = `scx-mini-launcher ${BAR_BUTTON_CLASS}`;
+        miniButton.setAttribute(MINI_ATTR, "");
+        miniButton.appendChild(NS.icon(doc, "mini"));
+        miniButton.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          toggleMini();
+        });
+      }
+      // Before the player's own button, which only has to follow the badge.
+      if (miniButton.parentNode !== slot.parent || (slot.after && miniButton.previousElementSibling !== slot.after)) {
+        if (slot.after && slot.after.parentNode === slot.parent) {
+          slot.after.after(miniButton);
+        } else {
+          slot.parent.appendChild(miniButton);
+        }
+      }
+      syncMiniButtons();
     }
 
     // -------------------------------------------------------------------------
@@ -344,11 +442,15 @@
       adapterOffs = [
         adapter.onBarChange(() => {
           placeLauncher();
+          placeMiniButton();
           placeBarVolume();
         }),
         adapter.onFlush(() => {
           if (!launcher || !launcher.isConnected) {
             placeLauncher();
+          }
+          if (!miniButton || !miniButton.isConnected) {
+            placeMiniButton();
           }
           if (!barVolume || !barVolume.isConnected) {
             placeBarVolume();
@@ -357,13 +459,16 @@
         adapter.subscribe((snap, prev) => {
           syncLauncherState(snap);
           syncBarVolumeState(snap);
+          syncMiniButtons();
           sleep.onSnapshot(snap);
+          mini.onSnapshot(snap);
           if (session) {
             session.onSnapshot(snap, prev);
           }
         }),
       ];
       placeLauncher();
+      placeMiniButton();
       placeBarVolume();
     }
 
@@ -407,6 +512,21 @@
       doc.dispatchEvent(new CustomEvent(question));
       doc.removeEventListener(reply, onReply);
       return detail;
+    }
+
+    /** Where the track is now, in seconds. */
+    function playPosition(snap) {
+      // The bar counts whole seconds and its updates arrive late, so on its
+      // own it runs up to a second behind the music. The audio's position is
+      // exact; it is used wherever the two roughly agree.
+      const fromBar = NS.util.estimateElapsed(snap, view.performance.now()) || 0;
+      if (snap.playbackState === "playing") {
+        const exact = askAudio("scx-audio-clock", "scx-audio-time");
+        if (Number.isFinite(exact) && Math.abs(exact - fromBar) <= AUDIO_CLOCK_SLACK_SEC) {
+          return exact;
+        }
+      }
+      return fromBar;
     }
 
     // -------------------------------------------------------------------------
@@ -723,6 +843,7 @@
         finishClosing();
       }
       session = createSession(snap);
+      syncMiniButtons();
     }
 
     function createSession(initialSnap) {
@@ -799,6 +920,7 @@
         onResetVisuals,
         visualDefaults: pickVisual(S.DEFAULTS),
         onClose: () => close("button"),
+        onMini: toggleMini,
         onEnterFullscreen: () => enterFullscreen(false),
         onNavigate: (target) => {
           const result = adapter ? adapter.dispatch(target === "artist" ? "open-artist" : "open-track") : "unavailable";
@@ -1002,27 +1124,11 @@
         }
       }
 
-      /** The playing audio's own position (audio-tap.js), or null when the page gives none. */
-      function audioClock() {
-        const seconds = askAudio("scx-audio-clock", "scx-audio-time");
-        return Number.isFinite(seconds) ? seconds : null;
-      }
-
       function lyricsPosition() {
         if (pendingSeek && pendingSeek.identity === lastSnap.identity) {
           return pendingSeek.target;
         }
-        // The bar counts whole seconds and its updates arrive late, so on its
-        // own it runs up to a second behind the music. The audio's position is
-        // exact; it is used wherever the two roughly agree.
-        const fromBar = NS.util.estimateElapsed(lastSnap, view.performance.now()) || 0;
-        if (lastSnap.playbackState === "playing") {
-          const exact = audioClock();
-          if (exact !== null && Math.abs(exact - fromBar) <= AUDIO_CLOCK_SLACK_SEC) {
-            return exact;
-          }
-        }
-        return fromBar;
+        return playPosition(lastSnap);
       }
 
       function lyricsTick() {
@@ -1897,6 +2003,8 @@
         setStill: visuals.setStill,
         close,
         renderSleep: ui.renderSleep,
+        renderMini: ui.renderMini,
+        notice: ui.showNotice,
         sleepDone: (paused) => ui.showNotice(paused ? "Sleep timer ended. Music paused." : "Sleep timer ended.", SLEEP_NOTICE_MS),
         showControls: () => ui.noteKeyboard(),
         /** Enters fullscreen quietly; needs a click or key press behind it. */
@@ -1958,8 +2066,15 @@
       latest = settings;
       // The player is wanted for its bar button, or to open on its own when
       // idle; either one alone keeps it.
-      const want = Boolean(settings.enabled && (settings.playerEnabled || settings.playerAutoOpen));
-      if (!want) {
+      const player = Boolean(settings.enabled && (settings.playerEnabled || settings.playerAutoOpen));
+      mini.applySettings(settings);
+      if (!wantsMini()) {
+        mini.close();
+      }
+      if (!player) {
+        disablePlayer();
+      }
+      if (!player && !wantsMini()) {
         disable();
         return;
       }
@@ -1968,14 +2083,16 @@
       }
       ensureAdapter();
       placeLauncher();
+      placeMiniButton();
       placeBarVolume();
       syncIdleWatch();
+      syncMiniButtons();
       if (session) {
         session.applySettings(settings);
       }
     }
 
-    function disable() {
+    function disablePlayer() {
       endArrival();
       sleep.cancel();
       if (session) {
@@ -1987,8 +2104,14 @@
       }
       removeLauncher();
       removeBarVolume();
-      dropAdapter();
       syncIdleWatch();
+    }
+
+    function disable() {
+      disablePlayer();
+      mini.close();
+      removeMiniButton();
+      dropAdapter();
     }
 
     function destroy() {
@@ -2017,6 +2140,8 @@
         adapterObservers: adapter ? adapter.observerCount() : 0,
         launcher: Boolean(launcher && launcher.isConnected),
         barVolume: Boolean(barVolume && barVolume.isConnected),
+        miniButton: Boolean(miniButton && miniButton.isConnected),
+        mini: mini.debug(),
         autoOpen: idleWatching,
         windowRestore,
       }),
@@ -2026,7 +2151,7 @@
   // Remove nodes an orphaned context may have left (no live controller).
   if (global.document) {
     for (const stray of global.document.querySelectorAll(
-      "[data-scx-player-launcher], [data-scx-bar-volume], #scx-player-host"
+      "[data-scx-player-launcher], [data-scx-mini-launcher], [data-scx-bar-volume], #scx-player-host"
     )) {
       stray.remove();
     }

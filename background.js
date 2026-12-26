@@ -20,6 +20,8 @@ const PLAYER_FRAME_JS = [
   "content/player/view.js",
   "content/player/winamp.js",
   "content/player/visuals.js",
+  "content/player/mini-view.js",
+  "content/player/mini.js",
   "content/player/controller.js",
   "content.js",
 ];

@@ -1,4 +1,8 @@
 (function () {
+  // The mini player's own window is a blank page: the SoundCloud tab draws it.
+  if (window === window.top && location.protocol === "about:") {
+    return;
+  }
   const {
     HERO_BACKGROUND_STYLES,
     HERO_WAVEFORM_STYLES,
@@ -54,6 +58,7 @@
     "font",
     "enhancedPlayerBar",
     "playerEnabled",
+    "miniPlayer",
   ];
   let latestSettings = null;
   let paintingRoot = false;

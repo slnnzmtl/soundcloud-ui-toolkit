@@ -552,7 +552,8 @@ html:not(.scx-player) .scx-player-launcher {
   display: none !important;
 }
 
-html.scx-enabled.scx-player .scx-player-launcher {
+html.scx-enabled.scx-player .scx-player-launcher,
+html.scx-enabled .scx-mini-launcher {
   display: inline-flex !important;
   flex: 0 0 auto !important;
   /* SoundCloud's .sc-button sets align-self: start, which pins it to the top. */
@@ -568,7 +569,8 @@ html.scx-enabled.scx-player .scx-player-launcher {
   background-color: transparent !important;
 }
 
-html.scx-enabled.scx-player .scx-player-launcher svg {
+html.scx-enabled.scx-player .scx-player-launcher svg,
+html.scx-enabled .scx-mini-launcher svg {
   width: 16px;
   height: 16px;
   /* Native glyphs are drawn about half a pixel low in their boxes. */
@@ -576,9 +578,23 @@ html.scx-enabled.scx-player .scx-player-launcher svg {
   pointer-events: none;
 }
 
-html.scx-enabled.scx-player .scx-player-launcher:disabled {
+html.scx-enabled.scx-player .scx-player-launcher:disabled,
+html.scx-enabled .scx-mini-launcher:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* The mini player's button stands right before the player's own. */
+html.scx-enabled .scx-mini-launcher + .scx-player-launcher {
+  margin-left: 8px !important;
+}
+
+html.scx-enabled .scx-mini-launcher[aria-pressed="true"] {
+  color: var(--scx-accent, #ff5500) !important;
+}
+
+html:not(.scx-enabled) .scx-mini-launcher {
+  display: none !important;
 }
 
 /*

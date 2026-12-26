@@ -2,7 +2,7 @@
 // no account). Run with: npm run test:browser
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { chromium, inPlayer, makeArtwork, openFixture, openPopup, startServer } from "./fixtures/harness.mjs";
+import { chromium, contentScripts, inPlayer, makeArtwork, openFixture, openPopup, startServer } from "./fixtures/harness.mjs";
 
 let server;
 let origin;
@@ -4994,5 +4994,328 @@ test("in a very short window the whole sleep timer menu can be reached", async (
   );
   assert.ok(menu.bottom <= 260, `menu ends at ${menu.bottom}`);
   assert.ok(off.top >= menu.top && off.bottom <= menu.bottom, "the last item scrolls into view");
+  noErrors(errors);
+});
+
+// --- Mini player: a real Document Picture-in-Picture window ---------------------
+
+const BAR_MINI = "[data-scx-mini-launcher]";
+/** Evaluate inside the open mini window's (test-open) shadow root. */
+const inMini = (page, fn, arg) =>
+  page.evaluate(
+    ([source, a]) => {
+      const pip = window.documentPictureInPicture.window;
+      const root = pip && pip.document.querySelector("[data-scx-mini]")?.shadowRoot;
+      // eslint-disable-next-line no-new-func
+      return root ? new Function("root", "pip", "arg", `return (${source})(root, pip, arg);`)(root, pip, a) : null;
+    },
+    [fn.toString(), arg]
+  );
+const miniText = (page, selector) => inMini(page, (root, _pip, s) => root.querySelector(s)?.textContent ?? null, selector);
+const miniOpen = (page) => page.waitForFunction(() => window.documentPictureInPicture.window?.document.querySelector("[data-scx-mini]"), null, { timeout: 5000 });
+const miniGone = (page) =>
+  page.waitForFunction(() => !window.documentPictureInPicture.window && !window.__scxPlayer.controller.debug().mini.open, null, { timeout: 5000 });
+async function untilMini(page, fn, arg, message) {
+  for (let i = 0; i < 100; i += 1) {
+    if (await inMini(page, fn, arg)) {
+      return;
+    }
+    await page.waitForTimeout(50);
+  }
+  assert.fail(message || `never true in the mini player: ${fn}`);
+}
+async function openMini(t, opts = {}, index = 0) {
+  const fixture = await setup(t, opts);
+  await load(fixture.page, index);
+  await fixture.page.click(BAR_MINI);
+  await miniOpen(fixture.page);
+  return fixture;
+}
+const miniLayout = (page) => inMini(page, (root) => root.querySelector(".mini").dataset.layout);
+const pressMini = (page, label) => inMini(page, (root, _pip, l) => root.querySelector(`button[aria-label^="${l}"]`).click(), label);
+const setSettings = (page, partial) =>
+  page.evaluate(async (p) => window.__stub.externalSet("sync", { scxSettings: { ...(await ScxSettings.getSettings()), ...p } }), partial);
+
+test("the mini player opens from the bar, follows the track, drives SoundCloud and closes again", async (t) => {
+  const { page, errors } = await openMini(t);
+  assert.equal(await page.getAttribute(BAR_MINI, "aria-pressed"), "true");
+  assert.equal(await page.getAttribute(BAR_MINI, "aria-label"), "Close mini player");
+  assert.equal(await page.evaluate((s) => document.querySelector(s).previousElementSibling.classList.contains("playControls__soundBadge"), BAR_MINI), true);
+  assert.equal(await page.evaluate((s) => document.querySelector(s).nextElementSibling.hasAttribute("data-scx-player-launcher"), BAR_MINI), true);
+  assert.equal(await miniLayout(page), "minimal");
+  await untilMini(page, (root) => root.querySelector(".m-title").textContent.startsWith("Night Shift"));
+  assert.equal(await miniText(page, ".m-artist"), "Fixture Artist A");
+
+  await pressMini(page, "Pause");
+  await untilMini(page, (root) => root.querySelector(".play").getAttribute("aria-label") === "Play");
+  await pressMini(page, "Next track");
+  await untilMini(page, (root) => root.querySelector(".m-title").textContent === "Short Track");
+  await pressMini(page, "Like");
+  await untilMini(page, (root) => root.querySelector(".like").getAttribute("aria-pressed") === "true");
+  assert.deepEqual(await page.evaluate(() => [window.sim.playing, window.sim.liked, window.sim.counts.toggle, window.sim.counts.next]), [await page.evaluate(() => window.sim.playing), true, 1, 1]);
+
+  await page.click(BAR_MINI);
+  await miniGone(page);
+  assert.equal(await page.getAttribute(BAR_MINI, "aria-pressed"), "false");
+  noErrors(errors);
+});
+
+test("the mini player's progress line shows the position and seeks by mouse and keyboard", async (t) => {
+  const { page, errors } = await openMini(t, {}, 1);
+  const now = () => inMini(page, (root) => Number(root.querySelector(".m-progress").getAttribute("aria-valuenow")));
+  await page.evaluate(() => window.sim.advance(30));
+  await untilMini(page, (root) => Math.abs(Number(root.querySelector(".m-progress").getAttribute("aria-valuenow")) - 30) <= 1);
+  await inMini(page, (root, pip) => {
+    const line = root.querySelector(".m-progress");
+    const box = line.getBoundingClientRect();
+    const at = (type, x) => line.dispatchEvent(new pip.PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: box.left + box.width * x, clientY: box.top + 4 }));
+    at("pointerdown", 0.2);
+    at("pointermove", 0.5);
+    at("pointerup", 0.5);
+  });
+  assert.ok(Math.abs((await now()) - 67) <= 1, "the target shows at once");
+  await page.waitForFunction(() => Math.abs(window.sim.elapsed - 67) <= 1.5);
+  assert.equal(await page.evaluate(() => window.sim.counts.seek), 1, "one seek, on release");
+  await inMini(page, (root, pip) => root.querySelector(".m-progress").dispatchEvent(new pip.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+  await page.waitForFunction(() => Math.abs(window.sim.elapsed - 72) <= 2);
+  noErrors(errors);
+});
+
+test("the mini player's layouts change in turn, are remembered and follow a change made elsewhere", async (t) => {
+  const { page, errors } = await openMini(t);
+  for (const next of ["artwork", "lyrics", "minimal", "artwork"]) {
+    await pressMini(page, "Layout");
+    assert.equal(await miniLayout(page), next);
+    await page.waitForFunction((l) => window.__stub.stores.sync.scxSettings?.miniPlayerLayout === l, next);
+  }
+  await page.click(BAR_MINI);
+  await miniGone(page);
+  await page.click(BAR_MINI);
+  await miniOpen(page);
+  assert.equal(await miniLayout(page), "artwork");
+  await setSettings(page, { miniPlayerLayout: "lyrics" });
+  await untilMini(page, (root) => root.querySelector(".mini").dataset.layout === "lyrics");
+  // Two quick presses: the first one's echo must not undo the second.
+  await inMini(page, (root) => {
+    root.querySelector('button[aria-label^="Layout"]').click();
+    root.querySelector('button[aria-label^="Layout"]').click();
+  });
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.miniPlayerLayout === "artwork");
+  await page.waitForTimeout(100);
+  assert.equal(await miniLayout(page), "artwork");
+  noErrors(errors);
+});
+
+test("opened from the player, the mini player takes its place", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await clickToggle(page, ".mini-toggle");
+  await miniOpen(page);
+  await playerClosed(page);
+  // The player can be opened beside it; its button then closes the window only.
+  await clickLauncher(page);
+  await page.waitForFunction(() => document.getElementById("scx-player-host")?.shadowRoot?.querySelector(".mini-toggle[aria-pressed=true]"));
+  await clickToggle(page, ".mini-toggle");
+  await miniGone(page);
+  assert.equal(await page.evaluate(() => window.__scxPlayer.controller.isOpen()), true);
+  noErrors(errors);
+});
+
+test("a mini player the browser refuses leaves the player open and says so", async (t) => {
+  const { page, errors } = await setup(t);
+  await page.evaluate(() => {
+    window.documentPictureInPicture.requestWindow = () => Promise.reject(new DOMException("no", "NotAllowedError"));
+  });
+  await openPlayer(page, 0);
+  await clickToggle(page, ".mini-toggle");
+  await until(page, (root) => root.textContent.includes("didn't open the mini player"));
+  assert.equal(await page.evaluate(() => window.__scxPlayer.controller.isOpen()), true);
+  noErrors(errors);
+});
+
+test("closing the mini window, its switch and the toolkit's leave nothing behind", async (t) => {
+  const { page, errors } = await openMini(t, { settings: { enabled: true, playerEnabled: true, miniPlayerLayout: "lyrics" } });
+  const lyrics = { ok: true, synced: LRC, plain: null, instrumental: false };
+  const rest = async () => {
+    await miniGone(page);
+    const { mini } = await debug(page);
+    assert.deepEqual(mini, { open: false, opening: false });
+  };
+  // The window's own close button.
+  await page.evaluate(() => window.documentPictureInPicture.window.close());
+  await rest();
+  assert.equal(await page.getAttribute(BAR_MINI, "aria-pressed"), "false");
+
+  await lyricsStub(page, lyrics);
+  await page.click(BAR_MINI);
+  await miniOpen(page);
+  await setSettings(page, { miniPlayer: false });
+  await rest();
+  await page.waitForFunction((s) => !document.querySelector(s), BAR_MINI);
+  await openPlayer(page, 0);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".mini-toggle").hidden), true);
+
+  // On without the standalone player: the bar button stands alone.
+  await setSettings(page, { miniPlayer: true, playerEnabled: false });
+  await page.waitForFunction((s) => document.querySelector(s) && !document.querySelector("[data-scx-player-launcher]"), BAR_MINI);
+  await page.click(BAR_MINI);
+  await miniOpen(page);
+  await untilMini(page, (root) => root.querySelector(".m-title").textContent.startsWith("Night Shift"));
+  await setSettings(page, { enabled: false });
+  await rest();
+  assert.equal(await page.locator(BAR_MINI).count(), 0);
+  assert.equal((await debug(page)).adapterObservers, 0);
+  noErrors(errors);
+});
+
+test("switched off while the mini window is still opening, it closes on arrival", async (t) => {
+  const { page, errors } = await setup(t);
+  await load(page, 0);
+  await page.evaluate(() => {
+    const real = window.documentPictureInPicture.requestWindow.bind(window.documentPictureInPicture);
+    window.asked = 0;
+    window.documentPictureInPicture.requestWindow = async (o) => {
+      window.asked += 1;
+      const pip = await real(o);
+      await new Promise((r) => (window.release = r));
+      return pip;
+    };
+  });
+  await page.click(BAR_MINI);
+  await page.click(BAR_MINI);
+  await page.waitForFunction(() => window.release);
+  assert.equal(await page.evaluate(() => window.asked), 1, "a double click asks once");
+  await setSettings(page, { miniPlayer: false });
+  await page.waitForFunction((s) => !document.querySelector(s), BAR_MINI);
+  await page.evaluate(() => window.release());
+  await miniGone(page);
+  noErrors(errors);
+});
+
+test("the mini player wears the theme and font and follows their changes", async (t) => {
+  const { page, errors } = await openMini(t, { settings: { enabled: true, playerEnabled: true, theme: "matrix" } });
+  const look = () =>
+    inMini(page, (root, pip) => {
+      const token = (name) => root.host.style.getPropertyValue(name);
+      return { background: token("--scx-background"), text: token("--scx-text"), accent: token("--scx-accent"), font: pip.getComputedStyle(root.querySelector(".m-title")).fontFamily };
+    });
+  const pageTokens = () =>
+    page.evaluate(() => {
+      const s = getComputedStyle(document.documentElement);
+      return ["--scx-background", "--scx-text", "--scx-accent"].map((n) => s.getPropertyValue(n).trim());
+    });
+  await page.waitForFunction(() => document.documentElement.classList.contains("scx-theme"));
+  const first = await look();
+  assert.deepEqual([first.background, first.text, first.accent], await pageTokens());
+  assert.equal(first.font, await page.evaluate(() => getComputedStyle(document.body).fontFamily));
+  const themes = await page.evaluate(() => ScxSettings.THEMES);
+  const other = themes.find((id) => !["default", "matrix", "custom"].includes(id));
+  await setSettings(page, { theme: other });
+  await untilMini(page, (root, _p, old) => root.host.style.getPropertyValue("--scx-background") !== old || root.host.style.getPropertyValue("--scx-accent") === "x", first.background);
+  const second = await look();
+  assert.deepEqual([second.background, second.text, second.accent], await pageTokens());
+  // Default: SoundCloud's own light or dark.
+  await setSettings(page, { theme: "default" });
+  await untilMini(page, (root) => root.host.style.getPropertyValue("--scx-background") === "#111111");
+  await page.evaluate(() => document.body.classList.add("theme-light"));
+  await untilMini(page, (root) => root.host.style.getPropertyValue("--scx-background") === "#f2f2f2");
+  noErrors(errors);
+});
+
+test("the mini player looks lyrics up only for its Lyrics layout, and shows the line being sung", async (t) => {
+  const { page, errors } = await openMini(t, {}, 1);
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await pressMini(page, "Layout");
+  await page.waitForTimeout(100);
+  assert.deepEqual(await lyricsMessages(page), [], "nothing is asked for the other layouts");
+  await pressMini(page, "Layout");
+  await untilMini(page, (root) => root.querySelector(".l-line.now").textContent === "Line 0");
+  assert.equal((await lyricsMessages(page)).length, 1);
+  await page.evaluate(() => window.sim.advance(25));
+  await untilMini(page, (root) => root.querySelector(".l-line.now").textContent === "Line 2");
+  assert.deepEqual(await inMini(page, (root) => [...root.querySelectorAll(".l-line")].map((n) => n.textContent)), ["Line 1", "Line 2", "Line 3"]);
+  assert.equal((await debug(page)).mini.lyricsTimer, true);
+  await pressMini(page, "Pause");
+  await page.waitForFunction(() => !window.__scxPlayer.controller.debug().mini.lyricsTimer);
+
+  // The next track has text without times, the one after that has none.
+  await lyricsStub(page, { ok: true, synced: null, plain: "Just words", instrumental: false });
+  await pressMini(page, "Next track");
+  await untilMini(page, (root) => root.querySelector(".l-empty").textContent === "No timed lyrics for this track" && !root.querySelector(".l-empty").hidden);
+  assert.equal(await inMini(page, (root) => root.querySelector(".l-line.now").hidden), true);
+  assert.equal((await lyricsMessages(page)).length, 2);
+  await pressMini(page, "Layout");
+  assert.equal((await debug(page)).mini.lyrics, "idle");
+  noErrors(errors);
+});
+
+test("the mini player's layouts fit from the smallest window to a wide one", async (t) => {
+  const { page, errors } = await openMini(t);
+  for (const layout of ["minimal", "artwork", "lyrics"]) {
+    await setSettings(page, { miniPlayerLayout: layout });
+    await untilMini(page, (root, _p, l) => root.querySelector(".mini").dataset.layout === l, layout);
+    for (const [width, height] of [[240, 52], [384, 72], [320, 320], [900, 120]]) {
+      const outside = await inMini(
+        page,
+        (root, _pip, [w, h]) => {
+          Object.assign(root.host.style, { right: "auto", bottom: "auto", width: `${w}px`, height: `${h}px` });
+          const box = root.host.getBoundingClientRect();
+          return [...root.querySelectorAll("button")]
+            .filter((b) => b.getClientRects().length)
+            .filter((b) => {
+              const r = b.getBoundingClientRect();
+              return r.left < box.left - 0.5 || r.right > box.right + 0.5;
+            })
+            .map((b) => b.getAttribute("aria-label"));
+        },
+        [width, height]
+      );
+      assert.deepEqual(outside, [], `${layout} ${width}x${height}`);
+      assert.ok(await inMini(page, (root) => root.querySelector(".play").getClientRects().length > 0), `${layout} ${width}x${height} keeps Play`);
+    }
+  }
+  noErrors(errors);
+});
+
+test("with reduced motion nothing in the mini player moves by itself", async (t) => {
+  const { page, errors } = await openMini(t, { reducedMotion: "reduce", settings: { enabled: true, playerEnabled: true, miniPlayerLayout: "artwork" } });
+  const durations = await inMini(page, (root, pip) => [...root.querySelectorAll(".a-ui, .a-shade, .m-btn, .rail")].map((n) => pip.getComputedStyle(n).transitionDuration));
+  assert.ok(durations.length > 4 && durations.every((d) => d === "0s"), String(durations));
+  noErrors(errors);
+});
+
+test("without Document Picture-in-Picture there are no mini player buttons", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  await context.addInitScript(() => delete window.documentPictureInPicture);
+  const { page, errors } = await openFixture(context, { origin, art });
+  await openPlayer(page, 0);
+  assert.equal(await page.locator(BAR_MINI).count(), 0);
+  assert.equal(await inPlayer(page, (root) => root.querySelector(".mini-toggle").hidden), true);
+  noErrors(errors);
+});
+
+test("the toolkit's page scripts do nothing inside the mini window", async (t) => {
+  const { page, errors } = await openMini(t);
+  // The browser runs the content scripts in the window too; do the same here.
+  const ran = await page.evaluate(async (files) => {
+    const pip = window.documentPictureInPicture.window;
+    pip.chrome = window.chrome;
+    const before = pip.document.documentElement.outerHTML.length;
+    for (const file of files) {
+      pip.eval(await (await fetch(`/${file}`)).text());
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    return { controller: Boolean(pip.__scxPlayer?.controller), grew: pip.document.documentElement.outerHTML.length - before, classes: pip.document.documentElement.className };
+  }, contentScripts());
+  assert.deepEqual(ran, { controller: false, grew: 0, classes: "" });
+  noErrors(errors);
+});
+
+test("the control panel switches the mini player buttons", async (t) => {
+  const { page, errors } = await popup(t);
+  assert.equal(await page.isChecked("#mini-player"), true, "on by default");
+  await page.locator('label[for="mini-player"]').click();
+  await page.waitForFunction(() => window.__stub.stores.sync.scxSettings?.miniPlayer === false);
   noErrors(errors);
 });

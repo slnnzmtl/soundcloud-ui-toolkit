@@ -21,6 +21,8 @@ const PLAYER_FILES = [
   "content/player/view.js",
   "content/player/winamp.js",
   "content/player/visuals.js",
+  "content/player/mini-view.js",
+  "content/player/mini.js",
   "content/player/controller.js",
 ];
 
