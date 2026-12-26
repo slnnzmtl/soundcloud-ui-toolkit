@@ -1,4 +1,5 @@
-// The control panel and player screenshots of the store listing, taken from
+// The control panel, player and mini player screenshots of the store listing, and
+// two close-ups for the product page (site-*.png, kept in store/site/), taken from
 // the extension's own code with invented tracks and generated artwork.
 // Output: dist/store-screens/*.png (1280×800). Look at them, then copy them
 // over the ones in store/screenshots/. Needs the Inter font installed.
@@ -53,8 +54,8 @@ const SOUND = () => {
   });
 };
 
-async function player(name, { track, art, settings, lyrics, run }) {
-  const context = await browser.newContext({ viewport: SIZE });
+async function player(name, { track, art, settings, lyrics, run, scale = 1, clip }) {
+  const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: scale });
   const { page, errors } = await openFixture(context, { origin, art: new Map([["fixtureA", art]]), settings: { enabled: true, ...settings } });
   await page.addStyleTag({ content: "body { font-family: Inter, sans-serif; }" }); // SoundCloud's own font
   await page.evaluate(SOUND);
@@ -74,7 +75,7 @@ async function player(name, { track, art, settings, lyrics, run }) {
     window.sim.sync();
   }, track.at);
   await run(page);
-  await page.screenshot({ path: file(name) });
+  await page.screenshot({ path: file(name), clip });
   if (errors.length) throw new Error(`${name}: ${errors}`);
   await context.close();
 }
@@ -95,7 +96,7 @@ await player("07-player", {
   },
 });
 
-await player("08-player-controls", {
+const controls = {
   track: { title: "Last Light over the Dunes", artist: "Mira Sol", duration: 268, at: 100 },
   art: await cover("#1c1440", "#a3324f"),
   settings: { playerColors: "cover", playerBackground: "glow", playerMotion: "still", playerLyrics: true, playerScale: 120 },
@@ -106,7 +107,9 @@ await player("08-player-controls", {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.18);
     await page.waitForTimeout(1800);
   },
-});
+};
+await player("08-player-controls", controls);
+await player("site-lyrics", { ...controls, scale: 2.5, clip: { x: 400, y: 396, width: 480, height: 300 } });
 
 {
   const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 2 });
@@ -131,7 +134,7 @@ await player("08-player-controls", {
 
 // The mini player's three layouts, each taken from its own window and set on one sheet.
 {
-  const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 2 });
+  const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 3 });
   const art = await cover("#1c1440", "#a3324f");
   const { page, errors } = await openFixture(context, { origin, art: new Map([["fixtureA", art]]), settings: { enabled: true } });
   await page.evaluate(
@@ -188,8 +191,15 @@ await player("08-player-controls", {
     <div class="col">${win("minimal", 400, 72)}${win("lyrics", 384, 232)}</div>${win("artwork", 320, 320)}`);
   await frame.waitForFunction(() => [...document.querySelectorAll("img")].every((img) => img.complete));
   await frame.screenshot({ path: file("09-mini-player") });
+
+  const row = await browser.newPage({ viewport: { width: 400, height: 98 }, deviceScaleFactor: 3 });
+  await row.setContent(`<style>body{margin:0;font:11px Inter,system-ui,sans-serif}img{display:block;width:400px;height:72px}
+    .win{border-radius:10px;overflow:hidden}.bar{height:26px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;padding:0 10px;background:#2a2a2e;color:#c4c4ce}.bar span+span{font-size:15px}</style>
+    <div class="win"><div class="bar"><span>soundcloud.com</span><span>×</span></div><img src="data:image/png;base64,${shots.minimal}"></div>`);
+  await row.waitForFunction(() => document.querySelector("img").complete);
+  await row.screenshot({ path: file("site-mini-row"), omitBackground: true });
 }
 
 await browser.close();
 server.close();
-console.log(`Wrote 4 screenshots to ${path.relative(ROOT, OUT)}/`);
+console.log(`Wrote 6 pictures to ${path.relative(ROOT, OUT)}/`);

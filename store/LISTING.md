@@ -205,6 +205,10 @@ Source: the “SoundCloud UI Toolkit promo tiles” design canvas (https://claud
 These are full-bleed 1280×800 PNGs ready for the dashboard. They are **not** included in the store zip (upload separately).
 The player, mini player and control panel shots use invented tracks and generated artwork. To make them again after a UI change: `node scripts/store-screens.mjs`, then copy `dist/store-screens/*.png` over them.
 
+### Product page pictures
+
+`store/site/site-mini-row.png` and `store/site/site-lyrics.png` are close-ups for the product page on the website, made by the same script. They are not store screenshots.
+
 ### Promo pack
 
 | File | Shows |
