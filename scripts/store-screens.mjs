@@ -1,8 +1,9 @@
 // The control panel, player and mini player screenshots of the store listing, and
-// two close-ups for the product page (site-*.png, kept in store/site/), taken from
-// the extension's own code with invented tracks and generated artwork.
-// Output: dist/store-screens/*.png (1280×800). Look at them, then copy them
-// over the ones in store/screenshots/. Needs the Inter font installed.
+// two close-ups for the product page, taken from the extension's own code with
+// invented tracks and generated artwork.
+// Output in dist/store-screens/. Look at them, then copy 0*.png (1280×800) over
+// the ones in store/screenshots/ and site-*.png over the ones in store/site/.
+// Needs the Inter font: installed, or its file given as INTER_FONT=<path>.
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, chromium, inPlayer, openFixture, openPopup, startServer } from "./fixtures/harness.mjs";
@@ -11,6 +12,10 @@ const OUT = path.join(ROOT, "dist", "store-screens");
 fs.mkdirSync(OUT, { recursive: true });
 const SIZE = { width: 1280, height: 800 };
 const file = (name) => path.join(OUT, `${name}.png`);
+
+const FONT = process.env.INTER_FONT
+  ? `@font-face { font-family: Inter; font-weight: 100 900; src: url(data:font/woff2;base64,${fs.readFileSync(process.env.INTER_FONT).toString("base64")}); }\n`
+  : "";
 
 const { server, origin } = await startServer();
 const browser = await chromium.launch();
@@ -57,7 +62,7 @@ const SOUND = () => {
 async function player(name, { track, art, settings, lyrics, run, scale = 1, clip }) {
   const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: scale });
   const { page, errors } = await openFixture(context, { origin, art: new Map([["fixtureA", art]]), settings: { enabled: true, ...settings } });
-  await page.addStyleTag({ content: "body { font-family: Inter, sans-serif; }" }); // SoundCloud's own font
+  await page.addStyleTag({ content: `${FONT}body { font-family: Inter, sans-serif; }` }); // SoundCloud's own font
   await page.evaluate(SOUND);
   await page.evaluate(
     ([track, synced]) => {
@@ -102,10 +107,19 @@ const controls = {
   settings: { playerColors: "cover", playerBackground: "glow", playerMotion: "still", playerLyrics: true, playerScale: 120 },
   lyrics: LYRICS,
   async run(page) {
+    // One line back and on again: the list follows a line that changes, and puts it second from the top.
+    for (const at of [94, 100]) {
+      await page.evaluate((t) => {
+        window.sim.elapsed = t;
+        window.sim.sync();
+      }, at);
+      await page.waitForTimeout(500);
+    }
     await inPlayer(page, (root) => root.querySelector(".btn.sleep").blur());
     const box = await inPlayer(page, (root) => root.querySelector(".cover").getBoundingClientRect().toJSON());
     await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.18);
     await page.waitForTimeout(1800);
+    await page.waitForFunction(() => document.getElementById("scx-player-host").shadowRoot.querySelector(".lyrics-lines").scrollTop > 35);
   },
 };
 await player("08-player-controls", controls);
@@ -155,7 +169,7 @@ await player("site-lyrics", { ...controls, scale: 2.5, clip: { x: 400, y: 396, w
     if (!mini) await page.waitForTimeout(50);
   }
   if (!mini) throw new Error("09-mini-player: the mini window did not open");
-  await mini.addStyleTag({ content: "[data-scx-mini] { font-family: Inter, sans-serif; }" });
+  await mini.addStyleTag({ content: `${FONT}[data-scx-mini] { font-family: Inter, sans-serif; }` });
   await page.evaluate(() => {
     window.sim.elapsed = 100;
     window.sim.sync();
