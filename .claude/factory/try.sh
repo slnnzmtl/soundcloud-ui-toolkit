@@ -7,7 +7,8 @@ set -euo pipefail
 COMMON="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 ROOT="$(dirname "$COMMON")"
 MARK="$COMMON/factory-try"
-[[ -z "$(git -C "$ROOT" status --porcelain)" ]] || {
+# Untracked files stay where they are: git refuses a switch that would overwrite one.
+[[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]] || {
   echo "The main checkout has uncommitted changes; leaving it alone." >&2; exit 1; }
 
 case "${1:-}" in
