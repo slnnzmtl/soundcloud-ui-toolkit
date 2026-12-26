@@ -1096,6 +1096,32 @@ test("player settings have documented defaults and sanitize enums and ranges", (
   }
 });
 
+test("mini player settings: missing, old and invalid values fall back, valid ones are kept", async () => {
+  const { S: fresh } = loadSettings();
+  const pick = (raw) => {
+    const { miniPlayer, miniPlayerLayout } = fresh.mergeWithDefaults(raw);
+    return [miniPlayer, miniPlayerLayout];
+  };
+  assert.deepEqual(pick(null), [true, "minimal"]);
+  for (const miniPlayer of [null, "off", 0, {}]) {
+    assert.deepEqual(pick({ miniPlayer, miniPlayerLayout: miniPlayer }), [true, "minimal"], String(miniPlayer));
+  }
+  assert.deepEqual(pick({ miniPlayer: false, miniPlayerLayout: "lyrics" }), [false, "lyrics"]);
+  // Settings saved before 1.8 gain both keys once.
+  const store = { scxSettings: legacySettings() };
+  const { S, writes } = loadSettings(store);
+  await S.getSettings();
+  assert.deepEqual([store.scxSettings.miniPlayer, store.scxSettings.miniPlayerLayout], [true, "minimal"]);
+  await S.setSettings({ miniPlayerLayout: "artwork", miniPlayer: false });
+  assert.deepEqual([store.scxSettings.miniPlayer, store.scxSettings.miniPlayerLayout], [false, "artwork"]);
+  const count = writes.length;
+  await S.getSettings();
+  assert.equal(writes.length, count, "a clean read must not write");
+  for (const id of S.MINI_PLAYER_LAYOUTS) {
+    assert.ok(S.MINI_PLAYER_LAYOUT_LABELS[id]);
+  }
+});
+
 test("the former Toolkit theme background becomes Glow in theme colours, once", async () => {
   const store = { scxSettings: { ...legacySettings(), playerBackground: "theme", playerMotion: "warp" } };
   const { S, writes } = loadSettings(store);

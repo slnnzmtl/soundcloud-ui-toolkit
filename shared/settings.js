@@ -27,6 +27,8 @@
     sanitizeClockSettings,
     PLAYER_AUTO_OPEN_KEYS,
     sanitizeAutoOpenSettings,
+    MINI_PLAYER_KEYS,
+    sanitizeMiniSettings,
   } = S;
 
   const PAGE_CACHE_KEY = "scxSettingsCache";
@@ -99,6 +101,7 @@
     merged.playerKeepControls = merged.playerKeepControls === true;
     sanitizeClockSettings(merged);
     sanitizeAutoOpenSettings(merged);
+    sanitizeMiniSettings(merged);
     if (raw.customPalette && typeof raw.customPalette === "object") {
       merged.customPalette = sanitizeCustomPalette(raw.customPalette);
     } else if (merged.theme === "custom") {
@@ -134,6 +137,10 @@
     const autoOpen = sanitizeAutoOpenSettings({ ...settings });
     for (const key of PLAYER_AUTO_OPEN_KEYS) {
       out[key] = autoOpen[key];
+    }
+    const mini = sanitizeMiniSettings({ ...settings });
+    for (const key of MINI_PLAYER_KEYS) {
+      out[key] = mini[key];
     }
     const presets = sanitizeCustomPresets(settings.customPresets);
     if (presets.length) {
@@ -174,6 +181,7 @@
       PLAYER_VISUAL_KEYS.some((key) => raw[key] !== merged[key]) ||
       PLAYER_CLOCK_KEYS.some((key) => raw[key] !== merged[key]) ||
       PLAYER_AUTO_OPEN_KEYS.some((key) => raw[key] !== merged[key]) ||
+      MINI_PLAYER_KEYS.some((key) => raw[key] !== merged[key]) ||
       paletteChanged ||
       !customPresetsEqual(raw.customPresets || [], merged.customPresets)
     );
@@ -215,6 +223,7 @@
       sanitizePlayerSettings(next);
       sanitizeClockSettings(next);
       sanitizeAutoOpenSettings(next);
+      sanitizeMiniSettings(next);
       if (partial && partial.customPalette) {
         next.customPalette = sanitizeCustomPalette(partial.customPalette);
       } else {

@@ -38,6 +38,7 @@
     PLAYER_CLOCK_POSITIONS,
     PLAYER_CLOCK_SCALE_RANGE,
     PLAYER_AUTO_OPEN_DELAYS,
+    MINI_PLAYER_LAYOUTS,
   } = S;
 
   /** Stock SoundCloud played-waveform orange (#ff5500 / #f50). */
@@ -407,6 +408,15 @@
     target.playerAutoOpen = target.playerAutoOpen === true;
     if (!PLAYER_AUTO_OPEN_DELAYS.includes(target.playerAutoOpenDelay)) {
       target.playerAutoOpenDelay = DEFAULTS.playerAutoOpenDelay;
+    }
+    return target;
+  }
+
+  /** Sanitize the mini player fields in place: on unless switched off, and a listed layout. */
+  function sanitizeMiniSettings(target) {
+    target.miniPlayer = target.miniPlayer !== false;
+    if (!MINI_PLAYER_LAYOUTS.includes(target.miniPlayerLayout)) {
+      target.miniPlayerLayout = DEFAULTS.miniPlayerLayout;
     }
     return target;
   }
@@ -1268,6 +1278,7 @@
     sanitizePlayerSettings,
     sanitizeClockSettings,
     sanitizeAutoOpenSettings,
+    sanitizeMiniSettings,
     heroStylesForTheme,
     desiredHeroClasses,
     sanitizeCustomPresets,
