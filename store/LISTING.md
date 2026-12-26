@@ -115,7 +115,7 @@ Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
 ### Detailed description
 
 ```
-SoundCloud UI Toolkit gives SoundCloud more space, a look that suits you, and a player worth leaving on screen. Open the playing track in a standalone player, sing along in karaoke mode, expand the desktop layout, and restyle everything with built-in themes or your own.
+SoundCloud UI Toolkit gives SoundCloud more space, a look that suits you, and a player worth leaving on screen. Open the playing track in a standalone player, keep it in a mini player on top of your other apps, sing along in karaoke mode, expand the desktop layout, and restyle everything with built-in themes or your own.
 
 Standalone player
 
@@ -126,7 +126,7 @@ Standalone player
 • Queue in the player: see what’s next, play any track, drag to reorder, and like or add tracks to playlists.
 • Sleep timer: pause the music after 15 to 60 minutes, or at the end of the track.
 • Clock: show the time in the player, in 12 or 24-hour format, small or large.
-• Mini player: keep the playing track in a small window on top of your other tabs and apps, as one row, as the cover, or with the current lyrics line.
+• Mini player: keep the playing track in a small window on top of your other tabs and apps, as one row, as the cover, or with the current lyrics line. It shows the track while it plays, and its controls when you point at it.
 • Opens when idle: optionally let the player open by itself after a while without the mouse or keyboard while music plays.
 
 SoundCloud, your way
@@ -200,9 +200,10 @@ Source: the “SoundCloud UI Toolkit promo tiles” design canvas (https://claud
 | 4 | [`store/screenshots/04-control-panel.png`](screenshots/04-control-panel.png) | Control panel with live preview; a saved preset is selected, with Copy code and the + tile |
 | 5 | [`store/screenshots/07-player.png`](screenshots/07-player.png) | Standalone player — Matrix theme, Scope visual, sleep timer running |
 | 6 | [`store/screenshots/08-player-controls.png`](screenshots/08-player-controls.png) | Standalone player — controls over the cover, live lyrics with Open file, Cover glow |
+| 7 | [`store/screenshots/09-mini-player.png`](screenshots/09-mini-player.png) | Mini player — its three layouts: one row and the cover with the pointer over them, and Lyrics at rest |
 
 These are full-bleed 1280×800 PNGs ready for the dashboard. They are **not** included in the store zip (upload separately).
-The player and control panel shots use invented tracks and generated artwork. To make them again after a UI change: `node scripts/store-screens.mjs`, then copy `dist/store-screens/*.png` over them.
+The player, mini player and control panel shots use invented tracks and generated artwork. To make them again after a UI change: `node scripts/store-screens.mjs`, then copy `dist/store-screens/*.png` over them.
 
 ### Promo pack
 
