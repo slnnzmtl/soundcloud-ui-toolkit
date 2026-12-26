@@ -3993,6 +3993,92 @@ test("waiting to return to fullscreen, Shift+Space with no button focused brings
   noErrors(errors);
 });
 
+test("who a Space press belongs to is settled when it goes down", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.evaluate(() => {
+    window.__ups = [];
+    document.getElementById("scx-player-host").addEventListener("keyup", (event) => event.key === " " && window.__ups.push(event.defaultPrevented));
+  });
+  const lastUp = () => page.evaluate(() => window.__ups.at(-1));
+  // Shift let go first, on a clicked button: the browser's press of it still happens.
+  await clickInPlayer(page, ".queue-toggle");
+  await inPlayer(page, (root) => root.querySelector(".queue-toggle").addEventListener("click", () => (window.__presses = (window.__presses || 0) + 1)));
+  const before = await counts(page);
+  const pressed = async () => [await page.evaluate(() => window.__presses || 0), (await counts(page)).toggle - before.toggle];
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Shift");
+  await page.keyboard.up("Space");
+  await page.waitForTimeout(100);
+  assert.deepEqual(await pressed(), [1, 0], "the button is pressed");
+  // Space alone on the same button plays and pauses, also with Shift added before its release.
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Shift");
+  await page.keyboard.up("Space");
+  await page.keyboard.up("Shift");
+  await page.waitForTimeout(100);
+  assert.deepEqual(await pressed(), [1, 1], "it plays or pauses, and presses nothing");
+  assert.equal(await lastUp(), true, "the release is the player's too ");
+  // The focus moves on while the key is down: the release still goes with its press.
+  await page.keyboard.press("Tab"); // by keyboard from here on
+  await inPlayer(page, (root) => root.querySelector(".player").focus());
+  await page.keyboard.down("Space");
+  await inPlayer(page, (root) => root.querySelector('.queue-toggle').focus());
+  await page.keyboard.up("Space");
+  await page.waitForTimeout(100);
+  assert.deepEqual(await pressed(), [1, 2]);
+  assert.equal(await lastUp(), true, "a press that played is not left to the button the focus went to");
+  await page.keyboard.down("Space");
+  await inPlayer(page, (root) => root.querySelector(".player").focus());
+  await page.keyboard.up("Space");
+  assert.equal(await lastUp(), false, "a press on a button is not taken from it on release");
+  // A release whose press never reached the player is judged as it comes, as before.
+  await page.keyboard.up("Space");
+  assert.equal(await lastUp(), true);
+  await inPlayer(page, (root) => root.querySelector('.queue-toggle').focus());
+  await page.keyboard.up("Space");
+  assert.equal(await lastUp(), false);
+  assert.equal((await counts(page)).hotkey, 0);
+  noErrors(errors);
+});
+
+test("waiting to return to fullscreen, a Space release goes by what its press did", async (t) => {
+  for (const act of [
+    // Space alone on a clicked button, Shift added before its release.
+    async (page) => {
+      await page.keyboard.down("Space");
+      await page.keyboard.down("Shift");
+      await page.keyboard.up("Space");
+    },
+    // A release whose press never reached the player.
+    async (page) => {
+      await inPlayer(page, (root) => root.querySelector(".player").focus());
+      await page.keyboard.up("Space");
+    },
+    // A press on a button that the window lost, as to a file dialog: the next release is not taken for its own.
+    async (page) => {
+      await page.keyboard.press("Tab");
+      await inPlayer(page, (root) => root.querySelector(".lyrics-toggle").focus());
+      await page.keyboard.down("Space");
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await inPlayer(page, (root) => root.querySelector(".player").focus());
+      await page.keyboard.up("Space");
+    },
+  ]) {
+    const { page, errors, allow } = await afterFileDialog(t, { playerLyrics: true });
+    await clickInPlayer(page, ".lyrics-toggle");
+    await page.waitForTimeout(300); // the click has had its try
+    await allow();
+    await page.waitForTimeout(300);
+    assert.equal(await isFullscreen(page), false);
+    await act(page);
+    await backInFullscreen(page);
+    await page.keyboard.up("Shift");
+    noErrors(errors);
+  }
+});
+
 test("a dismissed file dialog leaves the player closing on a fullscreen exit as before", async (t) => {
   const { page, errors } = await setup(t);
   await load(page, 0);
