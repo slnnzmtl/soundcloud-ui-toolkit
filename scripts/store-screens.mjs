@@ -134,6 +134,7 @@ await player("site-lyrics", { ...controls, scale: 2.5, clip: { x: 400, y: 396, w
     preset("c_03", "Mint", "#0c1512", "#15231e", "#e9f5ef", "#5ad1a4"),
   ];
   const { page, errors } = await openPopup(context, { origin, settings: { enabled: true, theme: "c_01", customPresets } });
+  if (FONT) await page.addStyleTag({ content: FONT });
   await page.waitForTimeout(600);
   const shot = (await page.screenshot()).toString("base64");
   if (errors.length) throw new Error(`04-control-panel: ${errors}`);
@@ -197,7 +198,7 @@ await player("site-lyrics", { ...controls, scale: 2.5, clip: { x: 400, y: 396, w
   const K = 1.4;
   const win = (layout, w, h) => `<figure style="width:${w * K}px"><div class="win"><div class="bar"><span>soundcloud.com</span><span>×</span></div><img src="data:image/png;base64,${shots[layout]}" style="width:${w * K}px;height:${h * K}px"></div></figure>`;
   const frame = await browser.newPage({ viewport: SIZE });
-  await frame.setContent(`<style>body{margin:0;height:800px;display:flex;align-items:center;justify-content:center;gap:72px;font:13px Inter,system-ui,sans-serif;background:
+  await frame.setContent(`<style>${FONT}body{margin:0;height:800px;display:flex;align-items:center;justify-content:center;gap:72px;font:13px Inter,system-ui,sans-serif;background:
     radial-gradient(620px 420px at 28% 14%,rgb(120 70 200/34%),transparent),radial-gradient(760px 460px at 84% 88%,rgb(90 30 90/30%),transparent),#050308}
     .col{display:flex;flex-direction:column;gap:56px}figure{margin:0}img{display:block}
     .win{border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px rgb(255 255 255/14%),0 24px 70px rgb(0 0 0/70%)}
@@ -207,7 +208,7 @@ await player("site-lyrics", { ...controls, scale: 2.5, clip: { x: 400, y: 396, w
   await frame.screenshot({ path: file("09-mini-player") });
 
   const row = await browser.newPage({ viewport: { width: 400, height: 98 }, deviceScaleFactor: 3 });
-  await row.setContent(`<style>body{margin:0;font:11px Inter,system-ui,sans-serif}img{display:block;width:400px;height:72px}
+  await row.setContent(`<style>${FONT}body{margin:0;font:11px Inter,system-ui,sans-serif}img{display:block;width:400px;height:72px}
     .win{border-radius:10px;overflow:hidden}.bar{height:26px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;padding:0 10px;background:#2a2a2e;color:#c4c4ce}.bar span+span{font-size:15px}</style>
     <div class="win"><div class="bar"><span>soundcloud.com</span><span>×</span></div><img src="data:image/png;base64,${shots.minimal}"></div>`);
   await row.waitForFunction(() => document.querySelector("img").complete);
