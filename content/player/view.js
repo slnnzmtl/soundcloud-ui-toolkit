@@ -1497,7 +1497,10 @@
         reveal(true);
         focusBackground();
       } else if (focusTarget !== false) {
+        const back = root.activeElement !== visualsBtn;
         visualsBtn.focus();
+        // Keys used in the panel don't make its button one the keyboard reached.
+        focusByPointer = focusByPointer || (back && visualsByPointer);
       }
       scheduleIdle();
     }
@@ -1894,11 +1897,16 @@
         view.setTimeout(() => (keyMoves = false), 0);
       }
     }, true);
-    root.addEventListener("focusin", () => {
-      if (keyMoves) {
+    // Not in a menu: its arrows don't make the button it goes back to the keyboard's.
+    root.addEventListener("focusin", (event) => {
+      if (keyMoves && !event.target.closest(".menu")) {
         focusByPointer = false;
       }
     }, true);
+    // The same for the Visuals panel, whose controls do have a focus of their
+    // own: its button is again what it was when the focus left it.
+    let visualsByPointer = false;
+    visualsBtn.addEventListener("focusout", () => (visualsByPointer = focusByPointer));
     for (const zone of [top, cover, controls, editor.node]) {
       zone.addEventListener("pointerenter", () => {
         pointerOverChrome = true;

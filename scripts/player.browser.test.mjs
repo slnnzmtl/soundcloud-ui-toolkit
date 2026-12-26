@@ -3787,6 +3787,66 @@ test("Space presses a queue row reached by keyboard that had to be drawn first",
   noErrors(errors);
 });
 
+test("Space plays and pauses on a button whose clicked menu or panel was walked by keyboard", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 12);
+  await until(page, settled);
+  const expanded = (sel) => inPlayer(page, (root, _h, s) => root.querySelector(s).getAttribute("aria-expanded"), sel);
+  const toggles = async () => (await counts(page)).toggle;
+  let before = await toggles();
+  // The sleep timer menu, opened with the mouse: its arrows do not make the button the keyboard's.
+  await clickToggle(page, ".btn.sleep");
+  assert.equal(await expanded(".btn.sleep"), "true");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await until(page, (root) => root.activeElement?.classList.contains("sleep"));
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(100);
+  assert.equal(await expanded(".btn.sleep"), "false", "the sleep menu stays closed");
+  assert.equal((await toggles()) - before, 1, "and the music is paused");
+  // A track's menu.
+  before = await toggles();
+  await openRowMenu(page, "Queued track 3");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await until(page, (root) => root.activeElement?.classList.contains("queue-more"));
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(100);
+  assert.equal(await inPlayer(page, (root) => root.querySelector('.queue-more[aria-expanded="true"]')), null, "the track menu stays closed");
+  assert.equal((await toggles()) - before, 1);
+  // The Visuals panel.
+  before = await toggles();
+  await openVisualsPanel(page);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await until(page, (root) => root.activeElement?.getAttribute("aria-controls") === "scx-visuals");
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(100);
+  assert.equal(await expanded('[aria-controls="scx-visuals"]'), "false", "the Visuals panel stays closed");
+  assert.equal((await toggles()) - before, 1);
+  // Reached by keyboard, the button still opens its menu, also after the arrows in it.
+  before = await toggles();
+  await page.keyboard.press("Tab");
+  await inPlayer(page, (root) => root.querySelector(".btn.sleep").focus());
+  await page.keyboard.press("Space");
+  assert.equal(await expanded(".btn.sleep"), "true");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Space");
+  assert.equal(await expanded(".btn.sleep"), "true", "opened by keyboard, it opens again");
+  await page.keyboard.press("Escape");
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').focus());
+  await page.keyboard.press("Space");
+  assert.equal(await expanded('[aria-controls="scx-visuals"]'), "true");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  assert.equal(await expanded('[aria-controls="scx-visuals"]'), "false");
+  await page.keyboard.press("Space");
+  assert.equal(await expanded('[aria-controls="scx-visuals"]'), "true", "and so does the panel");
+  assert.equal(await toggles(), before);
+  noErrors(errors);
+});
+
 test("a dismissed file dialog leaves the player closing on a fullscreen exit as before", async (t) => {
   const { page, errors } = await setup(t);
   await load(page, 0);
