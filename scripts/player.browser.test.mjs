@@ -3882,7 +3882,14 @@ test("Space and Enter wait for a queue row that is still to be drawn, and leave 
   assert.equal((await counts(page)).toggle, before, "and the music is not paused");
   await page.evaluate(() => window.__draw());
   await until(page, (root, n) => root.activeElement?.closest(".queue-row")?.getAttribute("aria-posinset") === String(n), last + 1);
-  await inPlayer(page, (root) => root.activeElement.addEventListener("click", () => (window.__new = (window.__new || 0) + 1)));
+  // Counted but not let through: a played track leaves the queue, and on a busy computer Enter then finds another row.
+  await inPlayer(page, (root) => {
+    const button = root.activeElement;
+    root.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (event.target === button) window.__new = (window.__new || 0) + 1;
+    }, true);
+  });
   await page.keyboard.press("Space");
   await page.keyboard.press("Enter");
   assert.equal(await page.evaluate(() => window.__new), 2, "once drawn, the row is pressed by both");
