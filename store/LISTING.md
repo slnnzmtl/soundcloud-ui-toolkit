@@ -108,7 +108,7 @@ Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
 | Field | Value |
 | ----- | ----- |
 | **Name** | SoundCloud UI Toolkit |
-| **Short description** (manifest / store summary, ≤132 chars) | Standalone player with karaoke lyrics, custom themes and fonts, a wider layout and a larger queue for SoundCloud. |
+| **Short description** (manifest / store summary, ≤132 chars) | Standalone and mini player with karaoke lyrics, custom themes and fonts, a wider layout and a larger queue for SoundCloud. |
 | **Category** | Productivity |
 | **Language** | English |
 
