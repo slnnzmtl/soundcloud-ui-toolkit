@@ -13,9 +13,17 @@ here remains Chrome Web Store only.
 ./scripts/pack.sh
 ```
 
-Upload: `dist/soundcloud-ui-toolkit-1.7.0.zip` (or the zip name printed by `pack.sh`)
+Upload: `dist/soundcloud-ui-toolkit-1.8.0.zip` (or the zip name printed by `pack.sh`)
 
 Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
+
+## What’s new in 1.8.0
+
+- Mini player: a small always-on-top window with the playing track; open it from the new button in SoundCloud’s bottom bar or from the player
+- Three layouts: one row, the cover, or the lyrics line being sung; the cover colors the window under your theme
+- Controls (like, previous, play, next) show when you point at the window, and while paused; Space and the arrow keys work in it
+- “Mini player buttons” in the popup turns it off
+- Player: Space plays and pauses more reliably after keyboard use of menus, panels and the queue; Shift+Space where no button has the focus
 
 ## What’s new in 1.7.0
 
@@ -224,7 +232,7 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
 - [ ] Standalone player lyrics file: Open file with an `.lrc` follows the music, also after the player is reopened; Use LRCLIB goes back; in fullscreen the dialog may end fullscreen, but the player stays open and the next click or key press returns to it; a text file without times is refused and the lyrics stay
-- [ ] Mini player: opens from the bar and from the fullscreen player (which closes); stays on top of another app; with the SoundCloud tab hidden the time moves and play, next, like and seek work; the corner button changes layout and size; Lyrics follows a known song; a theme change shows at once; reloading the tab closes it; Mini player buttons off removes both buttons
+- [ ] Mini player: opens from the bar and from the fullscreen player (which closes); stays on top of another app; with the SoundCloud tab hidden the time moves and play, next, like and seek work; while it plays only the track shows, and the controls come with the pointer and while paused; the last button changes layout and size, and draws the next layout; in Minimal and Lyrics the cover tints the background; Lyrics follows a known song; a theme change shows at once; reloading the tab closes it; Mini player buttons off removes both buttons
 - [ ] Sleep timer: the moon at the top right; 15 minutes shows the time left and keeps running with the player closed; End of this track pauses before the next one is heard; Turn off clears it
 - [ ] Saved preset: Copy code, delete the preset, add it back with the + tile; change its colors, close and reopen the popup, Update preset keeps them
 - [ ] Changing the theme, Enlarged layout and Enlarged queue eases the page, also with the player open; with the system's reduced motion on it is instant

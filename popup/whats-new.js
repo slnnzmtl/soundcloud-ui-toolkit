@@ -1,6 +1,14 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    "1.8.0": [
+      "Added a mini player: a small window with the playing track that stays on top of your other tabs and apps. Open it with the new button in SoundCloud's bottom bar, left of the player button, or at the top right of the player.",
+      "Point at the mini player to see its controls: like, previous, play, next. While a track plays and the pointer is elsewhere, it shows only the track.",
+      "The button at the end of the mini player's controls switches between three layouts: one row, the cover, and the lyrics line being sung.",
+      "With the mini player focused, Space plays and pauses and the arrow keys move 5 seconds.",
+      "Don't want the buttons? Turn off Mini player buttons in this popup.",
+      "In the player, Space now plays and pauses more reliably after you used a menu, a panel or the queue with the keyboard. Shift+Space plays and pauses when no button has the focus.",
+    ],
     "1.7.0": [
       "Added a sleep timer to the player: press the moon at the top right to pause the music after 15 to 60 minutes, or at the end of the track.",
       "Open your own lyrics: with lyrics on in the player, press Open file under them and choose an .lrc file. It stays on your computer.",
