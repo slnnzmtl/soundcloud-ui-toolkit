@@ -31,6 +31,7 @@
    *   layouts: string[], labels: Record<string, string>,
    *   onIntent: (action: string, value?: number) => void,
    *   onLayout: (next: string) => void,
+   *   onLyricsRetry: () => void, look the lyrics up again
    * }} options
    */
   function createMiniView(options) {
@@ -66,7 +67,7 @@
     const artist = el(doc, "span", { className: "m-artist" });
     const text = el(doc, "span", {}, [title, artist]);
     const time = el(doc, "span", { className: "m-time wide" });
-    const like = button("heart", "Like", "like wide");
+    const like = button("heart", "Like", "like");
     const prev = button("prev", "Previous track", "roomy");
     const play = button("play", "Play", "play");
     const next = button("next", "Next track", "");
@@ -79,6 +80,7 @@
     const now = el(doc, "p", { className: "l-line now", dir: "auto" });
     const after = el(doc, "p", { className: "l-line", dir: "auto" });
     const message = el(doc, "p", { className: "l-empty", role: "status", hidden: true });
+    const retry = el(doc, "button", { type: "button", className: "l-retry", text: "Try again", hidden: true });
 
     const mini = el(doc, "div", { className: "mini", role: "group", "aria-label": "Mini player" });
     const host = el(doc, "div", { "data-scx-mini": "" });
@@ -95,8 +97,8 @@
         box("a-ui", [box("a-top", [like, change]), box("a-mid", [prev, play, next]), text]),
       ],
       lyrics: () => [
-        box("l-head", [cover, noCover, text, box("m-ctl", [play, next, change])]),
-        box("l-lines", [before, now, after, message]),
+        box("l-head", [cover, noCover, text, box("m-ctl", [like, play, next, change])]),
+        box("l-lines", [before, now, after, message, retry]),
       ],
     };
 
@@ -223,6 +225,7 @@
       const synced = Boolean(snap && snap.hasTrack) && state.status === "synced";
       setText(message, snap && !snap.hasTrack ? NOTHING : LYRICS_MESSAGES[state.status] ?? NO_LYRICS);
       message.hidden = synced;
+      retry.hidden = !(snap && snap.hasTrack && state.status === "error");
       before.hidden = now.hidden = after.hidden = !synced;
       if (synced) {
         renderLine(fresh);
@@ -275,8 +278,30 @@
     };
     progress.addEventListener("pointercancel", drop);
     progress.addEventListener("lostpointercapture", drop);
-    progress.addEventListener("keydown", (event) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || !canSeek()) {
+    retry.addEventListener("click", () => options.onLyricsRetry());
+    // A mouse click leaves the keys to the whole window; a button reached with
+    // Tab keeps Space and Enter. (A key's click has no detail.)
+    mini.addEventListener("click", (event) => {
+      if (event.detail > 0 && root.activeElement) {
+        root.activeElement.blur();
+      }
+    });
+    // On the document, as nothing in the window needs to have the focus.
+    doc.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) {
+        return;
+      }
+      const focused = root.activeElement;
+      if (event.key === " ") {
+        if (!focused || focused === progress) {
+          event.preventDefault();
+          if (!event.repeat) {
+            options.onIntent("toggle");
+          }
+        }
+        return;
+      }
+      if (!canSeek()) {
         return;
       }
       const target = {
