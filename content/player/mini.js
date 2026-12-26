@@ -13,7 +13,7 @@
 
   /** The size each layout opens at; the browser may give another. */
   const SIZES = Object.freeze({
-    minimal: Object.freeze({ width: 440, height: 72 }),
+    minimal: Object.freeze({ width: 400, height: 72 }),
     artwork: Object.freeze({ width: 320, height: 320 }),
     lyrics: Object.freeze({ width: 384, height: 232 }),
   });

@@ -5433,16 +5433,77 @@ test("reloading the SoundCloud tab closes the mini player", async (t) => {
   noErrors(errors);
 });
 
-test("the mini player's Artwork controls show for the keyboard and while paused, not after a click", async (t) => {
+test("in every layout the mini player's controls show for the keyboard and while paused, and rest while it plays", async (t) => {
   const { page, errors } = await openMini(t, { settings: { enabled: true, playerEnabled: true, miniPlayerLayout: "artwork" }, reducedMotion: "reduce" });
-  const shown = (value) => untilMini(page, (root, pip, v) => pip.getComputedStyle(root.querySelector(".a-ui")).opacity === v, value, `opacity ${value}`);
-  await shown("0");
-  await page.evaluate(() => window.sim.press?.() ?? document.querySelector(".playControls__play").click());
-  await shown("1");
-  await page.evaluate(() => document.querySelector(".playControls__play").click());
-  await shown("0");
-  await inMini(page, (root) => root.querySelector(".play").focus({ focusVisible: true }));
-  await shown("1");
+  const shown = (value, layout) =>
+    untilMini(
+      page,
+      (root, pip, v) => {
+        const groups = [...root.querySelectorAll(".m-ctl")];
+        return groups.length > 0 && groups.every((g) => pip.getComputedStyle(g).opacity === v) && [...root.querySelectorAll("button.m-btn")].every((b) => b.closest(".m-ctl"));
+      },
+      value,
+      `${layout}: opacity ${value}`
+    );
+  for (const layout of ["artwork", "lyrics", "minimal"]) {
+    await setSettings(page, { miniPlayerLayout: layout });
+    await untilMini(page, (root, _p, l) => root.querySelector(".mini").dataset.layout === l, layout);
+    // The test browser gives the window the page's size; a real one opens small.
+    await inMini(page, (root) => Object.assign(root.host.style, { right: "auto", bottom: "auto", width: "400px", height: "240px" }));
+    await shown("0", layout);
+    await page.evaluate(() => document.querySelector(".playControls__play").click());
+    await shown("1", layout);
+    await page.evaluate(() => document.querySelector(".playControls__play").click());
+    await shown("0", layout);
+    await inMini(page, (root) => root.querySelector(".play").focus({ focusVisible: true }));
+    await shown("1", layout);
+    await inMini(page, (root) => root.querySelector(".play").blur());
+    // At rest the track is still told: the title is drawn, and never under the progress line.
+    const title = await inMini(page, (root, pip) => {
+      const node = root.querySelector(".m-title");
+      const r = node.getBoundingClientRect();
+      return { opacity: pip.getComputedStyle(node).opacity, width: r.width, bottom: r.bottom, line: root.querySelector(".m-progress .rail").getBoundingClientRect().top };
+    });
+    assert.ok(title.opacity === "1" && title.width > 40 && title.bottom <= title.line, `${layout}: ${JSON.stringify(title)}`);
+  }
+  noErrors(errors);
+});
+
+test("the mini player's backdrop is the cover, and its layout button draws the layout it switches to", async (t) => {
+  const { page, errors } = await openMini(t);
+  for (const [layout, following] of [["minimal", "artwork"], ["artwork", "lyrics"], ["lyrics", "minimal"]]) {
+    await setSettings(page, { miniPlayerLayout: layout });
+    await untilMini(page, (root, _p, l) => root.querySelector(".mini").dataset.layout === l, layout);
+    assert.equal(await inMini(page, (root) => root.querySelector('button[aria-label^="Layout"] svg').dataset.icon), `layout-${following}`);
+    if (layout === "artwork") {
+      assert.equal(await inMini(page, (root) => root.querySelector(".m-back")), null, "Artwork shows the cover itself");
+      continue;
+    }
+    // The test browser never finishes a picture in this window, so its arrival is played.
+    const look = () =>
+      inMini(page, (root, pip) => {
+        const back = root.querySelector(".m-back");
+        return { hidden: back.hidden, src: back.querySelector("img").getAttribute("src"), blur: pip.getComputedStyle(back.querySelector("img")).filter, under: pip.getComputedStyle(back).zIndex };
+      });
+    const cover = await inMini(page, (root) => {
+      const img = root.querySelector("img.s-cover, img.l-cover");
+      img.onload();
+      return img.getAttribute("src");
+    });
+    const loaded = await look();
+    assert.ok(cover && !loaded.hidden && loaded.src === cover && /blur/.test(loaded.blur) && loaded.under === "-1", `${layout}: ${JSON.stringify(loaded)}`);
+    if (layout !== "lyrics") {
+      continue; // once it has failed, this track's picture is not asked for again
+    }
+    await inMini(page, (root) => {
+      const img = root.querySelector("img.s-cover, img.l-cover");
+      for (let i = 0; i < 4 && img.getAttribute("src"); i += 1) {
+        img.onerror();
+      }
+    });
+    const failed = await look();
+    assert.ok(failed.hidden && !failed.src, `${layout}, no picture: ${JSON.stringify(failed)}`);
+  }
   noErrors(errors);
 });
 
@@ -5618,11 +5679,11 @@ test("the mini player looks lyrics up only for its Lyrics layout, and shows the 
 });
 
 test("the mini player's layouts fit from the smallest window to a wide one", async (t) => {
-  const { page, errors } = await openMini(t);
+  const { page, errors } = await openMini(t, { reducedMotion: "reduce" });
   for (const layout of ["minimal", "artwork", "lyrics"]) {
     await setSettings(page, { miniPlayerLayout: layout });
     await untilMini(page, (root, _p, l) => root.querySelector(".mini").dataset.layout === l, layout);
-    for (const [width, height] of [[240, 52], [384, 72], [440, 72], [384, 232], [320, 320], [900, 120]]) {
+    for (const [width, height] of [[240, 52], [384, 72], [400, 72], [640, 72], [384, 232], [320, 320], [240, 120], [900, 120]]) {
       const outside = await inMini(
         page,
         (root, _pip, [w, h]) => {
@@ -5640,7 +5701,20 @@ test("the mini player's layouts fit from the smallest window to a wide one", asy
       );
       assert.deepEqual(outside, [], `${layout} ${width}x${height}`);
       assert.ok(await inMini(page, (root) => root.querySelector(".play").getClientRects().length > 0), `${layout} ${width}x${height} keeps Play`);
-      if ({ minimal: "440x72", artwork: "320x320", lyrics: "384x232" }[layout] === `${width}x${height}`) {
+      // No two buttons share a place, also in a short Artwork window.
+      const clash = await inMini(page, (root) => {
+        const shown = [...root.querySelectorAll("button")].filter((b) => b.getClientRects().length && !b.classList.contains("m-progress"));
+        const boxes = shown.map((b) => [b.getAttribute("aria-label"), b.getBoundingClientRect()]);
+        const hits = [];
+        boxes.forEach(([a, r], i) => boxes.slice(i + 1).forEach(([b, q]) => r.left < q.right - 0.5 && q.left < r.right - 0.5 && r.top < q.bottom - 0.5 && q.top < r.bottom - 0.5 && hits.push(`${a} / ${b}`)));
+        return hits;
+      });
+      assert.deepEqual(clash, [], `${layout} ${width}x${height}: buttons overlap`);
+      if (layout === "minimal") {
+        const wide = await inMini(page, (root, pip) => ({ time: root.querySelector(".m-time").getClientRects().length > 0, stay: pip.getComputedStyle(root.querySelector(".s-ctl")).opacity }));
+        assert.deepEqual(wide, width >= 600 ? { time: true, stay: "1" } : { time: false, stay: "0" }, `minimal ${width}x${height}: ${JSON.stringify(wide)}`);
+      }
+      if ({ minimal: "400x72", artwork: "320x320", lyrics: "384x232" }[layout] === `${width}x${height}`) {
         assert.ok(await inMini(page, (root) => root.querySelector(".like").getClientRects().length > 0), `${layout} opens with Like in sight`);
       }
     }
@@ -5732,7 +5806,7 @@ test("a lyrics file opened in the player shows at once in the mini player beside
 
 test("with reduced motion nothing in the mini player moves by itself", async (t) => {
   const { page, errors } = await openMini(t, { reducedMotion: "reduce", settings: { enabled: true, playerEnabled: true, miniPlayerLayout: "artwork" } });
-  const durations = await inMini(page, (root, pip) => [...root.querySelectorAll(".a-ui, .a-shade, .m-btn, .rail")].map((n) => pip.getComputedStyle(n).transitionDuration));
+  const durations = await inMini(page, (root, pip) => [...root.querySelectorAll(".m-ctl, .m-btn, .rail")].map((n) => pip.getComputedStyle(n).transitionDuration));
   assert.ok(durations.length > 4 && durations.every((d) => d === "0s"), String(durations));
   noErrors(errors);
 });
