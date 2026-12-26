@@ -165,6 +165,8 @@
    * @type {Map<string, object>}
    */
   const files = new Map();
+  /** Clients with a track, so that they hear of a file another one opens or drops. */
+  const clients = new Set();
 
   /**
    * When each word of a line starts and ends. Word stamps are used where the line has
@@ -305,6 +307,21 @@
     let state = { status: "idle", lines: [] };
     /** The track last asked for. */
     let current = null;
+    const client = {
+      onFile(key) {
+        if (current && current.identity === key) {
+          load(current);
+        }
+      },
+    };
+
+    function tellOthers(key) {
+      for (const other of clients) {
+        if (other !== client) {
+          other.onFile(key);
+        }
+      }
+    }
 
     function emit(next) {
       state = next;
@@ -319,7 +336,8 @@
       generation += 1;
       const mine = generation;
       const key = track && track.identity;
-      current = key || null;
+      current = key ? track : null;
+      clients.add(client);
       if (!key) {
         emit({ status: "not-found", lines: [] });
         return;
@@ -372,7 +390,8 @@
       useFile(track, { name, lines }) {
         const next = { status: "synced", lines, file: name };
         files.set(track.identity, next);
-        if (current !== track.identity) {
+        tellOthers(track.identity);
+        if (!current || current.identity !== track.identity) {
           return false;
         }
         generation += 1; // a pending answer is not wanted any more
@@ -382,10 +401,12 @@
       /** Forget a track's file and go back to LRCLIB. */
       dropFile(track) {
         files.delete(track.identity);
+        tellOthers(track.identity);
         return load(track);
       },
       /** Forget the pending answer; nothing is shown. */
       stop() {
+        clients.delete(client);
         generation += 1;
         current = null;
         state = { status: "idle", lines: [] };

@@ -13,7 +13,7 @@
 
   /** The size each layout opens at; the browser may give another. */
   const SIZES = Object.freeze({
-    minimal: Object.freeze({ width: 384, height: 72 }),
+    minimal: Object.freeze({ width: 440, height: 72 }),
     artwork: Object.freeze({ width: 320, height: 320 }),
     lyrics: Object.freeze({ width: 384, height: 232 }),
   });
@@ -80,6 +80,7 @@
         labels: S.MINI_PLAYER_LAYOUT_LABELS,
         onIntent,
         onLayout: chooseLayout,
+        onLyricsRetry: () => lyrics.load(lyricsQuery(), true),
       });
       const lyrics = NS.createLyrics({
         onChange: (state) => {
@@ -199,6 +200,8 @@
 
       // --- Lyrics -----------------------------------------------------------------
 
+      const lyricsQuery = () => ({ identity: snap.identity, title: snap.title, artist: snap.artist, durationSec: snap.durationSec });
+
       /** Looked up only while the Lyrics layout shows. */
       function syncLyrics() {
         if (layout !== "lyrics" || !snap.hasTrack) {
@@ -209,7 +212,7 @@
           }
         } else if (lyricsTrack !== snap.identity) {
           lyricsTrack = snap.identity;
-          lyrics.load({ identity: snap.identity, title: snap.title, artist: snap.artist, durationSec: snap.durationSec });
+          lyrics.load(lyricsQuery());
         }
         syncLyricsClock();
       }

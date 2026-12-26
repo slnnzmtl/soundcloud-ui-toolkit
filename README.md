@@ -217,11 +217,12 @@ standalone player, which closes to make place for it. The same button, or the wi
 
 The button in its corner goes through three layouts, and the choice is remembered:
 
-- **Minimal** (at first) — one row: cover, title, artist, previous, play and next; like and the time join when the window is wide
+- **Minimal** (at first) — one row: cover, title, artist, like, previous, play and next; the time joins when the window is wide, and like leaves when it is narrow
 - **Artwork** — the cover fills the window; the controls show under the pointer, on keyboard focus and while paused
 - **Lyrics** — the line being sung, large, between the one before and the one after. Tracks without timed lyrics say so. A lyrics file you opened in the standalone player is used here too
 
-Click or drag the line at the bottom to seek; with the keyboard, arrows move 5 s,
+Click or drag the line at the bottom to seek. With the window focused, Space plays
+and pauses (on a button reached with Tab, it presses that), arrows move 5 s,
 PageUp / PageDown 30 s, Home and End to the ends. The window takes the toolkit's
 theme colors and font and follows their changes. It goes on while the SoundCloud
 tab is hidden, and closes when that tab is reloaded or closed. While the Lyrics

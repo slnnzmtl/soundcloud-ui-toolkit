@@ -5372,7 +5372,7 @@ test("the mini player's progress line shows the position and seeks by mouse and 
   assert.ok(Math.abs((await now()) - 67) <= 1, "the target shows at once");
   await page.waitForFunction(() => Math.abs(window.sim.elapsed - 67) <= 1.5);
   assert.equal(await page.evaluate(() => window.sim.counts.seek), 1, "one seek, on release");
-  await inMini(page, (root, pip) => root.querySelector(".m-progress").dispatchEvent(new pip.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+  await inMini(page, (root, pip) => root.querySelector(".m-progress").dispatchEvent(new pip.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true, composed: true })));
   await page.waitForFunction(() => Math.abs(window.sim.elapsed - 72) <= 2);
   noErrors(errors);
 });
@@ -5622,7 +5622,7 @@ test("the mini player's layouts fit from the smallest window to a wide one", asy
   for (const layout of ["minimal", "artwork", "lyrics"]) {
     await setSettings(page, { miniPlayerLayout: layout });
     await untilMini(page, (root, _p, l) => root.querySelector(".mini").dataset.layout === l, layout);
-    for (const [width, height] of [[240, 52], [384, 72], [320, 320], [900, 120]]) {
+    for (const [width, height] of [[240, 52], [384, 72], [440, 72], [384, 232], [320, 320], [900, 120]]) {
       const outside = await inMini(
         page,
         (root, _pip, [w, h]) => {
@@ -5640,8 +5640,93 @@ test("the mini player's layouts fit from the smallest window to a wide one", asy
       );
       assert.deepEqual(outside, [], `${layout} ${width}x${height}`);
       assert.ok(await inMini(page, (root) => root.querySelector(".play").getClientRects().length > 0), `${layout} ${width}x${height} keeps Play`);
+      if ({ minimal: "440x72", artwork: "320x320", lyrics: "384x232" }[layout] === `${width}x${height}`) {
+        assert.ok(await inMini(page, (root) => root.querySelector(".like").getClientRects().length > 0), `${layout} opens with Like in sight`);
+      }
     }
   }
+  noErrors(errors);
+});
+
+/** The mini window as a page of its own, for real clicks and keys. */
+async function miniPage(context) {
+  for (let i = 0; i < 40; i += 1) {
+    for (const candidate of context.pages()) {
+      if (await candidate.evaluate(() => Boolean(document.querySelector("[data-scx-mini]"))).catch(() => false)) {
+        return candidate;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return assert.fail("the mini window is not among the pages");
+}
+
+test("in the mini player Space plays and pauses and arrows seek, wherever the mouse clicked", async (t) => {
+  const { page, context, errors } = await openMini(t);
+  const pip = await miniPage(context);
+  const count = async (key) => (await counts(page))[key];
+  const reach = (key, value) => page.waitForFunction(([k, v]) => window.sim.counts[k] === v, [key, value], { timeout: 3000 });
+  await pip.keyboard.press("Space");
+  await reach("toggle", 1);
+  // A clicked button does not keep Space for itself.
+  await pip.locator('button[aria-label="Next track"]').click();
+  await reach("next", 1);
+  await pip.keyboard.press("Space");
+  await reach("toggle", 2);
+  assert.equal(await count("next"), 1);
+  // One reached with Tab does.
+  await inMini(page, (root) => root.querySelector('button[aria-label="Next track"]').focus());
+  await pip.keyboard.press("Space");
+  await reach("next", 2);
+  assert.equal(await count("toggle"), 2);
+  await inMini(page, (root) => root.activeElement?.blur());
+  await load(page, 1);
+  await untilMini(page, (root) => root.querySelector(".m-title").textContent === "Short Track");
+  const before = await count("seek");
+  await pip.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => Math.abs(window.sim.elapsed - 5) <= 1.5, null, { timeout: 3000 });
+  await pip.keyboard.press("PageUp");
+  await page.waitForFunction(() => Math.abs(window.sim.elapsed - 35) <= 2, null, { timeout: 3000 });
+  await pip.keyboard.press("Home");
+  await page.waitForFunction(() => window.sim.elapsed <= 1, null, { timeout: 3000 });
+  assert.equal(await count("seek"), before + 3);
+  // The browser's own shortcuts, and a held Space, are left alone.
+  const toggles = await count("toggle");
+  await pip.keyboard.press("Control+ArrowRight");
+  await pip.keyboard.press("Alt+Space");
+  await pip.keyboard.down("Space");
+  await pip.keyboard.down("Space");
+  await pip.keyboard.up("Space");
+  await reach("toggle", toggles + 1);
+  assert.equal(await count("seek"), before + 3);
+  assert.equal(await count("hotkey"), 0, "SoundCloud's own shortcut stays out of it");
+  noErrors(errors);
+});
+
+test("the mini player's Lyrics layout can look a failed track up again", async (t) => {
+  const { page, errors } = await setup(t, { settings: { enabled: true, playerEnabled: true, miniPlayerLayout: "lyrics" } });
+  await lyricsStub(page, { ok: false, reason: "network" });
+  await load(page, 1);
+  await page.click(BAR_MINI);
+  await miniOpen(page);
+  const retry = () => inMini(page, (root) => root.querySelector(".l-retry")?.getClientRects().length > 0);
+  await untilMini(page, (root) => root.querySelector(".l-empty").textContent === "Lyrics couldn't be loaded");
+  assert.equal(await retry(), true);
+  await lyricsStub(page, { ok: true, synced: LRC, plain: null, instrumental: false });
+  await inMini(page, (root) => root.querySelector(".l-retry").click());
+  await untilMini(page, (root) => root.querySelector(".l-line.now").textContent === "Line 0");
+  assert.equal(await retry(), false);
+  noErrors(errors);
+});
+
+test("a lyrics file opened in the player shows at once in the mini player beside it", async (t) => {
+  const { page, errors } = await openMini(t, { settings: { enabled: true, playerEnabled: true, miniPlayerLayout: "lyrics" } }, 1);
+  await untilMini(page, (root) => root.querySelector(".l-empty").textContent === "No timed lyrics for this track");
+  await clickLauncher(page);
+  await clickToggle(page, ".lyrics-toggle");
+  await until(page, (root) => !root.querySelector(".lyrics-open").hidden);
+  await chooseLyrics(page, "mine.lrc", "[00:00.00] Mine", ".lyrics-open");
+  await untilMini(page, (root) => root.querySelector(".l-line.now").textContent === "Mine");
   noErrors(errors);
 });
 
