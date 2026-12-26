@@ -3847,6 +3847,45 @@ test("Space plays and pauses on a button whose clicked menu or panel was walked 
   noErrors(errors);
 });
 
+test("Space and Enter wait for a queue row that is still to be drawn, and leave the old one alone", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 60);
+  await until(page, settled);
+  // SoundCloud draws the rows it is scrolled to only when let, as on a busy page.
+  await page.evaluate(() => {
+    const held = [];
+    window.addEventListener("scroll", (event) => {
+      if (event.isTrusted) {
+        event.stopImmediatePropagation();
+        held.push(event.target);
+      }
+    }, true);
+    window.__draw = () => held.splice(0).forEach((target) => target.dispatchEvent(new Event("scroll")));
+  });
+  // The last drawn row, reached by keyboard.
+  const last = await inPlayer(page, (root) => Math.max(...[...root.querySelectorAll(".queue-row")].map((r) => Number(r.getAttribute("aria-posinset")))));
+  await page.keyboard.press("Tab");
+  await inPlayer(page, (root, _h, n) => root.querySelector(`.queue-row[aria-posinset="${n}"] button`).focus(), last);
+  await inPlayer(page, (root) => root.activeElement.addEventListener("click", () => (window.__old = (window.__old || 0) + 1)));
+  const before = (await counts(page)).toggle;
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(100);
+  assert.equal(await inPlayer(page, (root) => root.activeElement.closest(".queue-row").getAttribute("aria-posinset")), String(last), "the next row is not drawn yet");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.__old ?? 0), 0, "the row left behind is not pressed");
+  assert.equal((await counts(page)).toggle, before, "and the music is not paused");
+  await page.evaluate(() => window.__draw());
+  await until(page, (root, n) => root.activeElement?.closest(".queue-row")?.getAttribute("aria-posinset") === String(n), last + 1);
+  await inPlayer(page, (root) => root.activeElement.addEventListener("click", () => (window.__new = (window.__new || 0) + 1)));
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => window.__new), 2, "once drawn, the row is pressed by both");
+  assert.equal(await page.evaluate(() => window.__old ?? 0), 0);
+  noErrors(errors);
+});
+
 test("a dismissed file dialog leaves the player closing on a fullscreen exit as before", async (t) => {
   const { page, errors } = await setup(t);
   await load(page, 0);

@@ -969,6 +969,11 @@
       }
     });
     spacer.addEventListener("keydown", (event) => {
+      if (pendingFocus != null && (event.key === " " || event.key === "Enter")) {
+        // Meant for a row that is still to be drawn, not for the one left behind.
+        event.preventDefault();
+        return;
+      }
       const part = event.target.closest(".queue-more") ? "more" : "play";
       const moves = {
         ArrowDown: focusIndex + 1,
