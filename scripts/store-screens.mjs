@@ -129,6 +129,67 @@ await player("08-player-controls", {
   await frame.screenshot({ path: file("04-control-panel") });
 }
 
+// The mini player's three layouts, each taken from its own window and set on one sheet.
+{
+  const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 2 });
+  const art = await cover("#1c1440", "#a3324f");
+  const { page, errors } = await openFixture(context, { origin, art: new Map([["fixtureA", art]]), settings: { enabled: true } });
+  await page.evaluate(
+    ([track, synced]) => {
+      window.__stub.lyricsResponse = { ok: true, synced, plain: null, instrumental: false };
+      Object.assign(window.sim.tracks[1], track);
+      window.sim.load(1);
+    },
+    [{ title: "Last Light over the Dunes", artist: "Mira Sol", duration: 268 }, LYRICS]
+  );
+  await page.waitForFunction(() => !document.querySelector("[data-scx-mini-launcher]").disabled);
+  await page.click("[data-scx-mini-launcher]");
+  let mini = null;
+  for (let i = 0; i < 60 && !mini; i += 1) {
+    for (const candidate of context.pages()) {
+      if (await candidate.evaluate(() => Boolean(document.querySelector("[data-scx-mini]"))).catch(() => false)) mini = candidate;
+    }
+    if (!mini) await page.waitForTimeout(50);
+  }
+  if (!mini) throw new Error("09-mini-player: the mini window did not open");
+  await mini.addStyleTag({ content: "[data-scx-mini] { font-family: Inter, sans-serif; }" });
+  await page.evaluate(() => {
+    window.sim.elapsed = 100;
+    window.sim.sync();
+  });
+  const shots = {};
+  for (const [layout, width, height, pointer] of [["minimal", 400, 72, true], ["artwork", 320, 320, true], ["lyrics", 384, 232, false]]) {
+    await page.evaluate(async (l) => window.__stub.externalSet("sync", { scxSettings: { ...(await ScxSettings.getSettings()), miniPlayerLayout: l } }), layout);
+    await mini.waitForFunction((l) => document.querySelector("[data-scx-mini]").shadowRoot.querySelector(".mini").dataset.layout === l, layout);
+    // This browser never finishes a picture in the mini window, so it gets the cover directly.
+    await mini.evaluate(
+      ([w, h, data]) => {
+        const host = document.querySelector("[data-scx-mini]");
+        Object.assign(host.style, { right: "auto", bottom: "auto", width: `${w}px`, height: `${h}px` });
+        const img = host.shadowRoot.querySelector("img.s-cover, img.a-cover, img.l-cover");
+        if (!img.src.startsWith("data:")) img.src = data;
+      },
+      [width, height, `data:image/png;base64,${art.toString("base64")}`]
+    );
+    await mini.mouse.move(pointer ? width * 0.7 : width + 300, pointer ? height * 0.3 : height + 300);
+    await mini.waitForTimeout(700);
+    shots[layout] = (await mini.screenshot({ clip: { x: 0, y: 0, width, height } })).toString("base64");
+  }
+  if (errors.length) throw new Error(`09-mini-player: ${errors}`);
+  await context.close();
+  const K = 1.4;
+  const win = (layout, w, h) => `<figure style="width:${w * K}px"><div class="win"><div class="bar"><span>soundcloud.com</span><span>×</span></div><img src="data:image/png;base64,${shots[layout]}" style="width:${w * K}px;height:${h * K}px"></div></figure>`;
+  const frame = await browser.newPage({ viewport: SIZE });
+  await frame.setContent(`<style>body{margin:0;height:800px;display:flex;align-items:center;justify-content:center;gap:72px;font:13px Inter,system-ui,sans-serif;background:
+    radial-gradient(620px 420px at 28% 14%,rgb(120 70 200/34%),transparent),radial-gradient(760px 460px at 84% 88%,rgb(90 30 90/30%),transparent),#050308}
+    .col{display:flex;flex-direction:column;gap:56px}figure{margin:0}img{display:block}
+    .win{border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px rgb(255 255 255/14%),0 24px 70px rgb(0 0 0/70%)}
+    .bar{height:34px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:#2a2a2e;color:#c4c4ce}.bar span+span{font-size:18px}</style>
+    <div class="col">${win("minimal", 400, 72)}${win("lyrics", 384, 232)}</div>${win("artwork", 320, 320)}`);
+  await frame.waitForFunction(() => [...document.querySelectorAll("img")].every((img) => img.complete));
+  await frame.screenshot({ path: file("09-mini-player") });
+}
+
 await browser.close();
 server.close();
-console.log(`Wrote 3 screenshots to ${path.relative(ROOT, OUT)}/`);
+console.log(`Wrote 4 screenshots to ${path.relative(ROOT, OUT)}/`);
