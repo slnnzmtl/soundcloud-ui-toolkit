@@ -597,6 +597,13 @@ html:not(.scx-enabled) .scx-mini-launcher {
   display: none !important;
 }
 
+/* A narrow bar has room for one of the two; the player has a mini button too. */
+@media (max-width: 639px) {
+  html.scx-enabled.scx-player .scx-mini-launcher {
+    display: none !important;
+  }
+}
+
 /*
  * Player bar polish — html.scx-enabled.scx-enhanced-bar
  * Taller bar, larger hit areas, a readable timeline, clearer shuffle/repeat

@@ -212,8 +212,8 @@ sign-in), when the bottom bar disappears, or when the toolkit is switched off.
 
 A small window with the playing track that stays on top of other tabs and apps.
 Open it from the button left of the standalone player's in SoundCloud's bottom
-bar, or from the one at the top right of the standalone player, which closes to
-make place for it. The same button, or the window's own ×, closes it.
+bar (left out in windows under 640 px wide), or from the one at the top right of the
+standalone player, which closes to make place for it. The same button, or the window's own ×, closes it.
 
 The button in its corner goes through three layouts, and the choice is remembered:
 

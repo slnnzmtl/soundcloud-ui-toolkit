@@ -5356,6 +5356,20 @@ test("with reduced motion nothing in the mini player moves by itself", async (t)
   noErrors(errors);
 });
 
+test("in a narrow window the mini player's button leaves the bar to the player's", async (t) => {
+  const { page, errors } = await setup(t, { viewport: { width: 360, height: 800 } });
+  await load(page, 0);
+  assert.equal(await page.locator(BAR_MINI).isVisible(), false);
+  await clickLauncher(page);
+  await until(page, (root) => Boolean(root.querySelector(".mini-toggle").getClientRects().length));
+  const outside = await inPlayer(page, (root) => [...root.querySelectorAll(".top button")].filter((b) => b.getClientRects().length && (b.getBoundingClientRect().right > 360 || b.getBoundingClientRect().left < 0)).length);
+  assert.equal(outside, 0);
+  await setSettings(page, { playerEnabled: false });
+  await playerClosed(page);
+  await page.waitForFunction((s) => document.querySelector(s).getClientRects().length > 0, BAR_MINI);
+  noErrors(errors);
+});
+
 test("without Document Picture-in-Picture there are no mini player buttons", async (t) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   t.after(() => context.close());
