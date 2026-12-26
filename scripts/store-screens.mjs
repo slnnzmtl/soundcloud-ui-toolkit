@@ -1,7 +1,9 @@
-// The control panel and player screenshots of the store listing, taken from
-// the extension's own code with invented tracks and generated artwork.
-// Output: dist/store-screens/*.png (1280×800). Look at them, then copy them
-// over the ones in store/screenshots/. Needs the Inter font installed.
+// The control panel, player and mini player screenshots of the store listing, and
+// two close-ups for the product page, taken from the extension's own code with
+// invented tracks and generated artwork.
+// Output in dist/store-screens/. Look at them, then copy 0*.png (1280×800) over
+// the ones in store/screenshots/ and site-*.png over the ones in store/site/.
+// Needs the Inter font: installed, or its file given as INTER_FONT=<path>.
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, chromium, inPlayer, openFixture, openPopup, startServer } from "./fixtures/harness.mjs";
@@ -10,6 +12,10 @@ const OUT = path.join(ROOT, "dist", "store-screens");
 fs.mkdirSync(OUT, { recursive: true });
 const SIZE = { width: 1280, height: 800 };
 const file = (name) => path.join(OUT, `${name}.png`);
+
+const FONT = process.env.INTER_FONT
+  ? `@font-face { font-family: Inter; font-weight: 100 900; src: url(data:font/woff2;base64,${fs.readFileSync(process.env.INTER_FONT).toString("base64")}); }\n`
+  : "";
 
 const { server, origin } = await startServer();
 const browser = await chromium.launch();
@@ -53,10 +59,10 @@ const SOUND = () => {
   });
 };
 
-async function player(name, { track, art, settings, lyrics, run }) {
-  const context = await browser.newContext({ viewport: SIZE });
+async function player(name, { track, art, settings, lyrics, run, scale = 1, clip }) {
+  const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: scale });
   const { page, errors } = await openFixture(context, { origin, art: new Map([["fixtureA", art]]), settings: { enabled: true, ...settings } });
-  await page.addStyleTag({ content: "body { font-family: Inter, sans-serif; }" }); // SoundCloud's own font
+  await page.addStyleTag({ content: `${FONT}body { font-family: Inter, sans-serif; }` }); // SoundCloud's own font
   await page.evaluate(SOUND);
   await page.evaluate(
     ([track, synced]) => {
@@ -74,7 +80,7 @@ async function player(name, { track, art, settings, lyrics, run }) {
     window.sim.sync();
   }, track.at);
   await run(page);
-  await page.screenshot({ path: file(name) });
+  await page.screenshot({ path: file(name), clip });
   if (errors.length) throw new Error(`${name}: ${errors}`);
   await context.close();
 }
@@ -95,18 +101,29 @@ await player("07-player", {
   },
 });
 
-await player("08-player-controls", {
+const controls = {
   track: { title: "Last Light over the Dunes", artist: "Mira Sol", duration: 268, at: 100 },
   art: await cover("#1c1440", "#a3324f"),
   settings: { playerColors: "cover", playerBackground: "glow", playerMotion: "still", playerLyrics: true, playerScale: 120 },
   lyrics: LYRICS,
   async run(page) {
+    // One line back and on again: the list follows a line that changes, and puts it second from the top.
+    for (const at of [94, 100]) {
+      await page.evaluate((t) => {
+        window.sim.elapsed = t;
+        window.sim.sync();
+      }, at);
+      await page.waitForTimeout(500);
+    }
     await inPlayer(page, (root) => root.querySelector(".btn.sleep").blur());
     const box = await inPlayer(page, (root) => root.querySelector(".cover").getBoundingClientRect().toJSON());
     await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.18);
     await page.waitForTimeout(1800);
+    await page.waitForFunction(() => document.getElementById("scx-player-host").shadowRoot.querySelector(".lyrics-lines").scrollTop > 35);
   },
-});
+};
+await player("08-player-controls", controls);
+await player("site-lyrics", { ...controls, scale: 2.5, clip: { x: 400, y: 396, width: 480, height: 300 } });
 
 {
   const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 2 });
@@ -117,6 +134,7 @@ await player("08-player-controls", {
     preset("c_03", "Mint", "#0c1512", "#15231e", "#e9f5ef", "#5ad1a4"),
   ];
   const { page, errors } = await openPopup(context, { origin, settings: { enabled: true, theme: "c_01", customPresets } });
+  if (FONT) await page.addStyleTag({ content: FONT });
   await page.waitForTimeout(600);
   const shot = (await page.screenshot()).toString("base64");
   if (errors.length) throw new Error(`04-control-panel: ${errors}`);
@@ -131,7 +149,7 @@ await player("08-player-controls", {
 
 // The mini player's three layouts, each taken from its own window and set on one sheet.
 {
-  const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 2 });
+  const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 3 });
   const art = await cover("#1c1440", "#a3324f");
   const { page, errors } = await openFixture(context, { origin, art: new Map([["fixtureA", art]]), settings: { enabled: true } });
   await page.evaluate(
@@ -152,7 +170,7 @@ await player("08-player-controls", {
     if (!mini) await page.waitForTimeout(50);
   }
   if (!mini) throw new Error("09-mini-player: the mini window did not open");
-  await mini.addStyleTag({ content: "[data-scx-mini] { font-family: Inter, sans-serif; }" });
+  await mini.addStyleTag({ content: `${FONT}[data-scx-mini] { font-family: Inter, sans-serif; }` });
   await page.evaluate(() => {
     window.sim.elapsed = 100;
     window.sim.sync();
@@ -180,7 +198,7 @@ await player("08-player-controls", {
   const K = 1.4;
   const win = (layout, w, h) => `<figure style="width:${w * K}px"><div class="win"><div class="bar"><span>soundcloud.com</span><span>×</span></div><img src="data:image/png;base64,${shots[layout]}" style="width:${w * K}px;height:${h * K}px"></div></figure>`;
   const frame = await browser.newPage({ viewport: SIZE });
-  await frame.setContent(`<style>body{margin:0;height:800px;display:flex;align-items:center;justify-content:center;gap:72px;font:13px Inter,system-ui,sans-serif;background:
+  await frame.setContent(`<style>${FONT}body{margin:0;height:800px;display:flex;align-items:center;justify-content:center;gap:72px;font:13px Inter,system-ui,sans-serif;background:
     radial-gradient(620px 420px at 28% 14%,rgb(120 70 200/34%),transparent),radial-gradient(760px 460px at 84% 88%,rgb(90 30 90/30%),transparent),#050308}
     .col{display:flex;flex-direction:column;gap:56px}figure{margin:0}img{display:block}
     .win{border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px rgb(255 255 255/14%),0 24px 70px rgb(0 0 0/70%)}
@@ -188,8 +206,15 @@ await player("08-player-controls", {
     <div class="col">${win("minimal", 400, 72)}${win("lyrics", 384, 232)}</div>${win("artwork", 320, 320)}`);
   await frame.waitForFunction(() => [...document.querySelectorAll("img")].every((img) => img.complete));
   await frame.screenshot({ path: file("09-mini-player") });
+
+  const row = await browser.newPage({ viewport: { width: 400, height: 98 }, deviceScaleFactor: 3 });
+  await row.setContent(`<style>${FONT}body{margin:0;font:11px Inter,system-ui,sans-serif}img{display:block;width:400px;height:72px}
+    .win{border-radius:10px;overflow:hidden}.bar{height:26px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;padding:0 10px;background:#2a2a2e;color:#c4c4ce}.bar span+span{font-size:15px}</style>
+    <div class="win"><div class="bar"><span>soundcloud.com</span><span>×</span></div><img src="data:image/png;base64,${shots.minimal}"></div>`);
+  await row.waitForFunction(() => document.querySelector("img").complete);
+  await row.screenshot({ path: file("site-mini-row"), omitBackground: true });
 }
 
 await browser.close();
 server.close();
-console.log(`Wrote 4 screenshots to ${path.relative(ROOT, OUT)}/`);
+console.log(`Wrote 6 pictures to ${path.relative(ROOT, OUT)}/`);

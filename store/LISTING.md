@@ -203,7 +203,11 @@ Source: the “SoundCloud UI Toolkit promo tiles” design canvas (https://claud
 | 7 | [`store/screenshots/09-mini-player.png`](screenshots/09-mini-player.png) | Mini player — its three layouts: one row and the cover with the pointer over them, and Lyrics at rest |
 
 These are full-bleed 1280×800 PNGs ready for the dashboard. They are **not** included in the store zip (upload separately).
-The player, mini player and control panel shots use invented tracks and generated artwork. To make them again after a UI change: `node scripts/store-screens.mjs`, then copy `dist/store-screens/*.png` over them.
+The player, mini player and control panel shots use invented tracks and generated artwork. To make them again after a UI change: `node scripts/store-screens.mjs`, then copy `dist/store-screens/0*.png` over them.
+
+### Product page pictures
+
+`store/site/site-mini-row.png` and `store/site/site-lyrics.png` are close-ups for the product page on the website, made by the same script (`dist/store-screens/site-*.png`). They are not store screenshots.
 
 ### Promo pack
 
