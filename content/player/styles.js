@@ -1292,7 +1292,6 @@ button:disabled { opacity: .36; cursor: default; }
   .s-ctl { position: static; opacity: 1; align-self: center; margin: 0 6px 3px 0; }
   .s-ctl .m-time { display: block; }
 }
-}
 
 /* ---- Artwork: the cover fills the window; the title stays, controls come on glass ---- */
 .mini[data-layout="artwork"] { --ink: #ffffff; --muted: rgb(255 255 255 / 88%); --paper: #0a0a0c; --faint: rgb(255 255 255 / 24%); --focus: #ffffff; background: var(--raised); }

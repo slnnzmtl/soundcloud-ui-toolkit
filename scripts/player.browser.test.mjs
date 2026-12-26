@@ -5648,6 +5648,10 @@ test("the mini player wears the theme and font and follows their changes", async
   await untilMini(page, (root) => root.host.style.getPropertyValue("--scx-background") === "#111111");
   await page.evaluate(() => document.body.classList.add("theme-light"));
   await untilMini(page, (root) => root.host.style.getPropertyValue("--scx-background") === "#f2f2f2");
+  // Over the cover, Artwork is white on dark whatever the theme.
+  await setSettings(page, { miniPlayerLayout: "artwork" });
+  await untilMini(page, (root) => root.querySelector(".mini").dataset.layout === "artwork");
+  assert.deepEqual(await inMini(page, (root, pip) => [".m-title", ".play"].map((s) => pip.getComputedStyle(root.querySelector(s)).color)), ["rgb(255, 255, 255)", "rgb(10, 10, 12)"]);
   noErrors(errors);
 });
 
