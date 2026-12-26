@@ -1668,7 +1668,7 @@
       // the player instead, and Space (with Shift or the like, on any button)
       // presses a button only after this: its click comes by above.
       on(view, "keyup", (event) => {
-        if (event.key !== "Escape" && !(event.key === " " && (!isPlainSpace(event) || ui.ownsSpace()))) {
+        if (event.key !== "Escape" && !(isSpaceKey(event) && spaceOwnerAt(event) === "control")) {
           returnToFullscreen();
         }
       }, true);
@@ -1693,30 +1693,54 @@
         close("escape");
       }
 
-      function isPlainSpace(event) {
-        return (
-          (event.key === " " || event.code === "Space") &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.altKey &&
-          !event.shiftKey
-        );
+      const isSpaceKey = (event) => event.key === " " || event.code === "Space";
+      /** Space, alone or with Shift: play and pause, unless a control owns it. */
+      function isSpace(event) {
+        return isSpaceKey(event) && !event.ctrlKey && !event.metaKey && !event.altKey;
       }
+
+      /**
+       * Whose a Space press is: the player's (play and pause), a control's (the
+       * browser presses it) or nobody's. Settled as the key goes down and kept
+       * for its release: by then a modifier may be gone or the focus elsewhere.
+       */
+      let spaceOwner = null;
+      function spaceOwnerNow(event) {
+        const modified = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey;
+        if (isSpace(event) && !ui.ownsSpace(event.shiftKey)) {
+          return "player";
+        }
+        return ui.ownsSpace(modified) ? "control" : "none";
+      }
+      /** The release of Space: its press's owner, or as it comes if that press never got here. */
+      function spaceOwnerAt(event) {
+        return spaceOwner || spaceOwnerNow(event);
+      }
+      // A press the window lost, as to a file dialog, has no release to wait for.
+      on(view, "blur", (event) => {
+        if (event.target === view) {
+          spaceOwner = null;
+        }
+      });
 
       function onHostKey(event) {
         // Every keystroke inside the player stops here: SoundCloud's own
         // document/window shortcuts never see it.
         event.stopPropagation();
         if (event.type !== "keydown") {
-          if (event.type === "keyup" && isPlainSpace(event)) {
-            if (!ui.ownsSpace()) {
+          if (event.type === "keyup" && isSpaceKey(event)) {
+            if (spaceOwnerAt(event) === "player") {
               event.preventDefault();
             }
+            spaceOwner = null;
           }
           return;
         }
         if (event.isComposing || event.keyCode === 229) {
           return;
+        }
+        if (isSpaceKey(event) && !(event.repeat && spaceOwner)) {
+          spaceOwner = spaceOwnerNow(event);
         }
         ui.noteKeyboard();
         if (event.key === "Tab") {
@@ -1727,8 +1751,8 @@
           handleEscape(event);
           return;
         }
-        if (isPlainSpace(event)) {
-          if (ui.ownsSpace()) {
+        if (isSpace(event)) {
+          if (spaceOwner !== "player") {
             return; // native activation (button, radio, checkbox) handles it
           }
           event.preventDefault();
@@ -1749,17 +1773,23 @@
         }
         event.stopImmediatePropagation();
         if (event.type !== "keydown") {
-          if (isPlainSpace(event)) {
-            event.preventDefault();
+          if (isSpaceKey(event)) {
+            if (spaceOwnerAt(event) === "player") {
+              event.preventDefault();
+            }
+            spaceOwner = null;
           }
           return;
+        }
+        if (isSpaceKey(event) && !(event.repeat && spaceOwner)) {
+          spaceOwner = spaceOwnerNow(event);
         }
         if (event.key === "Escape") {
           handleEscape(event);
         } else if (event.key === "Tab") {
           event.preventDefault();
           ui.focusInitial();
-        } else if (isPlainSpace(event)) {
+        } else if (isSpace(event)) {
           event.preventDefault();
           if (!event.repeat && !event.isComposing) {
             dispatch("toggle");

@@ -3787,6 +3787,298 @@ test("Space presses a queue row reached by keyboard that had to be drawn first",
   noErrors(errors);
 });
 
+test("Space plays and pauses on a button whose clicked menu or panel was walked by keyboard", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 12);
+  await until(page, settled);
+  const expanded = (sel) => inPlayer(page, (root, _h, s) => root.querySelector(s).getAttribute("aria-expanded"), sel);
+  const toggles = async () => (await counts(page)).toggle;
+  let before = await toggles();
+  // The sleep timer menu, opened with the mouse: its arrows do not make the button the keyboard's.
+  await clickToggle(page, ".btn.sleep");
+  assert.equal(await expanded(".btn.sleep"), "true");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await until(page, (root) => root.activeElement?.classList.contains("sleep"));
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(100);
+  assert.equal(await expanded(".btn.sleep"), "false", "the sleep menu stays closed");
+  assert.equal((await toggles()) - before, 1, "and the music is paused");
+  // A track's menu.
+  before = await toggles();
+  await openRowMenu(page, "Queued track 3");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await until(page, (root) => root.activeElement?.classList.contains("queue-more"));
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(100);
+  assert.equal(await inPlayer(page, (root) => root.querySelector('.queue-more[aria-expanded="true"]')), null, "the track menu stays closed");
+  assert.equal((await toggles()) - before, 1);
+  // The Visuals panel.
+  before = await toggles();
+  await openVisualsPanel(page);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await until(page, (root) => root.activeElement?.getAttribute("aria-controls") === "scx-visuals");
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(100);
+  assert.equal(await expanded('[aria-controls="scx-visuals"]'), "false", "the Visuals panel stays closed");
+  assert.equal((await toggles()) - before, 1);
+  // Reached by keyboard, the button still opens its menu, also after the arrows in it.
+  before = await toggles();
+  await page.keyboard.press("Tab");
+  await inPlayer(page, (root) => root.querySelector(".btn.sleep").focus());
+  await page.keyboard.press("Space");
+  assert.equal(await expanded(".btn.sleep"), "true");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Space");
+  assert.equal(await expanded(".btn.sleep"), "true", "opened by keyboard, it opens again");
+  await page.keyboard.press("Escape");
+  await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').focus());
+  await page.keyboard.press("Space");
+  assert.equal(await expanded('[aria-controls="scx-visuals"]'), "true");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  assert.equal(await expanded('[aria-controls="scx-visuals"]'), "false");
+  await page.keyboard.press("Space");
+  assert.equal(await expanded('[aria-controls="scx-visuals"]'), "true", "and so does the panel");
+  assert.equal(await toggles(), before);
+  noErrors(errors);
+});
+
+test("Space and Enter wait for a queue row that is still to be drawn, and leave the old one alone", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 60);
+  await until(page, settled);
+  // SoundCloud draws the rows it is scrolled to only when let, as on a busy page.
+  await page.evaluate(() => {
+    const held = [];
+    window.addEventListener("scroll", (event) => {
+      if (event.isTrusted) {
+        event.stopImmediatePropagation();
+        held.push(event.target);
+      }
+    }, true);
+    window.__draw = () => held.splice(0).forEach((target) => target.dispatchEvent(new Event("scroll")));
+  });
+  // The last drawn row, reached by keyboard.
+  const last = await inPlayer(page, (root) => Math.max(...[...root.querySelectorAll(".queue-row")].map((r) => Number(r.getAttribute("aria-posinset")))));
+  await page.keyboard.press("Tab");
+  await inPlayer(page, (root, _h, n) => root.querySelector(`.queue-row[aria-posinset="${n}"] button`).focus(), last);
+  await inPlayer(page, (root) => root.activeElement.addEventListener("click", () => (window.__old = (window.__old || 0) + 1)));
+  const before = (await counts(page)).toggle;
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(100);
+  assert.equal(await inPlayer(page, (root) => root.activeElement.closest(".queue-row").getAttribute("aria-posinset")), String(last), "the next row is not drawn yet");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.__old ?? 0), 0, "the row left behind is not pressed");
+  assert.equal((await counts(page)).toggle, before, "and the music is not paused");
+  await page.evaluate(() => window.__draw());
+  await until(page, (root, n) => root.activeElement?.closest(".queue-row")?.getAttribute("aria-posinset") === String(n), last + 1);
+  await inPlayer(page, (root) => root.activeElement.addEventListener("click", () => (window.__new = (window.__new || 0) + 1)));
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => window.__new), 2, "once drawn, the row is pressed by both");
+  assert.equal(await page.evaluate(() => window.__old ?? 0), 0);
+  noErrors(errors);
+});
+
+test("a queue row the listener moved on to takes Space and Enter, and keeps the focus", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 60);
+  await until(page, settled);
+  await page.evaluate(() => {
+    window.__inView = (root) => {
+      const list = root.querySelector(".queue-list").getBoundingClientRect();
+      return [...root.querySelectorAll(".queue-row")]
+        .filter((row) => row.getBoundingClientRect().top > list.top + 10 && row.getBoundingClientRect().bottom < list.bottom - 10)
+        .map((row) => Number(row.getAttribute("aria-posinset")))
+        .sort((a, b) => a - b);
+    };
+  });
+  const menuOpen = () => inPlayer(page, (root) => root.querySelector('.queue-more[aria-expanded="true"]') !== null);
+  const focusedRow = () => inPlayer(page, (root) => root.activeElement?.closest(".queue-row")?.getAttribute("aria-posinset") ?? null);
+  const onRow = (n) => until(page, (root, at) => root.activeElement?.closest(".queue-row")?.getAttribute("aria-posinset") === String(at), n);
+  const clickMore = async (n) => {
+    const row = page.locator(`.queue-row[aria-posinset="${n}"]`);
+    await row.hover({ timeout: 4000 });
+    await row.locator(".queue-more").click({ timeout: 4000 });
+    await until(page, (root) => root.querySelector('.queue-more[aria-expanded="true"]'));
+    await page.keyboard.press("Escape");
+    await onRow(n);
+  };
+  // The focused row scrolls out of what SoundCloud draws: the player waits to put the focus back at its place.
+  await clickMore(2);
+  const box = await page.locator(".queue-list").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 2400);
+  await until(page, (root) => !root.querySelector('.queue-row[aria-posinset="2"]') && root.activeElement === root.querySelector(".player"));
+  await until(page, (root) => window.__inView(root).length > 1);
+  // The listener goes on to a row in view instead.
+  const shown = (await inPlayer(page, (root) => window.__inView(root)))[1];
+  await clickMore(shown);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  assert.equal(await menuOpen(), true, "Enter opens its menu");
+  await page.keyboard.press("Escape");
+  await onRow(shown);
+
+  // The same after a move by keyboard to a row still to be drawn, and a click on another row meanwhile.
+  await page.evaluate(() => {
+    const held = [];
+    window.addEventListener("scroll", (event) => {
+      if (event.isTrusted) {
+        event.stopImmediatePropagation();
+        held.push(event.target);
+      }
+    }, true);
+    window.__draw = () => held.splice(0).forEach((target) => target.dispatchEvent(new Event("scroll")));
+  });
+  const last = await inPlayer(page, (root) => Math.max(...[...root.querySelectorAll(".queue-row")].map((r) => Number(r.getAttribute("aria-posinset")))));
+  await inPlayer(page, (root, _h, n) => root.querySelector(`.queue-row[aria-posinset="${n}"] button`).focus({ preventScroll: true }), last);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(100);
+  assert.equal(await focusedRow(), String(last), "the next row is not drawn yet");
+  const other = (await inPlayer(page, (root) => window.__inView(root)))[0];
+  assert.ok(other && other !== last, `a row in view: ${other}`);
+  await clickMore(other);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  assert.equal(await menuOpen(), true, "Enter opens the menu of the row clicked meanwhile");
+  await page.keyboard.press("Escape");
+  await onRow(other);
+  await page.evaluate(() => window.__draw());
+  await page.waitForTimeout(400);
+  assert.equal(await focusedRow(), String(other), "and the row drawn late does not take the focus");
+  noErrors(errors);
+});
+
+test("Shift+Space plays and pauses where no button has the focus", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.mouse.click(720, 860); // empty space: the focus is the player's
+  assert.equal(await inPlayer(page, (root) => root.activeElement === root.querySelector(".player")), true);
+  await page.keyboard.press("Shift+Space");
+  await page.waitForFunction(() => window.sim.counts.toggle === 1);
+  // Space means nothing to a slider, with Shift or without.
+  await page.keyboard.press("Tab");
+  await inPlayer(page, (root) => root.querySelector('[role="slider"]').focus());
+  await page.keyboard.press("Shift+Space");
+  await page.waitForFunction(() => window.sim.counts.toggle === 2);
+  // With the focus lost to the page.
+  await inPlayer(page, (root) => root.activeElement.blur());
+  await page.keyboard.press("Shift+Space");
+  await page.waitForFunction(() => window.sim.counts.toggle === 3);
+  assert.equal((await counts(page)).hotkey, 0, "SoundCloud's own shortcut never sees it");
+  // The browser presses a focused button with Shift+Space, however it got the focus: that is left to it.
+  await clickInPlayer(page, '[aria-label="Next track"]');
+  await page.keyboard.press("Shift+Space");
+  await page.waitForTimeout(100);
+  assert.deepEqual([(await counts(page)).next, (await counts(page)).toggle], [2, 3]);
+  noErrors(errors);
+});
+
+test("waiting to return to fullscreen, Shift+Space with no button focused brings it back", async (t) => {
+  const { page, errors, allow } = await afterFileDialog(t, { playerLyrics: true });
+  await inPlayer(page, (root) => root.querySelector(".player").focus());
+  await allow();
+  // Shift stays down: its own release would count as a key press too.
+  await page.keyboard.down("Shift");
+  await page.keyboard.press("Space");
+  await backInFullscreen(page);
+  await page.keyboard.up("Shift");
+  noErrors(errors);
+});
+
+test("who a Space press belongs to is settled when it goes down", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.evaluate(() => {
+    window.__ups = [];
+    document.getElementById("scx-player-host").addEventListener("keyup", (event) => event.key === " " && window.__ups.push(event.defaultPrevented));
+  });
+  const lastUp = () => page.evaluate(() => window.__ups.at(-1));
+  // Shift let go first, on a clicked button: the browser's press of it still happens.
+  await clickInPlayer(page, ".queue-toggle");
+  await inPlayer(page, (root) => root.querySelector(".queue-toggle").addEventListener("click", () => (window.__presses = (window.__presses || 0) + 1)));
+  const before = await counts(page);
+  const pressed = async () => [await page.evaluate(() => window.__presses || 0), (await counts(page)).toggle - before.toggle];
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Shift");
+  await page.keyboard.up("Space");
+  await page.waitForTimeout(100);
+  assert.deepEqual(await pressed(), [1, 0], "the button is pressed");
+  // Space alone on the same button plays and pauses, also with Shift added before its release.
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Shift");
+  await page.keyboard.up("Space");
+  await page.keyboard.up("Shift");
+  await page.waitForTimeout(100);
+  assert.deepEqual(await pressed(), [1, 1], "it plays or pauses, and presses nothing");
+  assert.equal(await lastUp(), true, "the release is the player's too ");
+  // The focus moves on while the key is down: the release still goes with its press.
+  await page.keyboard.press("Tab"); // by keyboard from here on
+  await inPlayer(page, (root) => root.querySelector(".player").focus());
+  await page.keyboard.down("Space");
+  await inPlayer(page, (root) => root.querySelector('.queue-toggle').focus());
+  await page.keyboard.up("Space");
+  await page.waitForTimeout(100);
+  assert.deepEqual(await pressed(), [1, 2]);
+  assert.equal(await lastUp(), true, "a press that played is not left to the button the focus went to");
+  await page.keyboard.down("Space");
+  await inPlayer(page, (root) => root.querySelector(".player").focus());
+  await page.keyboard.up("Space");
+  assert.equal(await lastUp(), false, "a press on a button is not taken from it on release");
+  // A release whose press never reached the player is judged as it comes, as before.
+  await page.keyboard.up("Space");
+  assert.equal(await lastUp(), true);
+  await inPlayer(page, (root) => root.querySelector('.queue-toggle').focus());
+  await page.keyboard.up("Space");
+  assert.equal(await lastUp(), false);
+  assert.equal((await counts(page)).hotkey, 0);
+  noErrors(errors);
+});
+
+test("waiting to return to fullscreen, a Space release goes by what its press did", async (t) => {
+  for (const act of [
+    // Space alone on a clicked button, Shift added before its release.
+    async (page) => {
+      await page.keyboard.down("Space");
+      await page.keyboard.down("Shift");
+      await page.keyboard.up("Space");
+    },
+    // A release whose press never reached the player.
+    async (page) => {
+      await inPlayer(page, (root) => root.querySelector(".player").focus());
+      await page.keyboard.up("Space");
+    },
+    // A press on a button that the window lost, as to a file dialog: the next release is not taken for its own.
+    async (page) => {
+      await page.keyboard.press("Tab");
+      await inPlayer(page, (root) => root.querySelector(".lyrics-toggle").focus());
+      await page.keyboard.down("Space");
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await inPlayer(page, (root) => root.querySelector(".player").focus());
+      await page.keyboard.up("Space");
+    },
+  ]) {
+    const { page, errors, allow } = await afterFileDialog(t, { playerLyrics: true });
+    await clickInPlayer(page, ".lyrics-toggle");
+    await page.waitForTimeout(300); // the click has had its try
+    await allow();
+    await page.waitForTimeout(300);
+    assert.equal(await isFullscreen(page), false);
+    await act(page);
+    await backInFullscreen(page);
+    await page.keyboard.up("Shift");
+    noErrors(errors);
+  }
+});
+
 test("a dismissed file dialog leaves the player closing on a fullscreen exit as before", async (t) => {
   const { page, errors } = await setup(t);
   await load(page, 0);

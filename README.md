@@ -159,7 +159,7 @@ that moment is about a second.
 
 | Key | In the player |
 | --- | ------------- |
-| Space | Play / pause (on a button or option reached by keyboard, or in an open menu, presses it) |
+| Space | Play / pause (on a button or option reached by keyboard, or in an open menu, presses it). Shift + Space does the same, and presses a focused button however it got the focus |
 | ← / → on the seek bar | Seek 5 s (with Shift: 1 s; PageUp / PageDown: 30 s; Home / End) — committed on key release |
 | ↑ / ↓ in the queue | Move between tracks (Home / End: first / last); in an open menu, between its items |
 | Alt + ↑ / ↓ in the queue | Move the focused track up or down |
