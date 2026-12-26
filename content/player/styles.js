@@ -1202,17 +1202,19 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* At rest the window shows the track. The controls come with the pointer, with
+   keyboard focus, or when paused. The cover, blurred, lies under the theme's colour. */
 .mini {
   --ink: var(--scx-text, #f2f2f2);
-  --muted: var(--scx-text-muted, #999999);
+  --muted: color-mix(in srgb, var(--ink) 74%, transparent);
   --paper: var(--scx-background, #111111);
   --raised: var(--scx-surface-raised, #222222);
   --accent: var(--scx-accent, #ff5500);
-  --faint: color-mix(in srgb, var(--ink) 16%, transparent);
+  --faint: color-mix(in srgb, var(--ink) 15%, transparent);
   --focus: var(--scx-focus, var(--accent));
-  --r: var(--scx-radius-small, 6px);
   position: absolute;
   inset: 0;
+  isolation: isolate;
   overflow: hidden;
   container: mini / size;
   background: var(--paper);
@@ -1224,7 +1226,12 @@ input[type="range"]:focus-visible { outline-offset: 1px; }
   user-select: none;
 }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; }
-button:disabled { opacity: .32; cursor: default; }
+button:disabled { opacity: .36; cursor: default; }
+
+/* The cover, blurred, under the theme's own background colour */
+.m-back { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+.m-back img { position: absolute; left: -25%; top: -25%; width: 150%; height: 150%; object-fit: cover; filter: blur(32px) saturate(1.5); }
+.m-back::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--paper) 76%, transparent); }
 
 /* Buttons */
 .m-btn { width: 36px; height: 36px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--ink); transition: background-color .15s ease, transform .15s ease; }
@@ -1235,18 +1242,18 @@ button:disabled { opacity: .32; cursor: default; }
 .m-btn.play { background: var(--ink); color: var(--paper); }
 .m-btn.play:hover:not(:disabled) { background: var(--ink); transform: scale(1.05); }
 .m-btn.like[aria-pressed="true"] { color: var(--accent); }
-.m-btn.quiet { color: var(--muted); }
-.m-btn.quiet:hover, .mini[data-layout="artwork"] .m-btn.quiet { color: var(--ink); }
+/* The layout button stands a little apart from the transport and draws the layout it switches to */
+:is(.s-ctl, .l-ctl) .m-btn.switch { margin-left: 4px; }
 
 /* Track text */
-.m-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .m-title, .m-artist { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.m-title { font-weight: 600; font-size: 13px; color: var(--ink); }
+.m-title { font-weight: 600; font-size: 14px; color: var(--ink); }
 .m-artist { font-size: 12px; color: var(--muted); }
-.m-cover { width: 48px; height: 48px; flex: none; border-radius: var(--r); object-fit: cover; background: var(--raised); display: flex; align-items: center; justify-content: center; color: var(--muted); }
-.m-cover svg { width: 45%; height: 45%; }
-.m-ctl { display: flex; align-items: center; gap: 2px; flex: none; }
 .m-time { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* Controls: hidden at rest; shown with the pointer, keyboard focus, or when paused */
+.m-ctl { opacity: 0; transition: opacity .15s ease; }
+.mini:is(:hover, :has(:focus-visible), [data-state="paused"]) .m-ctl { opacity: 1; }
 
 /* Progress: a line on the bottom edge, with a taller place to aim at */
 .m-progress { touch-action: none; position: absolute; left: 0; right: 0; bottom: 0; height: 12px; display: flex; align-items: flex-end; cursor: pointer; z-index: 2; }
@@ -1254,67 +1261,108 @@ button:disabled { opacity: .32; cursor: default; }
 .m-progress .fill { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: var(--accent); }
 .m-progress:hover .rail, .m-progress:focus-visible .rail { height: 6px; }
 
-/* ---- Minimal: one row ---- */
-.m-row { display: flex; align-items: center; gap: 10px; height: 100%; padding: 0 8px 3px 10px; }
-.m-row :is(.wide, .like) { display: none; }
-@container mini (min-width: 400px) {
-  .m-row .like { display: inline-flex; }
+/* ---- Minimal: the cover on the edge, then the track; controls over the end of the text ---- */
+.mini[data-layout="minimal"] { display: flex; align-items: stretch; }
+/* A square as tall as the window, but never more than a third of its width */
+.s-cover { flex: none; align-self: center; width: min(100cqh, 32cqw); height: min(100cqh, 32cqw); object-fit: cover; background: var(--raised); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.s-cover svg { width: 40%; height: 40%; }
+.s-text { --ctl: 202px; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 14px 3px; }
+.s-ctl { position: absolute; right: 6px; top: 0; bottom: 3px; display: flex; align-items: center; gap: 2px; }
+.s-ctl .m-time { display: none; margin-right: 8px; }
+.mini:is(:hover, :has(:focus-visible), [data-state="paused"]) .s-text {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--ctl) - 28px), transparent calc(100% - var(--ctl)));
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--ctl) - 28px), transparent calc(100% - var(--ctl)));
 }
-@container mini (min-width: 520px) {
-  .m-row .wide { display: inline-flex; }
-}
+.mini[data-layout="minimal"] .m-progress { left: min(100cqh, 32cqw); }
 @container mini (max-width: 330px) {
-  .m-row { gap: 8px; padding-left: 8px; padding-right: 4px; }
-  .m-row .roomy { display: none; }
+  .s-text { --ctl: 126px; padding-left: 10px; padding-right: 10px; }
+  .s-ctl :is(.like, .roomy) { display: none; }
 }
 @container mini (max-height: 64px) {
-  .m-row .m-cover { width: 36px; height: 36px; }
-  .m-row .m-btn { width: 32px; height: 32px; }
-  .m-row .m-artist { display: none; }
+  .s-text { --ctl: 182px; }
+  .s-ctl .m-btn { width: 32px; height: 32px; }
+  .s-text .m-artist { display: none; }
+}
+@container mini (max-height: 64px) and (max-width: 330px) {
+  .s-text { --ctl: 114px; }
+}
+/* With room to spare the controls stay, beside the text, and the time joins them */
+@container mini (min-width: 600px) {
+  .s-text { -webkit-mask-image: none !important; mask-image: none !important; }
+  .s-ctl { position: static; opacity: 1; align-self: center; margin: 0 6px 3px 0; }
+  .s-ctl .m-time { display: block; }
 }
 
-/* ---- Artwork: the cover fills the window; controls come with the pointer ---- */
-.mini[data-layout="artwork"] { --ink: #ffffff; --muted: rgb(255 255 255 / 80%); --paper: #0a0a0c; --faint: rgb(255 255 255 / 18%); --focus: #ffffff; background: var(--raised); }
+/* ---- Artwork: the cover fills the window; the title stays, controls come on glass ---- */
+.mini[data-layout="artwork"] { --ink: #ffffff; --muted: rgb(255 255 255 / 88%); --paper: #0a0a0c; --faint: rgb(255 255 255 / 24%); --focus: #ffffff; background: var(--raised); }
 .a-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .a-none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #1b1b1f; color: rgb(255 255 255 / 45%); }
 .a-none svg { width: 28%; height: 28%; max-width: 96px; transition: opacity .2s ease; }
-.mini:is(:hover, :has(:focus-visible), [data-state="paused"], [data-state="none"]) .a-none svg { opacity: 0; }
-.a-shade { position: absolute; inset: 0; background: linear-gradient(to top, rgb(0 0 0 / 82%), rgb(0 0 0 / 0) 58%), linear-gradient(to bottom, rgb(0 0 0 / 55%), rgb(0 0 0 / 0) 34%), rgb(0 0 0 / 18%); opacity: 0; transition: opacity .2s ease; }
-.a-ui { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 6px 16px; opacity: 0; transition: opacity .2s ease; }
-.a-top { display: flex; justify-content: flex-end; gap: 2px; }
-.a-mid { display: flex; align-items: center; justify-content: center; gap: 10px; }
-.a-mid .m-btn.play { width: 48px; height: 48px; }
-.a-mid .m-btn.play svg { width: 24px; height: 24px; }
-.a-bottom { padding: 0 6px; }
-.a-bottom .m-title { font-size: 14px; }
-.mini:is(:hover, :has(:focus-visible), [data-state="paused"], [data-state="none"]) :is(.a-shade, .a-ui) { opacity: 1; }
+.mini:is(:hover, :has(:focus-visible), [data-state="paused"]) .a-none svg { opacity: 0; }
+.a-shade { position: absolute; inset: 0; background: linear-gradient(to top, rgb(0 0 0 / 84%), rgb(0 0 0 / 62%) 22%, rgb(0 0 0 / 0) 56%); }
+.a-dim { position: absolute; inset: 0; background: rgb(0 0 0 / 28%); }
+.a-top { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.a-mid { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; gap: 12px; }
+:is(.a-top, .a-mid) .m-btn { background: rgb(12 12 14 / 46%); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); }
+:is(.a-top, .a-mid) .m-btn:hover:not(:disabled) { background: rgb(12 12 14 / 64%); }
+.a-top .m-btn { width: 34px; height: 34px; }
+.a-top .m-btn svg { width: 18px; height: 18px; }
+.a-mid .m-btn { width: 44px; height: 44px; }
+.a-mid .m-btn.play, .a-mid .m-btn.play:hover:not(:disabled) { width: 60px; height: 60px; background: #ffffff; color: #0a0a0c; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.a-mid .m-btn.play svg { width: 26px; height: 26px; }
+.a-cap { position: absolute; left: 14px; right: 14px; bottom: 15px; display: flex; flex-direction: column; gap: 1px; }
+.a-cap .m-title { font-size: 15px; }
 @container mini (max-height: 150px) {
-  .a-bottom { display: none; }
-  .a-ui { padding-bottom: 10px; }
+  :is(.a-cap, .a-shade) { display: none; }
+  .a-mid { justify-content: flex-start; gap: 6px; padding-left: 10px; }
+  .a-top { top: 50%; transform: translateY(-50%); }
+  .a-mid .m-btn { width: 36px; height: 36px; }
+  .a-mid .m-btn.play, .a-mid .m-btn.play:hover:not(:disabled) { width: 48px; height: 48px; }
+}
+@container mini (max-width: 219px) {
+  .a-mid { gap: 8px; }
+  .a-mid .m-btn:not(.play) { width: 36px; height: 36px; }
 }
 
-/* ---- Lyrics: the current line, large ---- */
+/* ---- Lyrics: the lines take the window; one quiet line says what is playing ---- */
 .mini[data-layout="lyrics"] { display: flex; flex-direction: column; }
-.l-head { flex: none; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 8px; }
-.l-head .m-cover { width: 32px; height: 32px; }
-.l-head .m-btn { width: 32px; height: 32px; }
-@container mini (max-width: 330px) {
-  .l-head .like { display: none; }
+.l-head { position: relative; flex: none; height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 12px 0; }
+.l-cover { width: 22px; height: 22px; flex: none; border-radius: 4px; object-fit: cover; background: var(--raised); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.l-cover svg { width: 60%; height: 60%; }
+.l-what { --ctl: 136px; flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+.l-what :is(.m-title, .m-artist) { display: inline; font-size: inherit; }
+.l-what .m-artist::before { content: "\\00B7"; margin: 0 .35em; }
+.l-ctl { position: absolute; right: 6px; top: 4px; height: 36px; display: flex; align-items: center; gap: 2px; }
+.l-ctl .m-btn { width: 32px; height: 32px; }
+.mini:is(:hover, :has(:focus-visible), [data-state="paused"]) .l-what {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--ctl) - 24px), transparent calc(100% - var(--ctl)));
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--ctl) - 24px), transparent calc(100% - var(--ctl)));
 }
-.l-lines { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 14px 16px; overflow: hidden; }
-.l-line { margin: 0; font-size: clamp(12px, 3.6cqw, 18px); line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.l-line.now { font-size: clamp(16px, 5.6cqw, 30px); font-weight: 700; line-height: 1.2; color: var(--ink); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@container mini (max-width: 330px) {
+  .l-what { --ctl: 102px; }
+  .l-ctl .like { display: none; }
+}
+.l-lines { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 18px 18px; overflow: hidden; }
+.l-line { margin: 0; font-size: clamp(12px, 3.8cqw, 18px); line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.l-line.now { font-size: clamp(18px, 6.6cqw, 34px); font-weight: 700; letter-spacing: -.01em; line-height: 1.15; color: var(--ink); white-space: normal; text-wrap: balance; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .l-empty { margin: 0; color: var(--muted); font-size: 13px; text-align: center; }
-.l-retry { align-self: center; padding: 6px 14px; border-radius: 999px; background: var(--faint); font-size: 13px; font-weight: 600; }
+.l-retry { align-self: center; height: 32px; padding: 0 14px; border-radius: 16px; background: var(--faint); font-size: 13px; font-weight: 600; }
 .l-retry:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.l-retry:hover { background: color-mix(in srgb, var(--ink) 24%, transparent); }
 @container mini (max-height: 170px) {
   .l-line:not(.now) { display: none; }
+}
+@container mini (max-height: 110px) {
+  .l-head { height: 32px; padding-top: 0; }
+  .l-ctl { top: 0; height: 32px; }
+  .l-lines { padding-bottom: 10px; }
 }
 
 @media (forced-colors: active) {
   .m-btn.play { border: 1px solid ButtonText; }
   .m-progress .rail { background: GrayText; forced-color-adjust: none; }
   .m-progress .fill { background: Highlight; }
+  .m-back { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -62,16 +62,19 @@
 
     // One set of controls; a layout only decides where they stand.
     const cover = el(doc, "img", { alt: "", hidden: true, draggable: "false" });
+    /** The same picture, blurred by the stylesheet, behind Minimal and Lyrics. */
+    const backArt = el(doc, "img", { alt: "", draggable: "false" });
+    const back = el(doc, "div", { className: "m-back", "aria-hidden": "true", hidden: true }, [backArt]);
     const noCover = el(doc, "span", { "aria-hidden": "true" }, [icon(doc, "note")]);
     const title = el(doc, "span", { className: "m-title" });
     const artist = el(doc, "span", { className: "m-artist" });
     const text = el(doc, "span", {}, [title, artist]);
-    const time = el(doc, "span", { className: "m-time wide" });
+    const time = el(doc, "span", { className: "m-time" });
     const like = button("heart", "Like", "like");
     const prev = button("prev", "Previous track", "roomy");
     const play = button("play", "Play", "play");
     const next = button("next", "Next track", "");
-    const change = button("layout", "Layout", "quiet roomy");
+    const change = button("layout", "Layout", "switch");
     const fill = el(doc, "span", { className: "fill" });
     const progress = el(doc, "div", { className: "m-progress", role: "slider", "aria-label": "Seek", "aria-valuemin": "0" }, [
       el(doc, "span", { className: "rail" }, [fill]),
@@ -89,17 +92,27 @@
 
     const box = (className, children) => el(doc, "div", { className }, children);
     const LAYOUTS = {
-      minimal: () => [box("m-row", [cover, noCover, text, time, box("m-ctl", [like, prev, play, next, change])])],
+      minimal: () => [back, cover, noCover, text, box("s-ctl m-ctl", [time, like, prev, play, next, change])],
       artwork: () => [
         cover,
         noCover,
         el(doc, "div", { className: "a-shade", "aria-hidden": "true" }),
-        box("a-ui", [box("a-top", [like, change]), box("a-mid", [prev, play, next]), text]),
+        el(doc, "div", { className: "a-dim m-ctl", "aria-hidden": "true" }),
+        text,
+        box("a-top m-ctl", [like, change]),
+        box("a-mid m-ctl", [prev, play, next]),
       ],
       lyrics: () => [
-        box("l-head", [cover, noCover, text, box("m-ctl", [like, play, next, change])]),
+        back,
+        box("l-head", [cover, noCover, text, box("l-ctl m-ctl", [like, play, next, change])]),
         box("l-lines", [before, now, after, message, retry]),
       ],
+    };
+    /** What the cover, its stand-in and the track text are called in each layout. */
+    const NAMES = {
+      minimal: { cover: "s-cover", text: "s-text" },
+      artwork: { cover: "a-cover", none: "a-none", text: "a-cap" },
+      lyrics: { cover: "l-cover", text: "l-what" },
     };
 
     function setLayout(id) {
@@ -109,12 +122,14 @@
       const focused = root.activeElement;
       layout = id;
       mini.dataset.layout = id;
-      const art = id === "artwork";
-      cover.className = art ? "a-cover" : "m-cover";
-      noCover.className = art ? "a-none" : "m-cover";
-      text.className = art ? "a-bottom" : "m-text";
+      const names = NAMES[id];
+      cover.className = names.cover;
+      noCover.className = names.none || names.cover;
+      text.className = names.text;
       mini.replaceChildren(...LAYOUTS[id](), progress);
       const following = layouts[(layouts.indexOf(id) + 1) % layouts.length];
+      // The button draws the layout it switches to.
+      setIcon(change, `layout-${following}`);
       setLabel(change, `Layout: ${labels[id]}. Switch to ${labels[following]}`);
       // Moving a node drops its focus.
       if (focused && focused.isConnected) {
@@ -136,6 +151,8 @@
           cover.hidden = true;
           cover.removeAttribute("src");
           noCover.hidden = false;
+          back.hidden = true;
+          backArt.removeAttribute("src");
           return;
         }
         cover.src = url;
@@ -143,9 +160,11 @@
       cover.onload = () => {
         cover.hidden = false;
         noCover.hidden = true;
+        backArt.src = cover.src;
+        back.hidden = false;
       };
       cover.onerror = attempt;
-      cover.referrerPolicy = "origin";
+      cover.referrerPolicy = backArt.referrerPolicy = "origin";
       attempt();
     }
 

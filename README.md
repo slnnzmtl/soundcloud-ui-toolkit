@@ -215,11 +215,16 @@ Open it from the button left of the standalone player's in SoundCloud's bottom
 bar (left out in windows under 640 px wide, unless Standalone player is off), or from the one at the top right of the
 standalone player, which closes to make place for it. The same button, or the window's own ×, closes it.
 
-The button in its corner goes through three layouts, and the choice is remembered:
+While a track plays the window shows only the track. Like, previous, play, next
+and the layout button show under the pointer, on keyboard focus and while paused.
+The layout button draws the layout it switches to; it goes through three, and the
+choice is remembered:
 
-- **Minimal** (at first) — one row: cover, title, artist, like, previous, play and next; the time joins when the window is wide, and like leaves when it is narrow
-- **Artwork** — the cover fills the window; the controls show under the pointer, on keyboard focus and while paused
-- **Lyrics** — the line being sung, large, between the one before and the one after. Tracks without timed lyrics say so. A lyrics file you opened in the standalone player is used here too
+- **Minimal** (at first) — one row: the cover on the window's edge, then title and artist. In a narrow window like and previous are left out; from 600 px wide the controls stay in sight and the time joins them
+- **Artwork** — the cover fills the window, with title and artist over its lower edge
+- **Lyrics** — the line being sung, large, between the one before and the one after, under one line with the track. Tracks without timed lyrics say so. A lyrics file you opened in the standalone player is used here too
+
+In Minimal and Lyrics the cover, blurred, colors the background under the theme's own.
 
 Click or drag the line at the bottom to seek. With the window focused, Space plays
 and pauses (on a button reached with Tab, it presses that), arrows move 5 s,
