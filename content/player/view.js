@@ -2081,10 +2081,15 @@
        * pause, and so do sliders and links, which have no use for it. Asked here
        * because the closed shadow root hides the event's real target from
        * listeners on the host and the window.
+       * @param {boolean} [modified] with Shift or the like, which the browser
+       *   presses any focused button with: that is left to it
        */
-      ownsSpace: () => {
+      ownsSpace: (modified = false) => {
         const focused = root.activeElement;
-        return Boolean(focused?.matches(SPACE_SELECTOR)) && (!focusByPointer || Boolean(focused.closest(".menu")));
+        return (
+          Boolean(focused?.matches(SPACE_SELECTOR)) &&
+          (modified || !focusByPointer || Boolean(focused.closest(".menu")))
+        );
       },
       setReducedMotion(reduced) {
         player.classList.toggle("reduced", Boolean(reduced));

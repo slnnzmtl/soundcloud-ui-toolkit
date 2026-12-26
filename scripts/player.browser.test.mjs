@@ -3886,6 +3886,43 @@ test("Space and Enter wait for a queue row that is still to be drawn, and leave 
   noErrors(errors);
 });
 
+test("Shift+Space plays and pauses where no button has the focus", async (t) => {
+  const { page, errors } = await setup(t);
+  await openPlayer(page, 0);
+  await page.mouse.click(720, 860); // empty space: the focus is the player's
+  assert.equal(await inPlayer(page, (root) => root.activeElement === root.querySelector(".player")), true);
+  await page.keyboard.press("Shift+Space");
+  await page.waitForFunction(() => window.sim.counts.toggle === 1);
+  // Space means nothing to a slider, with Shift or without.
+  await page.keyboard.press("Tab");
+  await inPlayer(page, (root) => root.querySelector('[role="slider"]').focus());
+  await page.keyboard.press("Shift+Space");
+  await page.waitForFunction(() => window.sim.counts.toggle === 2);
+  // With the focus lost to the page.
+  await inPlayer(page, (root) => root.activeElement.blur());
+  await page.keyboard.press("Shift+Space");
+  await page.waitForFunction(() => window.sim.counts.toggle === 3);
+  assert.equal((await counts(page)).hotkey, 0, "SoundCloud's own shortcut never sees it");
+  // The browser presses a focused button with Shift+Space, however it got the focus: that is left to it.
+  await clickInPlayer(page, '[aria-label="Next track"]');
+  await page.keyboard.press("Shift+Space");
+  await page.waitForTimeout(100);
+  assert.deepEqual([(await counts(page)).next, (await counts(page)).toggle], [2, 3]);
+  noErrors(errors);
+});
+
+test("waiting to return to fullscreen, Shift+Space with no button focused brings it back", async (t) => {
+  const { page, errors, allow } = await afterFileDialog(t, { playerLyrics: true });
+  await inPlayer(page, (root) => root.querySelector(".player").focus());
+  await allow();
+  // Shift stays down: its own release would count as a key press too.
+  await page.keyboard.down("Shift");
+  await page.keyboard.press("Space");
+  await backInFullscreen(page);
+  await page.keyboard.up("Shift");
+  noErrors(errors);
+});
+
 test("a dismissed file dialog leaves the player closing on a fullscreen exit as before", async (t) => {
   const { page, errors } = await setup(t);
   await load(page, 0);

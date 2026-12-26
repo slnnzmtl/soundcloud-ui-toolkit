@@ -1668,7 +1668,8 @@
       // the player instead, and Space (with Shift or the like, on any button)
       // presses a button only after this: its click comes by above.
       on(view, "keyup", (event) => {
-        if (event.key !== "Escape" && !(event.key === " " && (!isPlainSpace(event) || ui.ownsSpace()))) {
+        const modified = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey;
+        if (event.key !== "Escape" && !(event.key === " " && ui.ownsSpace(modified))) {
           returnToFullscreen();
         }
       }, true);
@@ -1693,14 +1694,9 @@
         close("escape");
       }
 
-      function isPlainSpace(event) {
-        return (
-          (event.key === " " || event.code === "Space") &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.altKey &&
-          !event.shiftKey
-        );
+      /** Space, alone or with Shift: play and pause, unless a control owns it. */
+      function isSpace(event) {
+        return (event.key === " " || event.code === "Space") && !event.ctrlKey && !event.metaKey && !event.altKey;
       }
 
       function onHostKey(event) {
@@ -1708,8 +1704,8 @@
         // document/window shortcuts never see it.
         event.stopPropagation();
         if (event.type !== "keydown") {
-          if (event.type === "keyup" && isPlainSpace(event)) {
-            if (!ui.ownsSpace()) {
+          if (event.type === "keyup" && isSpace(event)) {
+            if (!ui.ownsSpace(event.shiftKey)) {
               event.preventDefault();
             }
           }
@@ -1727,8 +1723,8 @@
           handleEscape(event);
           return;
         }
-        if (isPlainSpace(event)) {
-          if (ui.ownsSpace()) {
+        if (isSpace(event)) {
+          if (ui.ownsSpace(event.shiftKey)) {
             return; // native activation (button, radio, checkbox) handles it
           }
           event.preventDefault();
@@ -1749,7 +1745,7 @@
         }
         event.stopImmediatePropagation();
         if (event.type !== "keydown") {
-          if (isPlainSpace(event)) {
+          if (isSpace(event)) {
             event.preventDefault();
           }
           return;
@@ -1759,7 +1755,7 @@
         } else if (event.key === "Tab") {
           event.preventDefault();
           ui.focusInitial();
-        } else if (isPlainSpace(event)) {
+        } else if (isSpace(event)) {
           event.preventDefault();
           if (!event.repeat && !event.isComposing) {
             dispatch("toggle");
