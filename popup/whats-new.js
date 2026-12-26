@@ -3,7 +3,7 @@
   const WHATS_NEW_BY_VERSION = {
     "1.8.0": [
       "Added a mini player: a small window with the playing track that stays on top of your other tabs and apps. Open it with the new button in SoundCloud's bottom bar, left of the player button, or at the top right of the player.",
-      "Point at the mini player to see its controls: like, previous, play, next. While a track plays and the pointer is elsewhere, it shows only the track.",
+      "Point at the mini player to see its controls: like, play and next, plus previous in the row and cover layouts. While a track plays and the pointer is elsewhere, it shows only the track.",
       "The button at the end of the mini player's controls switches between three layouts: one row, the cover, and the lyrics line being sung.",
       "With the mini player focused, Space plays and pauses and the arrow keys move 5 seconds.",
       "Don't want the buttons? Turn off Mini player buttons in this popup.",

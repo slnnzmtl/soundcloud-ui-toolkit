@@ -216,7 +216,8 @@ bar (left out in windows under 640 px wide, unless Standalone player is off), or
 standalone player, which closes to make place for it. The same button, or the window's own ×, closes it.
 
 While a track plays the window shows only the track. Like, previous, play, next
-and the layout button show under the pointer, on keyboard focus and while paused.
+and the layout button show under the pointer, on keyboard focus and while paused
+(Lyrics has no previous button).
 The layout button draws the layout it switches to; it goes through three, and the
 choice is remembered:
 

@@ -21,7 +21,7 @@ Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
 
 - Mini player: a small always-on-top window with the playing track; open it from the new button in SoundCloud’s bottom bar or from the player
 - Three layouts: one row, the cover, or the lyrics line being sung; the cover colors the window under your theme
-- Controls (like, previous, play, next) show when you point at the window, and while paused; Space and the arrow keys work in it
+- Controls (like, play, next; previous too in the row and cover layouts) show when you point at the window, and while paused; Space and the arrow keys work in it
 - “Mini player buttons” in the popup turns it off
 - Player: Space plays and pauses more reliably after keyboard use of menus, panels and the queue; Shift+Space where no button has the focus
 
