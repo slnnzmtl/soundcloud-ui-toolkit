@@ -118,6 +118,7 @@ Standalone player
 • Queue in the player: see what’s next, play any track, drag to reorder, and like or add tracks to playlists.
 • Sleep timer: pause the music after 15 to 60 minutes, or at the end of the track.
 • Clock: show the time in the player, in 12 or 24-hour format, small or large.
+• Mini player: keep the playing track in a small window on top of your other tabs and apps, as one row, as the cover, or with the current lyrics line.
 • Opens when idle: optionally let the player open by itself after a while without the mouse or keyboard while music plays.
 
 SoundCloud, your way
@@ -136,7 +137,7 @@ Open SoundCloud, click the extension icon, and choose your layout, theme and fon
 
 Good to know
 
-• Lyrics are off until you turn them on. While they are on, the playing track’s title, artist and length are sent to LRCLIB, a free public lyrics database, to find the words, unless you opened a lyrics file for it. Not every track has lyrics, and some have text without timing. Word highlighting is estimated when a song has no word-by-word timing.
+• Lyrics are off until you turn them on, in the player or as the mini player’s layout. While they are on, the playing track’s title, artist and length are sent to LRCLIB, a free public lyrics database, to find the words, unless you opened a lyrics file for it. Not every track has lyrics, and some have text without timing. Word highlighting is estimated when a song has no word-by-word timing.
 • Fonts come from Google Fonts: choosing one downloads it from Google. Nothing is requested while Font is on Default.
 • The extension works only on https://soundcloud.com/. It does not change the audio, inject ads or collect personal data.
 • SoundCloud UI Toolkit is an independent extension and is not affiliated with SoundCloud.
@@ -163,7 +164,7 @@ Use these answers in the dashboard Privacy tab.
 
 - **Does this extension collect user data?** No personal data. Only preferences (switches, theme, font, saved color presets with their names, player choices), kept on the device or in Chrome sync, and the player's background image if the user chooses one, kept on the device only.
 - **Does it read audio?** Only while the standalone player is open and a visual that follows the beat (Contours, Spectrum, Scope or Warp) is running: momentary levels of the track playing in that tab are analysed on the device so the visual follows the beat. Contours is the default motion. Not with the Still or Drift motion. Nothing is recorded, stored, changed or sent.
-- **Does it send anything to a third party?** Two requests, each only after the user turns the feature on. A Google Font picked in the popup is downloaded from Google (the request names the font, without cookies). Lyrics in the standalone player are off until the user presses the lyrics button: then the playing track's title, artist and length go to LRCLIB (`https://lrclib.net`) to look up the words. No cookies, referrer or identifiers; nothing is stored. A lyrics file the user opens is read in the tab only: not stored, not sent. In the store form this may count as "website content" used for a user-facing feature — review the data-use answers before submitting.
+- **Does it send anything to a third party?** Two requests, each only after the user turns the feature on. A Google Font picked in the popup is downloaded from Google (the request names the font, without cookies). Lyrics are off until the user presses the standalone player's lyrics button or picks the mini player's Lyrics layout: then the playing track's title, artist and length go to LRCLIB (`https://lrclib.net`) to look up the words. No cookies, referrer or identifiers; nothing is stored. A lyrics file the user opens is read in the tab only: not stored, not sent. In the store form this may count as "website content" used for a user-facing feature — review the data-use answers before submitting.
 - **Does this extension sell user data?** No.
 - **Does this extension use remote code?** No. All scripts ship inside the extension package.
 - **Privacy policy URL** (after `PRIVACY.md` is on the default branch):  
@@ -223,6 +224,7 @@ Load unpacked from this repo (or from the unzipped store package):
 - [ ] Standalone player queue: toggle remembered; long queue scrolls; row play, drag to reorder, "…" and right-click menu; SoundCloud's own queue closes again with the player
 - [ ] Standalone player lyrics: button next to the queue button; a known song shows lines that follow the vocals; click a line to seek; a track without lyrics says so; lyrics and queue replace each other; no request to lrclib.net while lyrics are off (check the service worker's Network tab)
 - [ ] Standalone player lyrics file: Open file with an `.lrc` follows the music, also after the player is reopened; Use LRCLIB goes back; in fullscreen the dialog may end fullscreen, but the player stays open and the next click or key press returns to it; a text file without times is refused and the lyrics stay
+- [ ] Mini player: opens from the bar and from the fullscreen player (which closes); stays on top of another app; with the SoundCloud tab hidden the time moves and play, next, like and seek work; the corner button changes layout and size; Lyrics follows a known song; a theme change shows at once; reloading the tab closes it; Mini player buttons off removes both buttons
 - [ ] Sleep timer: the moon at the top right; 15 minutes shows the time left and keeps running with the player closed; End of this track pauses before the next one is heard; Turn off clears it
 - [ ] Saved preset: Copy code, delete the preset, add it back with the + tile; change its colors, close and reopen the popup, Update preset keeps them
 - [ ] Changing the theme, Enlarged layout and Enlarged queue eases the page, also with the player open; with the system's reduced motion on it is instant

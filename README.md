@@ -87,6 +87,7 @@ Click the extension icon in the toolbar to open the **Control center**.
 | Rounding             | Medium  | Corner radius for artwork, buttons, and play (`default` = native; `none` / `small` / `medium` / `large` / `xlarge`; play is circular at `xlarge`) |
 | Appearance           | Default | Classic, Accent, Style, and Homage catalog themes as a swatch grid, followed by saved custom presets and Custom (pencil), which starts from the current colors. **Copy code** turns a saved preset into a short text with its four colors and its name; the + tile adds a preset from such a code, on any computer. After you change the colors of a saved preset, **Update preset** saves them to it and **Save as new** makes another one (six at most) |
 | Standalone player    | On      | Adds the standalone player button to the bottom bar (off removes it and closes an open player, unless Open the player when idle is on: that works with or without the button) |
+| Mini player buttons  | On      | Adds the mini player buttons to the bottom bar and to the standalone player (off removes them and closes an open mini player); works with or without the standalone player |
 | Open the player when idle | Off | Opens the standalone player after the chosen time (1, 2, 5, 10, 15 or 30 min; 5 min by default) with no mouse or keyboard input, while music plays. It opens only when SoundCloud is what you used last: its tab must be the one its window shows, and that window must have the focus (a click in the address bar or side panel counts too). It stays closed behind another tab, from a window that is minimized, covered or on another desktop, and while another window or program has the focus, also when SoundCloud is in sight beside it or on a second screen. Input is noticed in the SoundCloud tab only, so moving the mouse over another window without clicking there does not count. If you turn out to be there after all (the mouse, a click or a key on the player in the first 5 seconds), it closes at once and does not open on its own again for at least the chosen time. Later, the first key only shows the controls (Esc still closes). A page can't go fullscreen without a click, so the extension moves the SoundCloud tab into a fullscreen window of its own with no tab strip or toolbar (the tab is moved, not reloaded, so the music keeps playing) and moves it back to its place when the player closes (also if the page is reloaded in that window, or the extension is updated while the player is up: the extension keeps a note of where the tab came from, on this device, until it is back). A window's only tab moves too; it comes back to a new window of the same size and place |
 
 ### How changes appear
@@ -207,6 +208,27 @@ the panel's Reset.
 The player closes by itself when SoundCloud shows its own dialog (for example
 sign-in), when the bottom bar disappears, or when the toolkit is switched off.
 
+### Mini player
+
+A small window with the playing track that stays on top of other tabs and apps.
+Open it from the button left of the standalone player's in SoundCloud's bottom
+bar, or from the one at the top right of the standalone player, which closes to
+make place for it. The same button, or the window's own ×, closes it.
+
+The button in its corner goes through three layouts, and the choice is remembered:
+
+- **Minimal** (at first) — one row: cover, title, artist, previous, play and next; like and the time join when the window is wide
+- **Artwork** — the cover fills the window; the controls show under the pointer, on keyboard focus and while paused
+- **Lyrics** — the line being sung, large, between the one before and the one after. Tracks without timed lyrics say so. A lyrics file you opened in the standalone player is used here too
+
+Click or drag the line at the bottom to seek; with the keyboard, arrows move 5 s,
+PageUp / PageDown 30 s, Home and End to the ends. The window takes the toolkit's
+theme colors and font and follows their changes. It goes on while the SoundCloud
+tab is hidden, and closes when that tab is reloaded or closed. While the Lyrics
+layout shows, the track's title, artist and length are sent to LRCLIB, as with
+the standalone player's lyrics (see PRIVACY.md); the other layouts send nothing.
+Browsers without Document Picture-in-Picture show no mini player buttons.
+
 Preferences sync via `chrome.storage.sync` and apply immediately on open
 SoundCloud tabs. The control center itself stays neutral; its **Live preview**
 is a small schematic SoundCloud page that shows the theme, rounding, layout,
@@ -240,7 +262,8 @@ and `queue.js` (Next up) are the only modules with SoundCloud selectors;
 `lyrics.js` (LRC parsing and the lyrics request, answered by `background.js`); `sleep.js` and
 `sleep-view.js` (sleep timer and its menu);
 `view.js`, `queue-view.js`, `lyrics-view.js` + `styles.js` (closed shadow root),
-`visuals.js`, `winamp.js` and `controller.js`. `audio-tap.js` runs in the page
+`visuals.js`, `winamp.js` and `controller.js`; `mini.js` (the mini player's window)
+and `mini-view.js` (what it draws). `audio-tap.js` runs in the page
 world and hangs a silent analyser off SoundCloud's own Web Audio source while a
 moving visual is running. The image pipeline for your own background is
 `content/player/image-file.js`. Tests: `npm test` (Node unit tests) and
