@@ -244,6 +244,10 @@
     let menuTop = 0;
     let focusIndex = 0;
     let pendingFocus = null;
+    /** The row the focus waits on meanwhile; none once that row is gone. */
+    let pendingFrom = null;
+    /** draw() is moving the focus itself. */
+    let drawing = false;
     let activeKey = null;
     let jumpToActive = false;
     /** A press that may become a drag: { item, pointerId, x, y }. */
@@ -599,7 +603,9 @@
         item.li.classList.add("menu-open");
         item.more.setAttribute("aria-expanded", "true");
         if (menuFocused) {
+          drawing = true;
           item.more.focus({ preventScroll: true });
+          drawing = false;
         }
       } else if (menuRow && !items.has(menuRow)) {
         closeMenu(false);
@@ -626,6 +632,7 @@
         // as SoundCloud has moved the next row there.
         player.focus({ preventScroll: true });
         pendingFocus = pendingFocus == null ? lostIndex : pendingFocus;
+        pendingFrom = null;
       }
       if (pendingFocus != null) {
         pendingFocus = Math.max(0, Math.min(pendingFocus, next.total - 1));
@@ -957,12 +964,16 @@
       } else {
         // Focused once it is drawn, too late to be seen as the key's doing.
         pendingFocus = target;
+        pendingFrom = itemAt(focusIndex)?.li ?? null;
         options.onKeyboardMove();
       }
     }
 
     spacer.addEventListener("focusin", (event) => {
       const item = [...items.values()].find((entry) => entry.li.contains(event.target));
+      if (!drawing && item?.li !== pendingFrom) {
+        pendingFocus = null; // the listener moved on to another row
+      }
       if (item && item.row.index !== focusIndex) {
         focusIndex = item.row.index;
         syncTabStops();

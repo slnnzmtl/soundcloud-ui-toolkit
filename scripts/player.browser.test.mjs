@@ -3886,6 +3886,76 @@ test("Space and Enter wait for a queue row that is still to be drawn, and leave 
   noErrors(errors);
 });
 
+test("a queue row the listener moved on to takes Space and Enter, and keeps the focus", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 60);
+  await until(page, settled);
+  await page.evaluate(() => {
+    window.__inView = (root) => {
+      const list = root.querySelector(".queue-list").getBoundingClientRect();
+      return [...root.querySelectorAll(".queue-row")]
+        .filter((row) => row.getBoundingClientRect().top > list.top + 10 && row.getBoundingClientRect().bottom < list.bottom - 10)
+        .map((row) => Number(row.getAttribute("aria-posinset")))
+        .sort((a, b) => a - b);
+    };
+  });
+  const menuOpen = () => inPlayer(page, (root) => root.querySelector('.queue-more[aria-expanded="true"]') !== null);
+  const focusedRow = () => inPlayer(page, (root) => root.activeElement?.closest(".queue-row")?.getAttribute("aria-posinset") ?? null);
+  const onRow = (n) => until(page, (root, at) => root.activeElement?.closest(".queue-row")?.getAttribute("aria-posinset") === String(at), n);
+  const clickMore = async (n) => {
+    const row = page.locator(`.queue-row[aria-posinset="${n}"]`);
+    await row.hover({ timeout: 4000 });
+    await row.locator(".queue-more").click({ timeout: 4000 });
+    await until(page, (root) => root.querySelector('.queue-more[aria-expanded="true"]'));
+    await page.keyboard.press("Escape");
+    await onRow(n);
+  };
+  // The focused row scrolls out of what SoundCloud draws: the player waits to put the focus back at its place.
+  await clickMore(2);
+  const box = await page.locator(".queue-list").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 2400);
+  await until(page, (root) => !root.querySelector('.queue-row[aria-posinset="2"]') && root.activeElement === root.querySelector(".player"));
+  await until(page, (root) => window.__inView(root).length > 1);
+  // The listener goes on to a row in view instead.
+  const shown = (await inPlayer(page, (root) => window.__inView(root)))[1];
+  await clickMore(shown);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  assert.equal(await menuOpen(), true, "Enter opens its menu");
+  await page.keyboard.press("Escape");
+  await onRow(shown);
+
+  // The same after a move by keyboard to a row still to be drawn, and a click on another row meanwhile.
+  await page.evaluate(() => {
+    const held = [];
+    window.addEventListener("scroll", (event) => {
+      if (event.isTrusted) {
+        event.stopImmediatePropagation();
+        held.push(event.target);
+      }
+    }, true);
+    window.__draw = () => held.splice(0).forEach((target) => target.dispatchEvent(new Event("scroll")));
+  });
+  const last = await inPlayer(page, (root) => Math.max(...[...root.querySelectorAll(".queue-row")].map((r) => Number(r.getAttribute("aria-posinset")))));
+  await inPlayer(page, (root, _h, n) => root.querySelector(`.queue-row[aria-posinset="${n}"] button`).focus({ preventScroll: true }), last);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(100);
+  assert.equal(await focusedRow(), String(last), "the next row is not drawn yet");
+  const other = (await inPlayer(page, (root) => window.__inView(root)))[0];
+  assert.ok(other && other !== last, `a row in view: ${other}`);
+  await clickMore(other);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  assert.equal(await menuOpen(), true, "Enter opens the menu of the row clicked meanwhile");
+  await page.keyboard.press("Escape");
+  await onRow(other);
+  await page.evaluate(() => window.__draw());
+  await page.waitForTimeout(400);
+  assert.equal(await focusedRow(), String(other), "and the row drawn late does not take the focus");
+  noErrors(errors);
+});
+
 test("Shift+Space plays and pauses where no button has the focus", async (t) => {
   const { page, errors } = await setup(t);
   await openPlayer(page, 0);
