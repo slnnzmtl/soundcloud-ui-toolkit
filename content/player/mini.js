@@ -291,7 +291,11 @@
       opening = request;
       let pip = null;
       try {
-        pip = await api().requestWindow({ ...SIZES[settings.miniPlayerLayout] });
+        pip = await api().requestWindow({
+          ...SIZES[settings.miniPlayerLayout],
+          // Without it the browser reopens at the last window's size, whatever is asked.
+          preferInitialWindowPlacement: true,
+        });
       } catch {
         /* refused: no click behind it, or the browser's own reasons */
       }

@@ -1286,11 +1286,25 @@ button:disabled { opacity: .36; cursor: default; }
 @container mini (max-height: 64px) and (max-width: 330px) {
   .s-text { --ctl: 114px; }
 }
+/* Some browsers do not let the window be as low as the row: the row keeps to the
+   bottom edge and the cover fills what is above it */
+@container mini (min-height: 130px) and (max-aspect-ratio: 5/2) {
+  .mini[data-layout="minimal"] > :is(.s-cover, .s-text, .s-ctl) { position: absolute; }
+  .mini[data-layout="minimal"] > .s-cover { inset: 0 0 56px; width: 100%; height: calc(100cqh - 56px); }
+  .mini[data-layout="minimal"] > .s-cover svg { width: 40px; height: 40px; }
+  .mini[data-layout="minimal"] > .s-text { left: 0; right: 0; bottom: 0; height: 56px; }
+  .mini[data-layout="minimal"] > .s-ctl { top: auto; height: 53px; }
+  .mini[data-layout="minimal"] > .m-progress { left: 0; }
+}
 /* With room to spare the controls stay, beside the text, and the time joins them */
 @container mini (min-width: 600px) {
   .s-text { -webkit-mask-image: none !important; mask-image: none !important; }
   .s-ctl { position: static; opacity: 1; align-self: center; margin: 0 6px 3px 0; }
   .s-ctl .m-time { display: block; }
+}
+@container mini (min-width: 600px) and (min-height: 130px) and (max-aspect-ratio: 5/2) {
+  .mini[data-layout="minimal"] > .s-text { right: 300px; }
+  .mini[data-layout="minimal"] > .s-ctl { margin: 0; }
 }
 
 /* ---- Artwork: the cover fills the window; the title stays, controls come on glass ---- */

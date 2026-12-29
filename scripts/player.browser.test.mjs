@@ -5601,6 +5601,19 @@ test("closing the mini window, its switch and the toolkit's leave nothing behind
   noErrors(errors);
 });
 
+test("the mini window is asked for at its layout's own size, not the last window's", async (t) => {
+  const { page, errors } = await setup(t);
+  await load(page, 0);
+  await page.evaluate(() => {
+    const real = window.documentPictureInPicture.requestWindow.bind(window.documentPictureInPicture);
+    window.documentPictureInPicture.requestWindow = (o) => real((window.asked = o));
+  });
+  await page.click(BAR_MINI);
+  await miniOpen(page);
+  assert.deepEqual(await page.evaluate(() => window.asked), { width: 400, height: 72, preferInitialWindowPlacement: true });
+  noErrors(errors);
+});
+
 test("switched off while the mini window is still opening, it closes on arrival", async (t) => {
   const { page, errors } = await setup(t);
   await load(page, 0);
@@ -5694,7 +5707,7 @@ test("the mini player's layouts fit from the smallest window to a wide one", asy
   for (const layout of ["minimal", "artwork", "lyrics"]) {
     await setSettings(page, { miniPlayerLayout: layout });
     await untilMini(page, (root, _p, l) => root.querySelector(".mini").dataset.layout === l, layout);
-    for (const [width, height] of [[240, 52], [384, 72], [400, 72], [640, 72], [384, 232], [320, 320], [240, 120], [900, 120]]) {
+    for (const [width, height] of [[240, 52], [384, 72], [400, 72], [640, 72], [384, 232], [320, 320], [240, 120], [900, 120], [283, 190], [640, 400]]) {
       const outside = await inMini(
         page,
         (root, _pip, [w, h]) => {
@@ -5727,6 +5740,15 @@ test("the mini player's layouts fit from the smallest window to a wide one", asy
         assert.ok(room[0] >= 60 && room[1] >= width * 0.6, `minimal ${width}x${height}: title ${room[0]}, seek line ${room[1]}`);
         const wide = await inMini(page, (root, pip) => ({ time: root.querySelector(".m-time").getClientRects().length > 0, stay: pip.getComputedStyle(root.querySelector(".s-ctl")).opacity }));
         assert.deepEqual(wide, width >= 600 ? { time: true, stay: "1" } : { time: false, stay: "0" }, `minimal ${width}x${height}: ${JSON.stringify(wide)}`);
+      }
+      if (layout === "minimal" && height >= 190) {
+        // Taller than the row: the cover fills the space above it, and the row keeps the bottom edge.
+        const tall = await inMini(page, (root) => {
+          const at = (s) => [...root.querySelectorAll(s)].find((n) => n.getClientRects().length).getBoundingClientRect();
+          const [cover, text, ctl] = [at(".s-cover"), at(".s-text"), at(".s-ctl")];
+          return { cover: [cover.left, cover.top, cover.width, cover.height], text: [text.top, text.bottom], ctl: ctl.top >= cover.bottom, apart: text.right <= ctl.left };
+        });
+        assert.deepEqual(tall, { cover: [0, 0, width, height - 56], text: [height - 56, height], ctl: true, apart: width >= 600 }, `minimal ${width}x${height}`);
       }
       if ({ minimal: "400x72", artwork: "320x320", lyrics: "384x232" }[layout] === `${width}x${height}`) {
         assert.ok(await inMini(page, (root) => root.querySelector(".like").getClientRects().length > 0), `${layout} opens with Like in sight`);
