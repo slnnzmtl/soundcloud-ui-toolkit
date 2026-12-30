@@ -23,7 +23,7 @@ While working: `node .claude/factory/test.mjs --only "<pattern>"`.
 
 ## 3. Test
 
-Commit, then `node .claude/factory/test.mjs` in the background; it takes about 6 minutes. It covers unit and browser tests and records the commit, which landing requires. Use this runner for every browser run: it keeps parallel sessions from colliding, and the bundled Chromium is the only browser to test with on this Mac.
+Commit, then `node .claude/factory/test.mjs` in the background; it takes several minutes. It covers unit and browser tests and records the commit, which landing requires. Use this runner for every browser run: it keeps parallel sessions from colliding, and the bundled Chromium is the only browser to test with on this Mac.
 
 For a failure that looks unrelated, run that test alone with `--only`, then the full run again. To see whether it is yours, run it on main in a throwaway checkout: `git worktree add --detach .claude/worktrees/main-for-<name> origin/main`, `--only` the failing test there, and remove it. Red there too: tell the user and stop. Red only sometimes is a flaky test: name it in the PR.
 
