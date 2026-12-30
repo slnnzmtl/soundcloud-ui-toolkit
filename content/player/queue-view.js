@@ -838,9 +838,8 @@
       const ended = drag;
       drag = null;
       view.cancelAnimationFrame(ended.frame);
-      if (list.hasPointerCapture(ended.pointerId)) {
-        list.releasePointerCapture(ended.pointerId);
-      }
+      // The list keeps the pointer until the button is let go (the browser then
+      // frees it): after Escape the release would otherwise click the row below.
       ended.item.li.classList.remove("dragging");
       // Keep the transition on while the rows slide into place.
       settleTimer = view.setTimeout(() => panel.classList.remove("reordering"), SETTLE_MS);
