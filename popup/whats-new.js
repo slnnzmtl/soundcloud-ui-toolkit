@@ -1,6 +1,11 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    "1.8.1": [
+      "Fixed the mini player's size: it now always opens at the size made for its layout, in the browser's usual corner, instead of where you last moved or resized it.",
+      "Fixed the mini player's one-row layout in a taller window: the cover now fills the space above the row.",
+      "New to the mini player? Open this small always-on-top window with the button in SoundCloud's bottom bar, left of the player button, or at the top right of the player.",
+    ],
     "1.8.0": [
       "Added a mini player: a small window with the playing track that stays on top of your other tabs and apps. Open it with the new button in SoundCloud's bottom bar, left of the player button, or at the top right of the player.",
       "Point at the mini player to see its controls: like, play and next, plus previous in the row and cover layouts. While a track plays and the pointer is elsewhere, it shows only the track.",
