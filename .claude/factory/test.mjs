@@ -2,7 +2,7 @@
 // Run this worktree's tests. One browser run at a time on this machine.
 //   node .claude/factory/test.mjs                 full run; records the commit for land.sh
 //   node .claude/factory/test.mjs --only "queue"  matching browser tests only; records nothing
-// The browser file runs as one process, about 6 minutes: its rendering already
+// The browser file runs as one process for several minutes: its rendering already
 // fills the CPU, and splitting it (tried in 3) saved a minute and broke timing tests.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -36,11 +36,40 @@ function node(label, argv) {
 // shlock (macOS) takes the lock atomically and replaces one left by a dead run.
 const lock = path.join(common, "factory-browser.lock");
 const lockHolder = () => { try { return Number(fs.readFileSync(lock, "utf8")); } catch { return 0; } };
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+// The same where shlock is missing (Linux): a hard link makes the lock appear
+// complete with its pid, and one run at a time may clear a dead run's lock.
+function linkLock() {
+  const mine = `${lock}.${process.pid}`;
+  const clearing = `${lock}.clearing`;
+  fs.writeFileSync(mine, `${process.pid}\n`);
+  const link = () => { try { fs.linkSync(mine, lock); return true; } catch (e) { if (e.code === "EEXIST") return false; throw e; } };
+  try {
+    if (link()) return true;
+    const holder = lockHolder();
+    if (!holder || alive(holder)) return false;
+    try { fs.mkdirSync(clearing); } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      // It takes a moment; one this old was left by a run killed in the middle.
+      try { if (Date.now() - fs.statSync(clearing).mtimeMs > 10000) fs.rmdirSync(clearing); } catch { /* gone */ }
+      return false;
+    }
+    try {
+      const now = lockHolder(); // read again: the lock may be gone, or another run's by now
+      if (now && !alive(now)) fs.rmSync(lock, { force: true });
+    } finally { fs.rmdirSync(clearing); }
+    return link();
+  } finally { fs.rmSync(mine, { force: true }); }
+}
+function tryLock() {
+  const got = spawnSync("shlock", ["-f", lock, "-p", String(process.pid)]);
+  if (got.error?.code === "ENOENT") return linkLock();
+  if (got.error) throw got.error;
+  return got.status === 0;
+}
 async function takeLock() {
   for (let told = false; ; await new Promise((r) => setTimeout(r, 1000))) {
-    const got = spawnSync("shlock", ["-f", lock, "-p", String(process.pid)]);
-    if (got.error) throw got.error;
-    if (got.status === 0) return;
+    if (tryLock()) return;
     if (!told) { console.log(`Waiting for another browser run (pid ${lockHolder()})…`); told = true; }
   }
 }

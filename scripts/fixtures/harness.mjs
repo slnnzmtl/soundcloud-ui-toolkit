@@ -152,9 +152,27 @@ export function pageScripts() {
     .join("\n");
 }
 
-export function scriptBundle() {
+/**
+ * Draws the frame-by-frame motions (winamp.js) on a smaller canvas, stretched
+ * to the same size: the same code runs, with far fewer pixels. Without a GPU
+ * they take most of the CPU, and every click waits for their frames.
+ */
+const COARSE_MOTION = (scale) => `;(() => {
+  const NS = window.__scxPlayer;
+  if (!NS?.createWinamp) return; // a child frame
+  const create = NS.createWinamp;
+  NS.createWinamp = (...args) => {
+    const painter = create(...args);
+    const resize = painter.resize;
+    painter.resize = (w, h, ratio) => resize.call(painter, w, h, ratio * ${Number(scale)});
+    return painter;
+  };
+})();`;
+
+export function scriptBundle({ motionScale = 1 } = {}) {
   const body = contentScripts()
     .map((file) => `;// ${file}\n${fs.readFileSync(path.join(ROOT, file), "utf8")}`)
+    .concat(motionScale === 1 ? [] : COARSE_MOTION(motionScale))
     .join("\n");
   // Real document_start content scripts always see <html>; Playwright init
   // scripts can run earlier, so wait for the root element to be inserted.
@@ -217,14 +235,23 @@ export async function makeArtwork(browser, spec) {
 
 /**
  * Open the fixture with the content scripts injected at document start.
- * @param {object} opts { origin, settings, art: Map<urlSubstring, Buffer>, cors, artDelays }
+ * @param {object} opts { origin, settings, art: Map<urlSubstring, Buffer>, cors, artDelays, motionScale }
  */
 export async function openFixture(context, opts) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
   const artHits = [];
+  let artPending = 0;
   await page.route("https://*.sndcdn.com/**", async (route) => {
+    artPending += 1;
+    try {
+      await answer(route);
+    } finally {
+      artPending -= 1;
+    }
+  });
+  async function answer(route) {
     const url = route.request().url();
     artHits.push(url);
     const delay = opts.artDelays && Object.entries(opts.artDelays).find(([k]) => url.includes(k));
@@ -241,14 +268,20 @@ export async function openFixture(context, opts) {
       headers["access-control-allow-origin"] = "*";
     }
     await route.fulfill({ status: 200, headers, body: entry[1] });
-  });
+  }
+  /** Every cover asked for so far has been answered. */
+  const artSettled = async () => {
+    while (artPending) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  };
   const settings = opts.settings ? JSON.stringify(opts.settings) : "null";
   await page.addInitScript(
-    `${CHROME_STUB}\n;(() => { const s = ${settings}; if (s) window.__stub.stores.sync.scxSettings = s; })();\n${pageScripts()}\n${scriptBundle()}`
+    `${CHROME_STUB}\n;(() => { const s = ${settings}; if (s) window.__stub.stores.sync.scxSettings = s; })();\n${pageScripts()}\n${scriptBundle(opts)}`
   );
   await page.goto(`${opts.origin}${opts.path || "/fixture-artist-b"}`);
   await page.waitForFunction(() => window.sim && document.querySelector("[data-scx-player-launcher]"));
-  return { page, errors, artHits };
+  return { page, errors, artHits, artSettled };
 }
 
 /** Evaluate inside the (test-open) player shadow root. */
