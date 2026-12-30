@@ -13,9 +13,18 @@ here remains Chrome Web Store only.
 ./scripts/pack.sh
 ```
 
-Upload: `dist/soundcloud-ui-toolkit-1.8.0.zip` (or the zip name printed by `pack.sh`)
+Upload: `dist/soundcloud-ui-toolkit-1.8.2.zip` (or the zip name printed by `pack.sh`)
 
 Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
+
+## What’s new in 1.8.2
+
+- Player queue: letting go of a drag cancelled with Esc no longer plays the track
+
+## What’s new in 1.8.1
+
+- Mini player: always opens at its layout’s own size and in the browser’s usual corner, not where it was last moved or resized to (Chrome 130 or later)
+- Mini player, one-row layout: in a window much taller than the row, the cover fills the space above it
 
 ## What’s new in 1.8.0
 

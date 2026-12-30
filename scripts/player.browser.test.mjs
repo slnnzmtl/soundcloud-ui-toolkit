@@ -4622,7 +4622,7 @@ test("a clock in the top bar stays while the controls fade, and its size follows
     const current = window.__stub.stores.sync.scxSettings;
     window.__stub.externalSet("sync", { scxSettings: { ...current, playerDim: 10 } });
   });
-  await page.waitForTimeout(150);
+  await until(page, (root) => !root.querySelector(".reset").disabled); // the change has reached the player
   await inPlayer(page, (root) => root.querySelector(".reset").click());
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerDim === 45);
   assert.equal(await page.evaluate(() => window.__stub.stores.sync.scxSettings.playerClockScale), 150);
