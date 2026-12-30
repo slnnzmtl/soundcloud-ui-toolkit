@@ -2240,13 +2240,24 @@ test("a queue drag can be cancelled, refused or not started", async (t) => {
   await dragRow(page, 2, 4);
   await page.keyboard.press("Escape");
   assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".dragging").length), 0);
-  // Known bug, not covered here: released while the row is still under the pointer
-  // (cancelled over its own place, or before it has slid back), the mouse plays it.
+  await page.mouse.up(); // at once: the row may still be on its way back under the pointer
+  assert.equal(await playerOpen(page), true, "Escape only ended the drag");
+  await until(page, rowsAtRest);
+
+  // Cancelled over the row's own place: the release is no click on it.
+  const row = page.locator(".queue-row", { hasText: "Queued track 3" }).locator(".queue-play");
+  const box = await row.boundingBox();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 12);
+  await until(page, (root) => root.querySelector(".dragging"));
+  await page.keyboard.press("Escape");
   await until(page, rowsAtRest);
   await page.mouse.up();
-  assert.equal(await playerOpen(page), true, "Escape only ended the drag");
+  await page.waitForTimeout(200);
 
-  assert.deepEqual(await queueLog(page), []);
+  assert.deepEqual(await queueLog(page), [], "neither release played the track");
   assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:2", "2:3", "3:4", "4:5"]);
 
   await page.evaluate(() => (window.sim.queueRefusesDrops = true));
@@ -2261,6 +2272,21 @@ test("a queue drag can be cancelled, refused or not started", async (t) => {
   await page.evaluate(() => window.__scxPlayer.controller.close());
   await page.mouse.up();
   assert.deepEqual(await nativeOrder(page), original);
+  noErrors(errors);
+});
+
+test("after a cancelled queue drag the next click on the row plays it", async (t) => {
+  const { page, errors } = await setup(t);
+  await openQueue(page, 12, 0);
+  await page.waitForFunction(() => window.sim.queueSettled);
+  await dragRow(page, 2, 4);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await until(page, rowsAtRest);
+  assert.deepEqual(await queueLog(page), []);
+  await page.locator(".queue-row", { hasText: "Queued track 4" }).locator(".queue-play").click();
+  await page.waitForFunction(() => window.sim.queueLog.length);
+  assert.deepEqual(await queueLog(page), ["play:Queued track 4"]);
   noErrors(errors);
 });
 
