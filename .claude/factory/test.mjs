@@ -37,23 +37,28 @@ function node(label, argv) {
 const lock = path.join(common, "factory-browser.lock");
 const lockHolder = () => { try { return Number(fs.readFileSync(lock, "utf8")); } catch { return 0; } };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
-// The same where shlock is missing (Linux): the lock appears by a hard link,
-// complete with its pid, and only a dead run's lock is moved out of the way.
+// The same where shlock is missing (Linux): a hard link makes the lock appear
+// complete with its pid, and one run at a time may clear a dead run's lock.
 function linkLock() {
   const mine = `${lock}.${process.pid}`;
-  const aside = `${mine}.old`;
+  const clearing = `${lock}.clearing`;
   fs.writeFileSync(mine, `${process.pid}\n`);
+  const link = () => { try { fs.linkSync(mine, lock); return true; } catch (e) { if (e.code === "EEXIST") return false; throw e; } };
   try {
-    for (;;) {
-      try { fs.linkSync(mine, lock); return true; } catch (e) { if (e.code !== "EEXIST") throw e; }
-      const holder = lockHolder();
-      if (holder && alive(holder)) return false;
-      try { fs.renameSync(lock, aside); } catch (e) { if (e.code === "ENOENT") continue; throw e; }
-      // Another run may have replaced the dead lock in between: give that one back.
-      const moved = Number(fs.readFileSync(aside, "utf8"));
-      if (moved !== holder && alive(moved)) { try { fs.linkSync(aside, lock); } catch (e) { if (e.code !== "EEXIST") throw e; } }
-      fs.rmSync(aside, { force: true });
+    if (link()) return true;
+    const holder = lockHolder();
+    if (!holder || alive(holder)) return false;
+    try { fs.mkdirSync(clearing); } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      // It takes a moment; one this old was left by a run killed in the middle.
+      try { if (Date.now() - fs.statSync(clearing).mtimeMs > 10000) fs.rmdirSync(clearing); } catch { /* gone */ }
+      return false;
     }
+    try {
+      const now = lockHolder(); // read again: the lock may be gone, or another run's by now
+      if (now && !alive(now)) fs.rmSync(lock, { force: true });
+    } finally { fs.rmdirSync(clearing); }
+    return link();
   } finally { fs.rmSync(mine, { force: true }); }
 }
 function tryLock() {

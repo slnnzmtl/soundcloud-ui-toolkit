@@ -44,12 +44,10 @@ async function setup(t, opts = {}) {
 
 // The page's own clock, in tests set up with { clock: true }: its timers, frames
 // and performance.now(). CSS animations and input go on in real time.
-/** Stops it: from here on time passes only through tick() and skip(). */
+/** Stops it: from here on time passes only through tick(). */
 const holdClock = async (page) => page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
-/** Lets ms pass, with every timer and frame on the way. */
+/** Lets ms pass, with every timer and frame on the way. (fastForward would run a timer once, late: those that look again and wait on would go untested.) */
 const tick = (page, ms) => page.clock.runFor(ms);
-/** Jumps ahead: what is due by then runs once, as in a tab that slept. */
-const skip = (page, ms) => page.clock.fastForward(ms);
 
 async function load(page, index = 0, play = true) {
   await page.evaluate(([i, p]) => window.sim.load(i, p), [index, play]);
@@ -296,7 +294,7 @@ test("the cursor hides when the mouse rests, also over controls and while paused
   });
   await page.mouse.move(at.x, at.y);
   assert.equal(await cursor(), "pointer");
-  await skip(page, 3400);
+  await tick(page, 3400);
   assert.equal(await cursor(), "none");
   await page.mouse.move(at.x + 5, at.y);
   assert.equal(await cursor(), "pointer");
@@ -1350,6 +1348,11 @@ test("all background × motion combinations render without errors", async (t) =>
         },
         [bg === "image" ? "glow" : bg, motion, !["still", "drift"].includes(motion)]
       ).catch(() => {}); // what differs is said below
+      // Its own canvas, not the last motion's, and long enough on it to draw while time passes.
+      await until(page, (root, m) => (root.querySelector(".motion-stage:last-child canvas.winamp")?.classList[1] ?? "") === m, ["still", "drift"].includes(motion) ? "" : motion);
+      await page.evaluate(async () => {
+        for (let i = 0; i < 8; i += 1) await new Promise(requestAnimationFrame);
+      });
       const d = (await debug(page)).session.visuals;
       // No local image is stored: "image" falls back to glow visually.
       assert.equal(d.background, bg === "image" ? "glow" : bg, `${bg}/${motion}`);
@@ -1564,7 +1567,7 @@ test("the Visuals panel says when a motion can't read the sound, and nothing for
   await until(page, (root) => /keeps its own beat/.test(root.querySelector(".audio-hint").textContent));
   await setMotion("drift");
   await until(page, (root) => root.querySelector(".audio-hint").hidden);
-  await skip(page, 800);
+  await tick(page, 1100); // said only the second time it is so
   assert.equal(await inPlayer(page, (root) => root.querySelector(".audio-hint").hidden), true, "Drift reads nothing");
   noErrors(errors);
 });
@@ -1574,14 +1577,14 @@ test("the controls stay up while playing once Keep controls visible is on", asyn
   await openPlayer(page, 1);
   const idle = () => inPlayer(page, (root) => root.querySelector(".player").classList.contains("idle"));
   await page.mouse.move(8, 300);
-  await skip(page, 3600);
+  await tick(page, 3600);
   assert.equal(await idle(), true, "they fade by default");
   await inPlayer(page, (root) => root.querySelector('[aria-controls="scx-visuals"]').click());
   await inPlayer(page, (root) => root.querySelector("#scx-keep-controls").click());
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerKeepControls === true);
   await page.keyboard.press("Escape");
   await page.mouse.move(8, 320);
-  await skip(page, 3600);
+  await tick(page, 3600);
   assert.equal(await idle(), false);
   // Remembered: the next time the player opens it is still on.
   await page.keyboard.press("Escape");
@@ -2360,7 +2363,7 @@ test("removing and clearing can be undone, and reach SoundCloud only afterwards"
   assert.deepEqual((await shownOrder(page)).slice(0, 4), ["1:4", "2:7", "3:8", "4:9"]);
   await tick(page, 100);
   assert.deepEqual(await queueLog(page), ["remove:Queued track 5"]);
-  await skip(page, 7000);
+  await tick(page, 7000);
   await page.waitForFunction(() => window.sim.queueLog.length === 2);
   await queueAtRest(page);
   assert.deepEqual(await nativeOrder(page), [1, 2, 3, 4, 7, 8, 9, 10, 11, 12]);
@@ -2443,7 +2446,7 @@ test("Play next on a played track far above the playing one shows at once and ca
   await until(page, (root) => ![...root.querySelectorAll(".queue-row .queue-title")].some((n) => n.textContent === "Queued track 5"));
   assert.ok((await titles()).includes("Queued track 6"), "the track after it moved up");
   // The move counts as done although its new place can't be seen: Undo stays on offer.
-  await skip(page, 3000);
+  await tick(page, 3000);
   assert.equal(await undoText(page), "“Queued track 5” plays next");
   assert.equal(await inPlayer(page, (root) => root.querySelector(".queue-count").textContent), "3 tracks");
   await page.locator(".queue-undo-button").click();
@@ -2476,7 +2479,7 @@ test("Play next keeps the played and upcoming counts while the playing row is no
   await page.waitForFunction(() => window.sim.queueLog.length === 1);
   // The moved row still looks played on its way: it must not count as one.
   assert.deepEqual(await head(), ["Hide 54 played", "5 tracks"]);
-  await tick(page, 3000); // step by step: SoundCloud's list has to keep reporting on the way
+  await tick(page, 3000);
   assert.deepEqual(await head(), ["Hide 54 played", "5 tracks"]);
   assert.equal(await undoText(page), "“Queued track 5” plays next");
   await page.locator(".queue-undo-button").click();
@@ -3241,7 +3244,7 @@ test("the current word is lit, and a hand scroll is left alone for a moment", as
   await page.waitForTimeout(300); // a smooth scroll back would be well under way
   assert.ok(await inPlayer(page, (root) => root.querySelector(".lyrics-lines").scrollTop > 150));
   assert.equal(await inPlayer(page, (root) => root.querySelectorAll(".lyrics-word").length), 2, "only the current line is split into words");
-  await skip(page, 3000);
+  await tick(page, 3000);
   await linesInView(page, ["One two three", ">Line 2", "Line 3", "Line 4", "Line 5"]);
   noErrors(errors);
 });
@@ -3258,7 +3261,7 @@ test("lyrics follow the audio's own position where it agrees with the bar", asyn
   await until(page, (root) => root.querySelectorAll(".lyrics-line").length > 0);
   await page.evaluate(() => window.sim.advance(9));
   // The bar says 0:09 and its guess would pass 0:10 within a second; the audio says 9.2s.
-  await skip(page, 1300);
+  await tick(page, 1300);
   assert.equal(await inPlayer(page, (root) => root.querySelector("[aria-current]").textContent), "Line 0");
   // An audio position far from the bar is not believed.
   await page.evaluate(() => (window.__audioTime = 80));
@@ -4569,7 +4572,7 @@ test("a clock in the top bar stays while the controls fade, and its size follows
   });
   assert.ok(Math.abs(centre) < 1, `centred in the bar: ${centre}`);
   await page.mouse.move(8, 300);
-  await skip(page, 3600);
+  await tick(page, 3600);
   await until(page, (root) => getComputedStyle(root.querySelector(".top-group")).opacity === "0"); // the fade is over
   const faded = await inPlayer(page, (root) => ({
     idle: root.querySelector(".player").classList.contains("idle"),
@@ -4616,7 +4619,7 @@ test("the Idle clock takes over the stage while the controls are faded, never ov
   assert.equal(await clockWhere(page), "bar", "small in the top bar while the controls are up");
   assert.equal((await look()).big, "0");
   await page.mouse.move(8, 300);
-  await skip(page, 3400);
+  await tick(page, 3400);
   await until(page, (root) => [".clock-big", ".stage"].map((sel) => getComputedStyle(root.querySelector(sel)).opacity).join() === "1,0");
   const idle = await look();
   assert.equal(idle.big, "1");
@@ -4633,7 +4636,7 @@ test("the Idle clock takes over the stage while the controls are faded, never ov
   // With the lyrics open the controls still fade, but the stage stays.
   await inPlayer(page, (root) => root.querySelector(".lyrics-toggle").click());
   await page.mouse.move(8, 300);
-  await skip(page, 3400);
+  await tick(page, 3400);
   await until(page, (root) => root.querySelector(".player").classList.contains("idle"));
   const withLyrics = await inPlayer(page, (root) => ({
     idle: root.querySelector(".player").classList.contains("idle"),
@@ -4660,7 +4663,7 @@ test("choosing Idle in the panel shows the large clock for a moment, and Positio
   await page.waitForFunction(() => window.__stub.stores.sync.scxSettings.playerClockPosition === "idle");
   await until(page, (root) => getComputedStyle(root.querySelector(".clock-big")).opacity === "1"); // previewed with the panel open
   assert.equal(await inPlayer(page, (root) => root.querySelector(".clock-position .current").textContent), "Large when the controls fade");
-  await skip(page, 2600);
+  await tick(page, 2600);
   await until(page, (root) => getComputedStyle(root.querySelector(".clock-big")).opacity === "0"); // the preview ends
   // Another position cancels a preview at once.
   await inPlayer(page, (root) => root.querySelector('input[name="scx-playerClockPosition"][value="bar"]').click());
@@ -4689,7 +4692,7 @@ test("with the clock above the title, the column moves down to centre on the cov
   const awake = await look();
   assert.equal(awake.shift, "none");
   await page.mouse.move(8, 300);
-  await skip(page, 3400);
+  await tick(page, 3400);
   await shifted("0px 24px");
   const idle = await look();
   assert.ok(idle.off < 8, `visible column centred on the cover (off by ${idle.off}px)`);
@@ -5241,7 +5244,7 @@ test("the sleep timer is set, shown and turned off from its menu, also by keyboa
     assert.ok(menu.left >= 0 && menu.right <= viewport.width && menu.bottom <= viewport.height, "inside the window");
     // Open, it keeps the controls: past the 3 s after which they fade.
     await page.mouse.move(5, 500);
-    await skip(page, 3300);
+    await tick(page, 3300);
     const faded = (root) => ["idle", "still"].filter((name) => root.querySelector(".player").classList.contains(name));
     assert.deepEqual(await inPlayer(page, faded), [], "controls and cursor stay");
     await page.keyboard.press("ArrowDown");
@@ -5274,7 +5277,7 @@ test("the sleep timer goes on with the player closed and pauses the music once",
   await page.waitForFunction(() => document.getElementById("scx-player-host"));
   assert.match(await sleepLabel(page), /left$/, "reopened, the player still shows it");
   await page.keyboard.press("Escape");
-  await skip(page, 3000);
+  await tick(page, 3000);
   await page.waitForFunction(() => !window.sim.playing);
   assert.equal((await counts(page)).toggle, 1);
   // Pressing play again is the listener's choice.
@@ -5326,7 +5329,7 @@ test("in a hidden tab a notice, a menu and the clock's old place go at once", as
   assert.equal(await inPlayer(page, (root) => root.querySelector(".sleep-menu").hidden), true);
   await setClock({ playerClockPosition: "bar" });
   await until(page, (root) => root.querySelector(".notice").textContent === "Sleep timer ended. Music paused.");
-  await skip(page, 10500);
+  await tick(page, 10500);
   assert.equal(await inPlayer(page, (root) => root.querySelector(".notice").hidden), true);
   assert.deepEqual(await page.evaluate(() => window.__started), []);
   noErrors(errors);
