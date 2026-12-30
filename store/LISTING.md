@@ -23,8 +23,8 @@ Runtime-only zip (no README, THEME.md, SELECTORS.md, store docs, or LICENSE).
 
 ## What’s new in 1.8.1
 
-- Mini player: always opens at its layout’s own size and in the browser’s usual corner, not where it was last moved or resized to
-- Mini player, one-row layout: in a window taller than the row, the cover fills the space above it
+- Mini player: always opens at its layout’s own size and in the browser’s usual corner, not where it was last moved or resized to (Chrome 130 or later)
+- Mini player, one-row layout: in a window much taller than the row, the cover fills the space above it
 
 ## What’s new in 1.8.0
 

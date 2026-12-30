@@ -214,8 +214,8 @@ A small window with the playing track that stays on top of other tabs and apps.
 Open it from the button left of the standalone player's in SoundCloud's bottom
 bar (left out in windows under 640 px wide, unless Standalone player is off), or from the one at the top right of the
 standalone player, which closes to make place for it. The same button, or the window's own ×, closes it.
-It always opens at its layout's own size and in the browser's usual corner, not where
-it was last moved or resized to.
+In Chrome 130 or later, and browsers based on it, it always opens at its layout's own
+size and in the browser's usual corner, not where it was last moved or resized to.
 
 While a track plays the window shows only the track. Like, previous, play, next
 and the layout button show under the pointer, on keyboard focus and while paused

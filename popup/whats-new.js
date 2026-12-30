@@ -8,8 +8,8 @@
       "New to the mini player? Open this small always-on-top window with the button in SoundCloud's bottom bar, left of the player button, or at the top right of the player.",
     ],
     "1.8.1": [
-      "Fixed the mini player's size: it now always opens at the size made for its layout, in the browser's usual corner, instead of where you last moved or resized it.",
-      "Fixed the mini player's one-row layout in a taller window: the cover now fills the space above the row.",
+      "Fixed the mini player's size: it now always opens at the size made for its layout, in the browser's usual corner, instead of where you last moved or resized it. This needs version 130 or later of Chrome or a browser based on it.",
+      "Fixed the mini player's one-row layout in a much taller window: the cover now fills the space above the row.",
       "New to the mini player? Open this small always-on-top window with the button in SoundCloud's bottom bar, left of the player button, or at the top right of the player.",
     ],
     "1.8.0": [
