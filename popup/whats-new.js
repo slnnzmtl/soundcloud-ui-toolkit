@@ -1,6 +1,12 @@
 (function () {
   const WHATS_NEW_SEEN_KEY = "scxWhatsNewSeen";
   const WHATS_NEW_BY_VERSION = {
+    "1.8.2": [
+      "Fixed dragging in the player's queue: when you press Esc to cancel, letting go of the mouse no longer plays the track.",
+      "The mini player now opens at the size made for its layout, in the browser's usual corner, instead of where you last moved or resized it. This needs version 130 or later of Chrome or a browser based on it.",
+      "In the mini player's one-row layout, the cover fills the space above the row when the window is much taller than the row.",
+      "New to the mini player? Open this small always-on-top window with the button in SoundCloud's bottom bar, left of the player button, or at the top right of the player.",
+    ],
     "1.8.1": [
       "Fixed the mini player's size: it now always opens at the size made for its layout, in the browser's usual corner, instead of where you last moved or resized it.",
       "Fixed the mini player's one-row layout in a taller window: the cover now fills the space above the row.",
