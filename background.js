@@ -434,6 +434,8 @@ const WINDOW_FOCUS_MESSAGE = "scx-window-focus";
 const RESTORABLE_WINDOW_STATES = ["normal", "maximized", "minimized"];
 const FULLSCREEN_TRIES = 5;
 const FULLSCREEN_SETTLE_MS = 250;
+/** Looks, FULLSCREEN_SETTLE_MS apart, a window gets to grow once it says it is fullscreen: 3 s, longer than macOS takes. */
+const FULLSCREEN_LOOKS = 12;
 // macOS slides a fullscreen window's Space away after it reports leaving it.
 const SPACE_SETTLE_MS = 400;
 const FOCUS_TRIES = 3;
@@ -441,6 +443,24 @@ const FOCUS_TRIES = 3;
 const SPACE_SWITCH_MS = 1000;
 
 const PLAYER_TABS_KEY = "scxPlayerTabs";
+/** Set once this browser has left a player window small; gone when the browser closes. */
+const NO_PLAYER_WINDOW_KEY = "scxNoPlayerWindow";
+
+async function playerWindowFails() {
+  try {
+    return (await chrome.storage.session.get(NO_PLAYER_WINDOW_KEY))[NO_PLAYER_WINDOW_KEY] === true;
+  } catch {
+    return false;
+  }
+}
+
+async function rememberPlayerWindowFails() {
+  try {
+    await chrome.storage.session.set({ [NO_PLAYER_WINDOW_KEY]: true });
+  } catch {
+    /* the next opening finds out again */
+  }
+}
 
 /**
  * Where each tab now in a player window came from, by tab id. The page that
@@ -562,8 +582,14 @@ function boundsOf(win) {
  * back: { mode: "moved", windowId, index, pinned, groupId, window }. Moving a
  * window's only tab closes that window, so its state and bounds are kept in
  * `window` to open one like it again.
+ *
+ * Some browsers (Dia) leave the new window small, and blank. Then the tab goes
+ * back and its own window goes fullscreen instead, straight away from then on.
  */
 async function fullscreenPlayerTab(tab) {
+  if (await playerWindowFails()) {
+    return fullscreenWindow(tab.windowId);
+  }
   let from = null;
   try {
     const win = await chrome.windows.get(tab.windowId);
@@ -583,6 +609,7 @@ async function fullscreenPlayerTab(tab) {
   // old one and goes fullscreen there. Chrome takes bounds or a fullscreen
   // state, not both: without bounds it opens fullscreen on the main screen.
   const place = insideOf(boundsOf(from));
+  let stayedSmall = false;
   try {
     const created = await chrome.windows.create(
       place
@@ -593,30 +620,56 @@ async function fullscreenPlayerTab(tab) {
       if (place) {
         await chrome.windows.update(created.id, { state: "fullscreen" }).catch(() => {});
       }
-      await settleFullscreen(created.id).catch(() => {});
+      const small = place ? [place, boundsOf(created)] : [];
+      // No answer: the window is gone, or can't be looked at.
+      stayedSmall = !(await settleFullscreen(created.id, small).catch(() => true));
     }
+    // Also before the tab is sent back: should that fail, it can still be later.
     await rememberPlayerTab(tab.id, previous);
-    return { ok: true, previous };
+    if (!stayedSmall) {
+      return { ok: true, previous };
+    }
+    await rememberPlayerWindowFails();
+    await restorePlayerTab({ ...tab, windowId: created.id }, previous);
+    await forgetPlayerTab(tab.id);
   } catch {
+    if (stayedSmall) {
+      return { ok: true, previous };
+    }
     // Could not move: fullscreen the window it is in.
     return fullscreenWindow(tab.windowId);
   }
+  // Its old window, or the one opened in its place.
+  return fullscreenWindow((await chrome.tabs.get(tab.id)).windowId);
 }
 
 /**
  * A new window does not always open in the state it was asked for (on macOS it
  * can stay an ordinary window): looks once it has opened, and asks again until
- * it is fullscreen.
+ * it is fullscreen. A window that says so at one of its `small` bounds is not.
+ * @returns {Promise<boolean>} whether it got there
  */
-async function settleFullscreen(windowId) {
-  for (let i = 0; i < FULLSCREEN_TRIES; i += 1) {
+async function settleFullscreen(windowId, small = []) {
+  let asked = 0;
+  for (let i = 0; i < FULLSCREEN_LOOKS; i += 1) {
     await wait(FULLSCREEN_SETTLE_MS);
     const now = await chrome.windows.get(windowId);
     if (now.state === "fullscreen") {
-      return;
+      if (!small.some((bounds) => sameBounds(bounds, boundsOf(now)))) {
+        return true;
+      }
+    } else if (asked === FULLSCREEN_TRIES) {
+      return false;
+    } else {
+      asked += 1;
+      await chrome.windows.update(windowId, { state: "fullscreen" }).catch(() => {});
     }
-    await chrome.windows.update(windowId, { state: "fullscreen" });
   }
+  return false;
+}
+
+function sameBounds(a, b) {
+  return Boolean(a && b) && Object.keys(a).every((key) => a[key] === b[key]);
 }
 
 /** A window for a tab whose own window is gone, like the one it had: on its screen, at its place and size, in its state. */

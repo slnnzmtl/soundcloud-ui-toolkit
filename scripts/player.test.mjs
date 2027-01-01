@@ -548,13 +548,19 @@ test("an auto-opened player's window goes back to its own size and place, not a 
 });
 
 /** The background worker with fake tabs and windows that record every call. */
-function loadTabControl({ tabsInWindow = 3, moveFails = false, createFails = false, opensWindowed = 0, noBounds = false, focusLost = 0, homeStays = false, os = "mac", placeRefused = false } = {}) {
+function loadTabControl({ tabsInWindow = 3, moveFails = false, createFails = false, opensWindowed = 0, noBounds = false, focusLost = 0, homeStays = false, os = "mac", placeRefused = false, smallLooks = 0 } = {}) {
   const heard = { message: [], installed: [], startup: [], committed: [] };
   const event = (name) => ({ addListener: (fn) => heard[name] && heard[name].push(fn) });
   // What chrome.storage.local holds, and which window the player's tab (id 5) is in.
   const store = {};
   const where = { window: 7, type: "popup" };
+  const session = {};
+  let looksSmall = smallLooks;
   const storage = {
+    session: {
+      get: async (key) => (key in session ? { [key]: session[key] } : {}),
+      set: async (items) => void Object.assign(session, items),
+    },
     local: {
       get: async (key) => (key in store ? { [key]: JSON.parse(JSON.stringify(store[key])) } : {}),
       set: async (items) => Object.assign(store, JSON.parse(JSON.stringify(items))),
@@ -579,7 +585,9 @@ function loadTabControl({ tabsInWindow = 3, moveFails = false, createFails = fal
   const windows = {
     get: async (id) => {
       if (id === 99) {
-        return { id: 99, state: popupState, type: where.type };
+        // For its first `smallLooks` looks it keeps the bounds it opened with, whatever state it says.
+        const bounds = looksSmall-- > 0 ? { left: 110, top: 100, width: 1000, height: 640 } : { left: 0, top: 0, width: 1728, height: 1117 };
+        return { id: 99, state: popupState, type: where.type, ...(smallLooks ? bounds : {}) };
       }
       if (noBounds) {
         throw new Error("No window with id: 7.");
@@ -757,6 +765,44 @@ test("a new window that opens windowed is asked again until it is fullscreen", a
     ["windows.update", 99, { state: "fullscreen" }],
     ["windows.update", 99, { state: "fullscreen" }],
   ]);
+});
+
+test("a new window that never goes fullscreen gives the tab back, and its own window goes fullscreen", async () => {
+  const tab = { id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 };
+  const own = { state: "normal", left: 10, top: 20, width: 1200, height: 800 };
+  // It stays an ordinary window, or says it is fullscreen at the size it opened with.
+  for (const options of [{ opensWindowed: 99 }, { smallLooks: 99 }]) {
+    const { context, calls, store, where } = loadTabControl(options);
+    const answer = plain(await context.fullscreenPlayerTab(tab));
+    assert.deepEqual(answer, { ok: true, previous: own });
+    assert.equal(where.window, 7);
+    assert.deepEqual(plain(calls.filter(([name]) => name === "tabs.move")), [["tabs.move", 5, { windowId: 7, index: 2 }]]);
+    assert.deepEqual(plain(calls.at(-1)), ["windows.update", 7, { state: "fullscreen" }]);
+    assert.deepEqual(plain(store), {}, "the tab is home: nothing is kept");
+    // From then on the browser is not asked for such a window again.
+    calls.length = 0;
+    assert.deepEqual(plain(await context.fullscreenPlayerTab(tab)), { ok: true, previous: own });
+    assert.deepEqual(plain(calls), [["windows.update", 7, { state: "fullscreen" }]]);
+  }
+});
+
+test("a new window that grows late is still the player's", async () => {
+  const slow = loadTabControl({ smallLooks: 6 });
+  const answer = plain(await slow.context.fullscreenPlayerTab({ id: 5, windowId: 7, index: 2, pinned: false, groupId: -1 }));
+  assert.equal(answer.previous.mode, "moved");
+  assert.equal(slow.where.window, 99);
+});
+
+test("a window's only tab whose new window stays small gets a window like its old one, and that goes fullscreen", async () => {
+  const only = loadTabControl({ moveFails: true, opensWindowed: 99 });
+  const answer = plain(await only.context.fullscreenPlayerTab({ id: 5, windowId: 7, index: 0, pinned: false, groupId: -1 }));
+  assert.equal(answer.ok, true);
+  assert.notEqual(answer.previous.mode, "moved");
+  assert.deepEqual(plain(only.calls.slice(-2)), [
+    ["windows.create", { tabId: 5, type: "normal", focused: true, left: 10, top: 20, width: 1200, height: 800 }],
+    ["windows.update", 99, { state: "fullscreen" }],
+  ]);
+  assert.deepEqual(plain(only.store), {});
 });
 
 test("the new window is smaller than a screen-filling old one, so Chrome keeps it on that screen", async () => {

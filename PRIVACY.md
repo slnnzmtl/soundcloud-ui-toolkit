@@ -48,6 +48,8 @@ tab goes back, and all of them when the browser starts.
 While you change the colours of a saved preset, `chrome.storage.session` (memory
 only, gone when the browser closes) holds that preset's id and the new colours
 (`scxPresetEdit`), so the popup can still offer to update it when reopened.
+It also holds whether this browser failed to show the player's own window
+fullscreen (`scxNoPlayerWindow`), so that window is not tried again.
 These values do not sync and are not personal data.
 
 Standalone player: its on/off switch, whether its queue or its lyrics are shown, and visual
